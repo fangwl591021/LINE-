@@ -81,7 +81,7 @@ await page.route('**/*',async route=>{
       }else if(hostedEvents.some(e=>path==='/'+e.id))data={event:hostedEvents.find(e=>path==='/'+e.id),registration:null};
       else{blocked.push(req.method()+' '+url.href);return route.abort();}
     }else if(req.method()==='POST'&&path==='/events'){
-      const draft=req.postDataJSON();assert.equal(draft.title,'新辦活動日曆測試');assert.equal(draft.category,'課程');assert.equal(draft.visibility,'platform');assert.equal(draft.startsAt,'2027-10-15T06:30:00.000Z');assert.equal(draft.endsAt,'2027-10-15T08:00:00.000Z');
+      const draft=req.postDataJSON();assert.equal(draft.title,'新辦活動日曆測試');assert.equal(draft.category,'交流聯誼');assert.equal(draft.visibility,'platform');assert.equal(draft.startsAt,'2027-10-15T06:30:00.000Z');assert.equal(draft.endsAt,'2027-10-15T08:00:00.000Z');
       assert.match(draft.requestKey,/^[0-9a-f-]{36}$/);memberWrites.push({path,draft});
       const event={...draft,id:'c33c4f2d-1a1b-434b-9622-21a3dc0df63c',status:'active',isOwner:true,organizerName:'合成主辦',registrationCount:0,checkedInCount:0,cancelledCount:0};
       hostedEvents.push(event);data={event};
@@ -420,18 +420,18 @@ try {
   const agendaDm=page.locator('#personal-agenda-form .me-dm-import');
   await agendaType.waitFor();
   assert.equal(await agendaType.inputValue(),'');
-  assert.deepEqual(await agendaType.locator('option').allTextContents(),['個人行程（私人）','活動','課程','聯誼','其他']);
+  assert.deepEqual(await agendaType.locator('option').allTextContents(),['個人行程（私人）','活動','課程','交流聯誼','其他']);
   assert.equal(await agendaDm.isVisible(),false);
   for(const width of [320,390,1440]){
     await page.setViewportSize({width,height:844});
     const box=await agendaType.boundingBox();assert.ok(box&&box.height>=44&&box.x+box.width<=width);
   }
   await page.setViewportSize({width:390,height:844});
-  await agendaType.selectOption('聯誼');assert.equal(await agendaDm.isVisible(),true);
+  await agendaType.selectOption('課程');assert.equal(await agendaDm.isVisible(),true);
   await agendaType.selectOption('');assert.equal(await agendaDm.isVisible(),false);
   assert.equal(await page.locator('#agenda-related').isEnabled(),true);
   await page.getByRole('button',{name:'儲存行程',exact:true}).waitFor();
-  await agendaType.selectOption('課程');assert.equal(await page.locator('#agenda-related').isEnabled(),false);
+  await agendaType.selectOption('交流聯誼');assert.equal(await page.locator('#agenda-related').isEnabled(),false);
   await page.locator('#personal-agenda-form [data-host-quota]').filter({hasText:'未結束活動 0／2 場'}).waitFor();
   await page.screenshot({path:join(out,'agenda-type-dropdown-390.png'),fullPage:true});
   await page.locator('#agenda-title').fill('新辦活動日曆測試');
@@ -439,7 +439,8 @@ try {
   await page.locator('#agenda-location').fill('合成會議室');await page.locator('#agenda-notes').fill('平台活動草稿與行事曆投影測試');
   await page.getByRole('button',{name:'確認活動草稿',exact:true}).click();
   const reviewDialog=page.getByRole('dialog',{name:'確認活動草稿',exact:true});await reviewDialog.waitFor();assert.equal(await reviewDialog.locator('[name=startsAt]').inputValue(),'2027-10-15T14:30');
-  assert.equal(await reviewDialog.locator('[name=category]').inputValue(),'課程');
+  assert.equal(await reviewDialog.locator('[name=category]').inputValue(),'交流聯誼');
+  await reviewDialog.getByRole('button',{name:'交流聯誼',exact:true}).waitFor();
   assert.equal(memberWrites.length,0);await reviewDialog.getByRole('button',{name:'確認發布活動',exact:true}).click();
   const visibility=page.getByRole('dialog',{name:'是否公開這個活動？',exact:true});await visibility.waitFor();
   await visibility.getByRole('button',{name:'取消，返回修改',exact:true}).click();assert.equal(memberWrites.length,0);

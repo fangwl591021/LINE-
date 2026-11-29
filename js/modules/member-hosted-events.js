@@ -8,7 +8,7 @@
   const closed=e=>e.status!=='active'||Date.parse(e.endsAt)<=Date.now();
   const visibilityLabel=e=>e.visibility==='network'?'僅歸屬會員可見':'公開給所有登入平台會員';
   const hostingRequired='僅總管與雙向店家可辦活動。';
-  const standardCategories=['活動','課程','聯誼','其他'];
+  const standardCategories=['活動','課程','交流聯誼','其他'];
   let active;
   function login(){const uid=window.currentUserProfile?.userId,token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken?.():'';if(!uid||!token)throw Error('請先從 LINE 登入並完成會員註冊');return {uid,token};}
   async function api(path,body,scope,timeoutMs=18000){
@@ -212,7 +212,7 @@
   function review(m,seed,after,unified=false){
     const eventId=seed.id||'',requestKey=crypto.randomUUID(),boundActor=login();m.frame(eventId?'確認活動修改':'確認活動草稿');m.onBack=null;
     const field=(name,label,type,value,extra='')=>`<label>${label}<input name="${name}" type="${type}" required value="${esc(value??'')}" ${extra}></label>`;
-    m.body.innerHTML=`<p>確認後才公開給平台會員。私人聯絡人不會公開；不贈點、不扣點。</p><form class="me-form">${field('title','活動名稱','text',seed.title,'maxlength="100"')}${field('category','活動分類','text',seed.category||'活動','maxlength="40" list="member-event-category-options"')}<datalist id="member-event-category-options">${['活動','課程','聯誼','其他','合作商業交流'].map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><div class="me-actions" aria-label="常用活動分類">${['活動','課程','聯誼','其他'].map(value=>`<button type="button" data-category="${esc(value)}">${esc(value)}</button>`).join('')}</div><p class="me-muted">可選常用分類，或直接輸入自訂名稱（1–40字）。</p><div class="me-times">${field('startsAt','開始時間','datetime-local',local(seed.startsAt))}${field('endsAt','結束時間','datetime-local',local(seed.endsAt))}</div>${field('location','活動地點／線上網址','text',seed.location,'maxlength="300"')}<label>活動內容<textarea name="description" required maxlength="2000" rows="5">${esc(seed.description)}</textarea></label>${field('capacity','人數上限（0 表示不限）','number',seed.capacity??0,'min="0" max="10000" step="1"')}${field('registrationClosesAt','報名截止時間','datetime-local',local(seed.registrationClosesAt||seed.startsAt))}${field('feeText','收費資訊（只作展示，預設免費）','text',seed.feeText??'免費','maxlength="100"')}<label>封面圖片網址（選填）<input name="coverUrl" type="url" value="${esc(seed.coverUrl)}" maxlength="2048" placeholder="https://…"></label><div class="me-actions"><button type="button" data-cancel>取消／返回修改</button><button type="submit" class="me-primary">${eventId?'確認儲存修改':'確認發布活動'}</button></div></form>`;
+    m.body.innerHTML=`<p>確認後才公開給平台會員。私人聯絡人不會公開；不贈點、不扣點。</p><form class="me-form">${field('title','活動名稱','text',seed.title,'maxlength="100"')}${field('category','活動分類','text',seed.category||'活動','maxlength="40" list="member-event-category-options"')}<datalist id="member-event-category-options">${[...standardCategories,'合作商業交流'].map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><div class="me-actions" aria-label="常用活動分類">${standardCategories.map(value=>`<button type="button" data-category="${esc(value)}">${esc(value)}</button>`).join('')}</div><p class="me-muted">可選常用分類，或直接輸入自訂名稱（1–40字）。</p><div class="me-times">${field('startsAt','開始時間','datetime-local',local(seed.startsAt))}${field('endsAt','結束時間','datetime-local',local(seed.endsAt))}</div>${field('location','活動地點／線上網址','text',seed.location,'maxlength="300"')}<label>活動內容<textarea name="description" required maxlength="2000" rows="5">${esc(seed.description)}</textarea></label>${field('capacity','人數上限（0 表示不限）','number',seed.capacity??0,'min="0" max="10000" step="1"')}${field('registrationClosesAt','報名截止時間','datetime-local',local(seed.registrationClosesAt||seed.startsAt))}${field('feeText','收費資訊（只作展示，預設免費）','text',seed.feeText??'免費','maxlength="100"')}<label>封面圖片網址（選填）<input name="coverUrl" type="url" value="${esc(seed.coverUrl)}" maxlength="2048" placeholder="https://…"></label><div class="me-actions"><button type="button" data-cancel>取消／返回修改</button><button type="submit" class="me-primary">${eventId?'確認儲存修改':'確認發布活動'}</button></div></form>`;
     m.body.querySelector('p').textContent='確認送出時選擇全平台公開或僅歸屬可見。私人聯絡人不會公開；不贈點、不扣點。';
     const form=m.body.querySelector('form');form.querySelector('[data-cancel]').onclick=m.close;
     const readAdvanced=unified?window.mountUnifiedActivityOptions?.(form):null;
@@ -260,7 +260,8 @@
             if(!uploaded?.url)throw Error(uploaded?.error||'封面上傳未完成，請重試。');
             advanced.imageUrl=uploaded.url;
           }
-          officialPayload={...advanced,activityId:'ACT_'+requestKey,visibility,createOnly:true};
+          const activityType=advanced.activityType==='交流聯誼'?'聯誼':advanced.activityType;
+          officialPayload={...advanced,activityType,activityId:'ACT_'+requestKey,visibility,createOnly:true};
         }
         check();submission=values;
       }

@@ -1676,7 +1676,7 @@ const HomeModule = (function() {
     const homeActivityGroups = {
         activity: new Set(['活動','例會','參訪']),
         course: new Set(['課程','教學','講座']),
-        social: new Set(['聯誼'])
+        social: new Set(['聯誼','交流聯誼'])
     };
     let homeActivityBrowseGroup = '';
     function matchesHomeActivityGroup(type) {
