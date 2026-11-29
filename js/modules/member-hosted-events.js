@@ -31,7 +31,14 @@
     state.close=(force=false)=>{state.closed=true;state.generation++;state.controllers.forEach(c=>c.abort());state.cleanups.splice(0).forEach(f=>f());dialog.close();dialog.remove();active=null;document.body.style.overflow=overflow;if(opener?.isConnected)opener.focus({preventScroll:true});};
     state.work=async fn=>{if(state.busy||state.closed)return;state.busy=true;state.note('處理中…');try{await fn();if(!state.closed)state.note('');}catch(e){state.note(e.message);}finally{state.busy=false;}};
     dialog.querySelector('[data-close]').onclick=state.close;dialog.querySelector('[data-back]').onclick=()=>{if(!state.busy)(state.onBack||state.close)();};dialog.addEventListener('cancel',e=>{e.preventDefault();state.close();});
-    const stop=()=>state.cleanups.splice(0).forEach(f=>f());window.addEventListener('pagehide',stop);const visibility=()=>{if(document.hidden)stop();};document.addEventListener('visibilitychange',visibility);dialog.addEventListener('close',()=>{window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',visibility);},{once:true});state.frame(title);return state;
+    const stop=()=>state.cleanups.splice(0).forEach(f=>f());
+    window.addEventListener('pagehide',stop);
+    // The native file picker can temporarily hide LINE without leaving the draft.
+    const visibility=()=>{if(document.hidden&&!state.body.querySelector('.me-form'))stop();};
+    document.addEventListener('visibilitychange',visibility);
+    dialog.addEventListener('close',()=>{window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',visibility);},{once:true});
+    state.frame(title);
+    return state;
   }
   function button(label,fn,primary=false){const b=document.createElement('button');b.type='button';b.textContent=label;if(primary)b.className='me-primary';b.onclick=fn;return b;}
   function actions(container){const div=document.createElement('div');div.className='me-actions';container.append(div);return div;}

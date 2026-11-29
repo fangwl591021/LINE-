@@ -100,6 +100,68 @@ browserTest('actual member review POP precedes file preparation and API; retry r
   await page.locator('.me-dialog [data-close]').click();
 });
 
+browserTest('mobile DM picker can return from the background and run recognition exactly once',async t=>{
+  const browser=await playwright.chromium.launch({headless:true,channel:'chrome'});t.after(()=>browser.close());
+  const page=await indexPage(browser);
+  const requests=[];
+  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, OPTIONS'};
+  await page.route('**/v1/member-events/**',async route=>{
+    const req=route.request();
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    const path=new URL(req.url()).pathname;
+    requests.push(path);
+    const data=path.endsWith('/eligibility')?{limit:null,canHost:true,activeCount:0}:{
+      draft:{activityName:'海報活動',description:'單場活動',location:'測試教室',scheduleText:'12 月 15 日',startTime:'2026-12-15T13:30',endTime:'2026-12-15T17:30',price:0,timeStatus:'single'}
+    };
+    if(path.endsWith('/dm-draft'))assert.match(req.postDataJSON().file.data,/^data:image\/jpeg;base64,/);
+    return route.fulfill({headers,json:{success:true,...data}});
+  });
+  await page.addStyleTag({content:read('css/member-hosted-events.css')});
+  await page.addScriptTag({content:read('js/modules/member-event-dm.js')});
+  await page.addScriptTag({content:read('js/modules/member-hosted-events.js')});
+  await page.evaluate(()=>{
+    window.appConfirm=async()=>true;
+    window.openUnifiedActivityPublishing();
+  });
+  const input=page.locator('[data-dm-file]');
+  const button=page.locator('[data-dm-read]');
+  const status=page.locator('[data-dm-status]');
+  await input.waitFor();
+  const visibility=hidden=>page.evaluate(value=>{
+    Object.defineProperty(document,'hidden',{value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  await visibility(true);
+  await visibility(false);
+  const poster=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.getContext('2d').fillRect(0,0,60,80);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await input.setInputFiles({name:'poster.png',mimeType:'image/png',buffer:Buffer.from(poster,'base64')});
+  await page.locator('[data-dm-preview]').waitFor();
+  await visibility(true);
+  await visibility(false);
+  await page.evaluate(()=>{window.currentUserProfile.userId='switched-member';});
+  await button.click();
+  await status.filter({hasText:'登入身分已變更'}).waitFor();
+  assert.deepEqual(requests,['/v1/member-events/eligibility']);
+  await page.evaluate(()=>{window.currentUserProfile.userId='synthetic-owner';});
+  await button.click();
+  await status.filter({hasText:'辨識完成'}).waitFor({timeout:4500}).catch(async error=>{
+    throw Error(JSON.stringify({status:await status.textContent(),requests}),{cause:error});
+  });
+  assert.equal(await input.evaluate(node=>node.files[0]?.name),'poster.png');
+  assert.deepEqual(requests,['/v1/member-events/eligibility','/v1/member-events/dm-draft']);
+  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'');
+  await page.locator('[data-dm-apply]').click();
+  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'海報活動');
+  assert.equal(requests.length,2);
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  assert.equal(await input.evaluate(node=>node.files.length),0);
+  assert.equal(await button.isDisabled(),true);
+});
+
 browserTest('admin create and edit paths carry chosen visibility, cancellation does not save, and same pending payload retries',async t=>{
   const browser=await playwright.chromium.launch({headless:true,channel:'chrome'});t.after(()=>browser.close());
   const page=await browser.newPage();await page.route('**/*',route=>route.request().resourceType()==='document'?route.fulfill({contentType:'text/html',body:read('admin.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')}):route.abort());

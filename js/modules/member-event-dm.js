@@ -20,27 +20,48 @@
   window.installMemberEventDm=(container,options)=>{
     const root=document.createElement('section');root.className='me-dm-import';root.innerHTML='<h3>從 DM／PDF 帶入活動</h3><label>活動 DM 檔案<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" data-dm-file></label><p class="me-muted">JPG／PNG／WebP 10 MB 內（自動等比縮小），PDF 4 MB 內。點辨識後交由平台 AI 處理，請勿上傳敏感個資；不自動公開原檔或發布活動。</p><img data-dm-preview alt="活動 DM 預覽" hidden><div class="me-actions"><button type="button" data-dm-read disabled>AI 辨識活動</button><button type="button" data-dm-stop hidden>取消辨識</button></div><p data-dm-status role="status" aria-live="polite"></p><section data-dm-result hidden><h3>辨識結果（尚未套用）</h3><dl></dl><fieldset data-dm-sessions hidden><legend>選擇本場時段（單選）</legend></fieldset><p data-dm-warning></p><button type="button" data-dm-apply>確認帶入草稿</button></section>';
     container.append(root);const q=s=>root.querySelector(s),input=q('[data-dm-file]'),readButton=q('[data-dm-read]'),cancel=q('[data-dm-stop]'),preview=q('img'),result=q('[data-dm-result]'),status=q('[data-dm-status]');
-    let file=null,draft=null,draftActor=null,prepared=null,generation=0,controller=null,objectUrl='',busy=false,disposed=false,recognized=false;
+    let file=null,fileActor=null,draft=null,draftActor=null,prepared=null,generation=0,controller=null,objectUrl='',busy=false,disposed=false,recognized=false;
     const scope={controllers:new Set(),closed:false};
-    const valid=(g,a)=>!disposed&&g===generation&&options.isValid()&&same(a);
+    const current=g=>!disposed&&g===generation&&options.isValid();
+    const valid=(g,a)=>current(g)&&same(a);
+    const checkIdentity=actor=>{if(!same(actor))throw Error('登入身分已變更，請重新開啟草稿並選檔。');};
     const note=v=>status.textContent=v;
     function stop(message=''){generation++;controller?.abort();scope.controllers.forEach(c=>c.abort());controller=null;scope.controllers.clear();busy=false;cancel.hidden=true;input.disabled=false;readButton.disabled=!file;readButton.textContent=recognized?'重新辨識 DM／PDF':'AI 辨識活動';if(message)note(message);}
-    function clear(){stop();file=null;draft=null;draftActor=null;prepared=null;recognized=false;result.hidden=true;input.value='';preview.hidden=true;preview.removeAttribute('src');if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';readButton.disabled=true;options.discard?.();note('');}
+    function clear(resetInput=true){
+      stop();
+      file=null;fileActor=null;draft=null;draftActor=null;prepared=null;recognized=false;
+      result.hidden=true;
+      if(resetInput)input.value='';
+      preview.hidden=true;preview.removeAttribute('src');
+      if(objectUrl)URL.revokeObjectURL(objectUrl);
+      objectUrl='';readButton.disabled=true;readButton.textContent='AI 辨識活動';
+      options.discard?.();note('');
+    }
     input.onchange=()=>{
-      const selected=input.files?.[0];clear();file=selected||null;
-      if(!file)return;
-      if(!types.includes(file.type)||!file.size||file.size>(file.type==='application/pdf'?MAX:10*1024*1024)){file=null;note('請選 10 MB 內 JPG／PNG／WebP，或 4 MB 內 PDF');return;}
+      const selected=input.files?.[0];
+      if(disposed||!options.isValid()||!selected)return;
+      clear(false);
+      if(!types.includes(selected.type)||!selected.size||selected.size>(selected.type==='application/pdf'?MAX:10*1024*1024)){input.value='';note('請選 10 MB 內 JPG／PNG／WebP，或 4 MB 內 PDF');return;}
+      try{fileActor=identity();}catch(e){input.value='';note(e.message);return;}
+      file=selected;
       note('已選取：'+file.name+'。尚未送出辨識。');readButton.disabled=false;
       if(file.type!=='application/pdf'){objectUrl=URL.createObjectURL(file);preview.src=objectUrl;preview.hidden=false;}
     };
     cancel.onclick=()=>{draft=null;result.hidden=true;stop('已取消辨識，原表單未變更。');};
     readButton.onclick=async()=>{
-      if(!file||busy||!options.isValid())return;let actor;try{actor=identity();}catch(e){note(e.message);return;}
-      busy=true;draft=null;result.hidden=true;const g=++generation,selected=file;controller=new AbortController();const signal=controller.signal;input.disabled=true;readButton.disabled=true;cancel.hidden=false;readButton.textContent='辨識中…';note('正在準備與辨識活動資料，原表單未變更…');
+      if(disposed||!file||busy||!options.isValid())return;
+      const actor=fileActor;
+      try{checkIdentity(actor);}catch(e){note(e.message);return;}
+      busy=true;draft=null;result.hidden=true;const g=++generation,selected=file;controller=new AbortController();const signal=controller.signal;input.disabled=true;readButton.disabled=true;cancel.hidden=false;readButton.textContent='辨識中…';note('正在準備檔案…');
       try{
-        const data=await fileData(selected,signal);if(!valid(g,actor)||signal.aborted)return;
+        const data=await fileData(selected,signal);
+        if(!current(g)||signal.aborted)return;
+        checkIdentity(actor);
+        note('已送出檔案，正在辨識活動資料…');
         const response=await options.api('/dm-draft',{file:{type:selected.type==='application/pdf'?'application/pdf':'image/jpeg',data}},scope,55000);
-        if(!valid(g,actor)||signal.aborted)return;draft=response.draft;draftActor=actor;prepared={type:selected.type==='application/pdf'?'application/pdf':'image/jpeg',data};recognized=true;
+        if(!current(g)||signal.aborted)return;
+        checkIdentity(actor);
+        draft=response.draft;draftActor=actor;prepared={type:selected.type==='application/pdf'?'application/pdf':'image/jpeg',data};recognized=true;
         const dl=q('dl');dl.replaceChildren();for(const [label,value]of [['活動名稱',draft.activityName],['活動時間原文',draft.scheduleText],['活動開始',draft.startTime],['活動結束',draft.endTime],['活動地點',draft.location],['活動說明',draft.description],['費用',draft.price===null?'':draft.price===0?'免費':'NT$ '+draft.price]]){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value||'未能確認，請手動補填';dl.append(dt,dd);}
         const sessions=q('[data-dm-sessions]');sessions.replaceChildren();const legend=document.createElement('legend');legend.textContent='選擇本場時段（單選）';sessions.append(legend);sessions.hidden=draft.timeStatus!=='multiple';
         if(draft.timeStatus==='multiple')for(const [i,b]of (draft.batches||[]).entries()){const label=document.createElement('label'),radio=document.createElement('input');radio.type='radio';radio.name='dm-session';radio.value=String(i);label.append(radio,document.createTextNode(b.name+' · '+b.scheduleText));sessions.append(label);}
