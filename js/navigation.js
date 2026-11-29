@@ -39,6 +39,10 @@ window.renderProfileMemberNumber = function() {
 window.goPage = function(page, isInitLoad = false) {
   if (page === 'profile') page = 'admin-settings';
   if (window.currentPage === 'business-island' && page !== 'business-island' && typeof window.leaveBusinessIsland === 'function') window.leaveBusinessIsland();
+  if (window.currentPage === 'admin-settings' && page !== 'admin-settings') {
+    const registration = document.getElementById('details-profile-registration');
+    if (registration?.closest('#page-admin-settings')) registration.open = false;
+  }
   window.previousPage = window.currentPage || '';
   window.currentPage = page;
   const sharedBannerPages = new Set(['home', 'card', 'customers', 'admin-settings', 'card-detail']);

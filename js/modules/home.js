@@ -130,7 +130,7 @@ const HomeModule = (function() {
     };
 
     window.handleHomeAvatarClick = function() {
-        window.openProfileRegistrationPanel?.();
+        window.openProfileRegistrationPanel?.({ expand: false });
     };
 
     function parseHomeBirthday_() {
@@ -416,13 +416,14 @@ const HomeModule = (function() {
         return homeInviteCache.promise;
     };
 
-    window.openProfileRegistrationPanel = function() {
+    window.openProfileRegistrationPanel = function({ expand = true } = {}) {
         if (typeof window.goPage === 'function') window.goPage('admin-settings');
         setTimeout(function() {
+            if (window.currentPage !== 'admin-settings') return;
             if (typeof window.prepareRegistrationInputs === 'function') window.prepareRegistrationInputs();
             const details = document.getElementById('details-profile-registration');
             if (details) {
-                details.open = true;
+                details.open = expand;
                 try { details.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { details.scrollIntoView(); }
             }
         }, 80);
@@ -1275,7 +1276,7 @@ const HomeModule = (function() {
                         <div>
                             <img id="business-home-v2-avatar" class="business-home-v2-avatar" src="https://upload.wikimedia.org/wikipedia/commons/4/41/LINE_logo.svg" alt="Profile">
                             <div class="mt-3 text-[13px] font-black text-white"><span id="business-home-v2-name" class="business-home-v2-name">會員</span>，早安！</div>
-                            <button type="button" onclick="window.openBusinessHomeV2Action('register')" class="mt-2 rounded-lg border border-amber-300/60 px-2 py-1 text-[11px] font-black text-amber-200"><span class="material-symbols-outlined align-middle text-[13px]">workspace_premium</span> 會員專區</button>
+                            <button type="button" onclick="window.handleHomeAvatarClick()" class="mt-2 rounded-lg border border-amber-300/60 px-2 py-1 text-[11px] font-black text-amber-200"><span class="material-symbols-outlined align-middle text-[13px]">workspace_premium</span> 會員專區</button>
                         </div>
                         <div>
                             <div class="business-home-v2-brand">AI商脈</div>
