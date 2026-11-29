@@ -112,7 +112,7 @@ export async function buildShopKeywordMessage(event,env,now){
  const kind=shopKeyword(event);
  if(kind==='full-application'||kind==='store-management'){
   if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
-  if(kind==='full-application')return card('雙向完整版申請',['在 LINE 內開啟申請。若已送出，可查看申請進度。'],[action('開啟雙向完整版申請',link(env,'chat-apply'))]);
+  if(kind==='full-application')return card('雙向完整版申請',['點下方按鈕開啟申請。'],[action('開啟雙向完整版申請',link(env,'chat-full-application'))]);
   return card('我的店家與商品專區',['店家資料・商品上架・管理'],[action('開啟我的店家與商品專區',link(env,'chat-store'))]);
  }
  if(kind==='store-onboarding')return storeChatOnboarding(event,env,card,action,link);

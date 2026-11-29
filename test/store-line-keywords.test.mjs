@@ -60,7 +60,7 @@ test('777 only replies in a verified private chat and links to the existing full
  assert.equal(sent[0].replyToken,direct.replyToken);
  assert.equal(sent[0].messages[0].altText,'雙向完整版申請');
  assert.deepEqual(actions(sent[0].messages[0]),[
-  {type:'uri',label:'開啟雙向完整版申請',uri:'https://liff.line.me/1660923784-vViMTZ1y?shopSection=chat-apply'}
+  {type:'uri',label:'開啟雙向完整版申請',uri:'https://liff.line.me/1660923784-vViMTZ1y?shopSection=chat-full-application'}
  ]);
  await consumeShopKeywords([direct],{POINT_LIFF_ID:'invalid'},async payload=>sent.push(payload));
  assert.match(sent.at(-1).messages[0].text,/再輸入 777/);
