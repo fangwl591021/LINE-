@@ -44,6 +44,15 @@ test('official and member cards share the visible grid and filters but not netwo
   f.window.setHomeActivityFilter('課程');assert.doesNotMatch(f.list.innerHTML,/官方例會/);assert.equal(f.cards().length,1);
   f.window.setHomeActivityFilter('合作商業交流');assert.match(f.list.innerHTML,/官方例會/);assert.equal(f.cards().length,0);assert.equal(f.window.allActivities.length,1);
 });
+test('the social section finds both published social category names',async()=>{
+  const f=fixture(async()=>Response.json({success:true,sessions:[event({category:'交流聯誼'})]}));
+  f.window.allActivities=[{activityId:'ACT_social',activityName:'既有聯誼',activityType:'聯誼',networkId:'admin',status:'上架'}];
+  await f.window.loadHomeMemberEvents();
+  f.window.openHomeActivityCategory('social');
+  assert.match(f.list.innerHTML,/既有聯誼/);
+  assert.equal(f.cards().length,1);
+  assert.match(f.cards()[0].innerHTML,/交流聯誼/);
+});
 test('duplicate reads coalesce, cancelled/ended/duplicate events are excluded and untrusted text is escaped',async()=>{
   let resolve;const f=fixture(()=>new Promise(r=>resolve=r));const a=f.window.loadHomeMemberEvents(),b=f.window.loadHomeMemberEvents();assert.equal(f.calls.length,1);
   resolve(Response.json({success:true,sessions:[event({title:'<img onerror=evil>',location:'<script>evil</script>',category:'<b>課程</b>'}),event({status:'cancelled'}),event({endsAt:'2020-01-01T00:00:00Z'}),event({id:'invalid'})]}));await Promise.all([a,b]);
