@@ -56,8 +56,8 @@
       const g=generation,actor=draftActor;busy=true;
       try{if(!actor||!valid(g,actor))throw Error('登入身分已變更，請重新辨識');const current=options.get();if(Object.values(current).some(Boolean)&&!await options.confirm('帶入將取代目前活動名稱、時間、地點、說明及費用；DM 將帶到確認頁，尚未上傳或發布。要繼續嗎？'))return;if(!valid(g,actor))return;options.apply(fields,actor,prepared);draft=null;draftActor=null;result.hidden=true;note('已帶入文字及 DM 草稿，請核對後確認發布；尚未上傳或儲存。');}catch(e){note(e.message);}finally{busy=false;}
     };
-    const toggle=()=>{root.hidden=!options.isValid();if(root.hidden)clear();};options.checkbox?.addEventListener('change',toggle);toggle();
+    const toggle=()=>{root.hidden=!options.isValid();if(root.hidden)clear();};options.modeControl?.addEventListener('change',toggle);toggle();
     const observer=new MutationObserver(toggle);observer.observe(options.watch||container,{attributes:true,attributeFilter:['class','hidden'],subtree:false});
-    const dispose=()=>{if(disposed)return;clear();disposed=true;scope.closed=true;observer.disconnect();options.checkbox?.removeEventListener('change',toggle);window.removeEventListener('pagehide',dispose);};window.addEventListener('pagehide',dispose);return dispose;
+    const dispose=()=>{if(disposed)return;clear();disposed=true;scope.closed=true;observer.disconnect();options.modeControl?.removeEventListener('change',toggle);window.removeEventListener('pagehide',dispose);};window.addEventListener('pagehide',dispose);return dispose;
   };
 })();

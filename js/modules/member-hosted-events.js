@@ -8,6 +8,7 @@
   const closed=e=>e.status!=='active'||Date.parse(e.endsAt)<=Date.now();
   const visibilityLabel=e=>e.visibility==='network'?'僅歸屬會員可見':'公開給所有登入平台會員';
   const hostingRequired='僅總管與雙向店家可辦活動。';
+  const standardCategories=['活動','課程','聯誼','其他'];
   let active;
   function login(){const uid=window.currentUserProfile?.userId,token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken?.():'';if(!uid||!token)throw Error('請先從 LINE 登入並完成會員註冊');return {uid,token};}
   async function api(path,body,scope,timeoutMs=18000){
@@ -117,11 +118,14 @@
   }
   watchHome();
   const canOfferHosting=()=>['admin','總管','store','店長'].includes(String(window.currentUser?.role||window.userRole||'').trim().toLowerCase());
+  function assertHostingQuota(quota){
+    if(quota.limit===0)throw Error(hostingRequired);
+    if(!quota.canHost)throw Error('未結束活動已達額度，請等一場結束或取消後再辦活動。');
+  }
   function startHosting(m,seed={},after){
     return m.work(async()=>{
       const quota=await api('/eligibility',undefined,m);
-      if(quota.limit===0)throw Error(hostingRequired);
-      if(!quota.canHost)throw Error('未結束活動已達額度，請等一場結束或取消後再辦活動。');
+      assertHostingQuota(quota);
       if(m.closed)return;
       review(m,seed,after,true);
     });
@@ -276,24 +280,71 @@
   }
   window.openMemberEvents=(view='catalog',id='')=>{const m=modal('會員辦活動');if(m)m.work(()=>id?detail(m,id):showList(m,view));};
   window.attachMemberHostedAgenda=()=>{
-    const form=document.getElementById('personal-agenda-form');if(!form||document.getElementById('agenda-host-activity'))return;const host=document.createElement('section');host.className='me-host-mode';host.hidden=true;host.innerHTML='<label><input id="agenda-host-activity" type="checkbox"> 辦活動</label><p>開放報名，由你查看名單及掃碼核銷。不贈點、不扣點。先確認活動草稿，再發布。</p><p data-host-quota role="status" hidden></p>';form.querySelector('.space-y-3')?.prepend(host);
-    let generation=0;const checkbox=host.querySelector('input');checkbox.onchange=async()=>{const current=++generation;const enabled=checkbox.checked;for(const id of ['agenda-related','agenda-recurrence','agenda-remind']){const el=document.getElementById(id);if(el)el.disabled=enabled;}if(!enabled)delete form.memberDmDraft;if(enabled)try{const r=await api('/eligibility');if(current!==generation||!checkbox.checked)return;const note=host.querySelector('[data-host-quota]');note.textContent=hostingQuotaText(r);note.hidden=false;if(r.limit===0){host.hidden=true;throw Error(hostingRequired);}if(!r.canHost)throw Error('未結束活動已達額度，請等一場結束或取消後再辦活動。');}catch(e){if(current===generation){checkbox.checked=false;for(const id of ['agenda-related','agenda-recurrence','agenda-remind']){const el=document.getElementById(id);if(el)el.disabled=false;}checkbox.dispatchEvent(new Event('change'));window.showToast?.(e.message,true);}};};
-    if(window.installMemberEventDm)window.installMemberEventDm(host,{api,confirm,checkbox,watch:form,isValid:()=>checkbox.checked&&!form.classList.contains('hidden'),discard:()=>{delete form.memberDmDraft;},get:()=>({title:document.getElementById('agenda-title')?.value,description:document.getElementById('agenda-notes')?.value,location:document.getElementById('agenda-location')?.value,startsAt:document.getElementById('agenda-start')?.value,endsAt:document.getElementById('agenda-end')?.value}),apply:(fields,actor,file)=>{for(const [name,id]of Object.entries({title:'agenda-title',description:'agenda-notes',location:'agenda-location',startsAt:'agenda-start',endsAt:'agenda-end'})){const el=document.getElementById(id);if(el)el.value=fields[name];}form.memberDmDraft={...actor,feeText:fields.feeText,dmFile:file};}});
+    const form=document.getElementById('personal-agenda-form');
+    if(!form||document.getElementById('agenda-host-activity'))return;
+    const host=document.createElement('section');
+    host.className='me-host-mode';
+    host.hidden=true;
+    const options=standardCategories.map(type=>`<option value="${type}">${type}</option>`).join('');
+    host.innerHTML=`<label for="agenda-host-activity">辦活動類型</label><select id="agenda-host-activity" class="custom-input"><option value="">個人行程（私人）</option>${options}</select><p data-host-help hidden>活動可開放報名與掃碼核銷，確認草稿後再發布。</p><p data-host-quota role="status" hidden></p>`;
+    form.querySelector('.space-y-3')?.prepend(host);
+    const select=host.querySelector('select'),help=host.querySelector('[data-host-help]'),note=host.querySelector('[data-host-quota]');
+    let generation=0;
+    select.onchange=async()=>{
+      const current=++generation,enabled=Boolean(select.value);
+      for(const id of ['agenda-related','agenda-recurrence','agenda-remind'])document.getElementById(id).disabled=enabled;
+      document.getElementById('agenda-save').textContent=enabled?'確認活動草稿':'儲存行程';
+      help.hidden=!enabled;
+      note.hidden=true;
+      if(!enabled){delete form.memberDmDraft;return;}
+      try{
+        const quota=await api('/eligibility');
+        if(current!==generation)return;
+        assertHostingQuota(quota);
+        note.textContent=hostingQuotaText(quota);
+      }catch(e){
+        if(current!==generation)return;
+        note.textContent=e.message;
+      }
+      note.hidden=false;
+    };
+    if(window.installMemberEventDm)window.installMemberEventDm(host,{api,confirm,modeControl:select,watch:form,isValid:()=>Boolean(select.value)&&!host.hidden&&!form.classList.contains('hidden'),discard:()=>{delete form.memberDmDraft;},get:()=>({title:document.getElementById('agenda-title')?.value,description:document.getElementById('agenda-notes')?.value,location:document.getElementById('agenda-location')?.value,startsAt:document.getElementById('agenda-start')?.value,endsAt:document.getElementById('agenda-end')?.value}),apply:(fields,actor,file)=>{for(const [name,id]of Object.entries({title:'agenda-title',description:'agenda-notes',location:'agenda-location',startsAt:'agenda-start',endsAt:'agenda-end'})){const el=document.getElementById(id);if(el)el.value=fields[name];}form.memberDmDraft={...actor,feeText:fields.feeText,dmFile:file};}});
     const panel=document.getElementById('personal-agenda-panel');if(panel){const entry=document.createElement('section');entry.className='me-agenda-entry';entry.innerHTML='<h3>活動與報名</h3>';const a=actions(entry),create=button('＋ 辦活動',window.openUnifiedActivityPublishing,true);create.dataset.unifiedHosting='';create.hidden=!canOfferHosting();a.append(create,button('活動列表',()=>window.openMemberEvents()),button('我的報名',()=>window.openMemberEvents('mine')),button('我辦的活動',()=>window.openMemberEvents('hosting')));panel.append(entry);}
   };
-  window.reviewMemberHostedAgenda=()=>{const value=id=>document.getElementById(id)?.value||'';const m=modal('確認活動草稿');if(!m)return;try{const starts=value('agenda-start'),ends=value('agenda-end'),dm=document.getElementById('personal-agenda-form')?.memberDmDraft,actor=login();if(dm&&(dm.uid!==actor.uid||dm.token!==actor.token))throw Error('登入身分已變更，請重新辨識或填寫');review(m,{title:value('agenda-title'),description:value('agenda-notes'),location:value('agenda-location'),startsAt:starts?utc(starts):'',endsAt:ends?utc(ends):'',registrationClosesAt:starts?utc(starts):'',capacity:0,feeText:dm?.feeText,dmFile:dm?.dmFile},async e=>{m.close(true);window.toggleAgendaForm?.(false);for(const id of ['agenda-title','agenda-start','agenda-end','agenda-related','agenda-location','agenda-notes']){const el=document.getElementById(id);if(el)el.value='';}const c=document.getElementById('agenda-host-activity');if(c){c.checked=false;c.dispatchEvent(new Event('change'));}window.personalAgendaVoiceDraft=null;await window.loadPersonalAgenda?.();window.openMemberEvents('hosting',e.id);});}catch(e){m.note(e.message);}};
+  window.reviewMemberHostedAgenda=()=>{
+    const select=document.getElementById('agenda-host-activity'),category=select?.value;
+    if(!standardCategories.includes(category)||select.closest('.me-host-mode').hidden)return;
+    const m=modal('確認活動草稿');
+    if(!m)return;
+    m.work(async()=>{
+      assertHostingQuota(await api('/eligibility',undefined,m));
+      if(m.closed||select.value!==category)return;
+      const value=id=>document.getElementById(id)?.value||'';
+      const starts=value('agenda-start'),ends=value('agenda-end'),dm=document.getElementById('personal-agenda-form')?.memberDmDraft,actor=login();
+      if(dm&&(dm.uid!==actor.uid||dm.token!==actor.token))throw Error('登入身分已變更，請重新辨識或填寫');
+      review(m,{title:value('agenda-title'),category,description:value('agenda-notes'),location:value('agenda-location'),startsAt:starts?utc(starts):'',endsAt:ends?utc(ends):'',registrationClosesAt:starts?utc(starts):'',capacity:0,feeText:dm?.feeText,dmFile:dm?.dmFile},async e=>{
+        m.close(true);
+        window.toggleAgendaForm?.(false);
+        for(const id of ['agenda-title','agenda-start','agenda-end','agenda-related','agenda-location','agenda-notes'])document.getElementById(id).value='';
+        select.value='';select.dispatchEvent(new Event('change'));
+        window.personalAgendaVoiceDraft=null;
+        await window.loadPersonalAgenda?.();
+        window.openMemberEvents('hosting',e.id);
+      });
+    });
+  };
   // Called only while opening the existing calendar. No startup API or storage.
   window.loadMemberHostedAgenda=async()=>{
-    const checkbox=document.getElementById('agenda-host-activity'),host=checkbox?.closest('.me-host-mode');
-    if(host&&!checkbox.checked)host.hidden=true;
+    const select=document.getElementById('agenda-host-activity'),host=select?.closest('.me-host-mode');
+    if(host&&!select.value)host.hidden=true;
     const data=await api('/overview'),unique=new Map();
     const unified=document.querySelector('#personal-agenda-panel [data-unified-hosting]');
     if(unified)unified.hidden=data.hostingAllowed!==true;
     if(host){
       host.hidden=data.hostingAllowed!==true;
-      if(host.hidden&&checkbox.checked){
-        checkbox.checked=false;
-        checkbox.dispatchEvent(new Event('change'));
+      if(host.hidden&&select.value){
+        select.value='';
+        select.dispatchEvent(new Event('change'));
       }
     }
     for(const e of [...data.hosting,...data.my.filter(r=>r.registrationStatus==='registered')])if(e.status==='active')unique.set(e.id,e);return [...unique.values()].map(e=>({taskId:e.id,title:e.title,startTime:e.startsAt,endTime:e.endsAt,notes:e.description,relatedName:'主辦：'+e.organizerName,taskType:'hosted',status:closed(e)?'done':'pending',recurrenceType:'none',memberHosted:true}));
