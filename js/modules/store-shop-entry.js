@@ -23,13 +23,14 @@
     return pending;
   }
   // Static preparation only: the existing auth flow remains the sole route owner.
-  const chatSections = new Set(['chat-apply','chat-application-status','chat-store','chat-products']);
+  const applicationSections = new Set(['chat-apply','chat-application-status','chat-full-application']);
+  const chatSections = new Set([...applicationSections,'chat-store','chat-products']);
   window.isStoreChatSection = section => chatSections.has(section);
   window.prepareStoreManageEntry = function(params) {
     const allowed = new Set(['shopSection', 'liff.state', 'liff.referrer', 'code', 'state', 'liffClientId', 'liffRedirectUri', 'friendship_status_changed']);
     if (!params || !(['manage', 'new-product'].includes(params.get('shopSection')) || chatSections.has(params.get('shopSection'))) || params.getAll('shopSection').length !== 1 ||
         [...params.keys()].some(key => !allowed.has(key)) || window.location.hash) return false;
-    if (!['chat-apply','chat-application-status'].includes(params.get('shopSection'))) void load().catch(() => {});
+    if (!applicationSections.has(params.get('shopSection'))) void load().catch(() => {});
     return true;
   };
   function backToChat() {
@@ -38,7 +39,8 @@
   }
   window.openStoreChatEntry = async function(section, registered) {
     if (!chatSections.has(section)) return;
-    const application = ['chat-apply','chat-application-status'].includes(section);
+    const application = applicationSections.has(section);
+    const compact = section==='chat-full-application';
     const merchant = ['store','店長','admin','總管'].includes(String(window.userRole||'').toLowerCase());
     if (registered && merchant && !application) {
       await window.openStoreShop('', '', '', section==='chat-products'?'new-product':'manage', '',
@@ -51,7 +53,7 @@
     root.querySelector('[data-chat-close]').onclick = backToChat;
     const status = root.querySelector('p'), button = root.querySelector('[data-chat-open]');
     if (!registered) {
-      status.textContent = '先完成會員註冊，再回聊天室輸入 888 申請店家。';
+      status.textContent = compact ? '先完成會員註冊，再回聊天室輸入 777 開啟申請。' : '先完成會員註冊，再回聊天室輸入 888 申請店家。';
       button.textContent = '開始註冊';
       button.onclick = () => window.openProfileRegistrationPanel?.();
       return;
@@ -64,13 +66,13 @@
     const owner = window.currentUserProfile?.userId, token = window.liff?.getAccessToken?.();
     const isCurrent = () => root.isConnected && root.contains(button) && window.currentPage==='store-shop' &&
       !!token && window.liff?.getAccessToken?.()===token && window.currentUserProfile?.userId===owner;
-    button.textContent = section==='chat-apply'?'開啟店家申請':'查看申請進度';
+    button.textContent = compact ? '開啟雙向完整版申請' : section==='chat-apply'?'開啟店家申請':'查看申請進度';
     async function open() {
       button.disabled = true;
       try {
-        const module = await import('./reward-applications.js?v=6&contract=11511&tabs=2&reviewNote=2&chat888=1');
+        const module = await import('./reward-applications.js?v=6&contract=11511&tabs=2&reviewNote=2&chat888=1&chat777=1');
         if (isCurrent()) await module.openRewardApplications({base:window.WORKER_URL,kind:'full',isCurrent,
-          initialView:section==='chat-apply'?'form':'list'});
+          initialView:compact?'compact':section==='chat-apply'?'form':'list'});
       } catch {
         if (isCurrent()) status.textContent = '暫時無法開啟申請，請重試。';
       } finally {

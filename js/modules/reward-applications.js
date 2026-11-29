@@ -9,6 +9,7 @@ function snapshotHtml(s){return `<h3>${esc(s.terms.title)}</h3>${Object.entries(
 export async function openRewardApplications({base,admin=false,target='',kind='reward',applicationId='',isCurrent=()=>true,fetcher=fetch,planControl=null,initialView='list'}={}){
  if(!kinds.includes(kind))throw Error('申請類型不正確');
  if(applicationId&&!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(applicationId))throw Error('申請連結格式不正確');
+ const compact=!admin&&kind==='full'&&!applicationId&&initialView==='compact';
  const planNames={user:'一般會員',reward:'贈點單位',redeem:'特約折抵店家',store:'雙向完整版'};
  const planEnabled=admin&&!!target&&typeof planControl?.get==='function'&&typeof planControl?.save==='function';
  const planSection=()=>{if(!planEnabled)return '';const member=planControl.get();if(!member?.editable)return '';
@@ -19,8 +20,11 @@ export async function openRewardApplications({base,admin=false,target='',kind='r
  if(active?.busy)throw Error('申請正在送出，請先等候結果');active?.close();
  const token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken():'';if(!token)throw Error('請先使用 LINE 登入');
  if(target&&!/^U[0-9a-f]{32}$/i.test(target))throw Error('請選擇有效的 CRM 會員');
- if(!document.querySelector('[data-reward-application-style]')){const link=document.createElement('link');link.rel='stylesheet';link.href=new URL('../../css/reward-applications.css?v=2&tabs=1',import.meta.url).href;link.dataset.rewardApplicationStyle='';document.head.appendChild(link);}
- const dialog=document.createElement('dialog');dialog.className='reward-application-dialog';dialog.setAttribute('aria-label',admin?'CRM 合作申請審核':'合作申請／我的合約');
+ let style=document.querySelector('[data-reward-application-style]');
+ if(!style){style=document.createElement('link');style.rel='stylesheet';style.dataset.rewardApplicationStyle='';document.head.appendChild(style);}
+ const styleUrl=new URL('../../css/reward-applications.css?v=2&tabs=1&chat777=1',import.meta.url).href;
+ if(style.href!==styleUrl)style.href=styleUrl;
+ const dialog=document.createElement('dialog');dialog.className='reward-application-dialog';dialog.setAttribute('aria-label',compact?'雙向完整版申請':admin?'CRM 合作申請審核':'合作申請／我的合約');
  const opener=document.activeElement;let closed=false,busy=false,generation=0,formDraft={},attempt,record,fieldDescriptors=[];
  const urls=[];const current=()=>!closed&&dialog.isConnected&&isCurrent()&&window.liff?.isLoggedIn?.()&&window.liff.getAccessToken()===token;
  let lifecycle;
@@ -28,7 +32,13 @@ export async function openRewardApplications({base,admin=false,target='',kind='r
  active={dialog,close,get busy(){return busy;}};document.body.appendChild(dialog);dialog.showModal();
  lifecycle=setInterval(()=>{if(!current())close(true);},500);
  const message=text=>{const node=dialog.querySelector('[data-message]');if(node)node.textContent=text;};
- const shell=(title,body)=>{dialog.classList.remove('ra-list-view');dialog.innerHTML=`<button type="button" class="ra-close" data-action="close">關閉 ×</button><h2>${title}</h2><div>${body}</div><p data-message role="alert" aria-live="polite"></p>`;dialog.scrollTop=0;};
+ const shell=(title,body,compactView=false)=>{
+  dialog.classList.remove('ra-list-view');
+  dialog.classList.toggle('ra-compact-view',compactView);
+  const closeText=compactView?'×':'關閉 ×';
+  dialog.innerHTML=`<button type="button" class="ra-close" data-action="close"${compactView?' aria-label="關閉"':''}>${closeText}</button>${compactView?'':`<h2>${title}</h2>`}<div>${body}</div><p data-message role="alert" aria-live="polite"></p>`;
+  dialog.scrollTop=0;
+ };
  const api=async(path='',data)=>{
   if(!current())throw Error('登入或頁面已變更，請重新開啟');
   const response=await fetcher(String(base).replace(/\/+$/,'')+'/v1/'+kind+'-applications'+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+token,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
@@ -37,6 +47,13 @@ export async function openRewardApplications({base,admin=false,target='',kind='r
  async function run(fn){if(busy||!current())return;busy=true;const controls=[...dialog.querySelectorAll('button,input,textarea,select')];controls.forEach(c=>c.disabled=true);message('處理中，請稍候…');try{await fn();if(current())message('');}catch(e){if(current())message(e.name==='TimeoutError'?'連線逾時，結果尚未確認。請使用原內容重試，或返回清單確認是否已送出。':e.message);}finally{busy=false;controls.forEach(c=>c.disabled=false);if(current()&&dialog.classList.contains('ra-list-view'))dialog.querySelectorAll('button').forEach(c=>c.disabled=false);if(attempt&&dialog.querySelector('[data-form=sign]')){dialog.querySelectorAll('[data-action=edit],[data-action=clear],input').forEach(c=>c.disabled=true);const b=dialog.querySelector('[data-form=sign] button[type=submit]');b.textContent='用原簽署內容重試送出';if(!dialog.querySelector('[data-form=sign] [data-action=refresh]'))b.insertAdjacentHTML('afterend','<button type="button" data-action="refresh">返回清單確認結果</button>');}}}
  const adminPath=()=>admin?'/admin':'';
  async function list(after='',startApplication=false){
+  if(compact){
+   shell('雙向完整版申請','<div class="ra-compact-actions"><button type="button" class="primary" data-action="new" disabled>＋ 雙向完整版申請</button><button type="button" data-action="refresh" disabled>重新整理</button></div>',true);
+   message('讀取中…');
+   try{await api('?');dialog.querySelector('[data-action=new]').disabled=false;}
+   finally{if(current())dialog.querySelector('[data-action=refresh]').disabled=false;}
+   return;
+  }
   const gen=++generation;const params=new URLSearchParams();if(admin&&target)params.set('target',target);if(after)params.set('after',after);
   shell(admin?'CRM 合作申請審核':'合作申請／我的合約',`${planSection()}${planEnabled?'<p>查看申請類型（不變更會員角色）</p>':''}<nav class="ra-kind-tabs" aria-label="申請種類">${kinds.map(value=>`<button data-action="kind" data-kind="${value}" aria-pressed="${kind===value}" class="${kind===value?'primary':''}">${kindNames[value]}</button>`).join('')}</nav><h3>${title()}${kind==='partner'?'':'申請'}</h3><p class="ra-note">${admin?(planEnabled?'下方為申請查詢與審核；會員角色請使用上方「儲存方案」。':'本頁只記錄審核結果，不會自動改變會員角色、贈點或折抵權限、商品設定或公開單位資料。'):kind==='partner'?'共創夥伴免費加入，與雙向完整版購買分開。簽署後送平台審核，契約登錄與資格開通另行核對。':kind==='full'?'一年期雙向完整版使用申請，費用與匯款資訊以完整申請書為準。簽署不等於付款或開通。':'免費申請'+title()+'。簽署後送平台審核，審核與權限開通分開處理。'}</p>${!admin?`<button class="primary" data-action="new">${kind==='partner'?'＋ 簽署共創夥伴契約':'＋ '+title()+'申請'}</button>`:''}<button data-action="refresh">重新整理</button><div data-list-results aria-live="polite"><p>讀取中…</p></div>`);
   dialog.classList.add('ra-list-view');
