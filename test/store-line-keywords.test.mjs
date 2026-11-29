@@ -65,6 +65,21 @@ test('777 only replies in a verified private chat and links to the existing full
  await consumeShopKeywords([direct],{POINT_LIFF_ID:'invalid'},async payload=>sent.push(payload));
  assert.match(sent.at(-1).messages[0].text,/再輸入 777/);
 });
+test('246 opens the existing signed-in store manager from one private reply',async()=>{
+ const direct=event(' ２４６ ',A);
+ assert.equal(shopKeyword(direct),'store-management');
+ for(const text of ['2460','24','我的246','246 管理'])assert.equal(shopKeyword(event(text)),'');
+ const sent=[];
+ const group=event('246',B,{source:{type:'group',userId:B}});
+ assert.deepEqual(await consumeShopKeywords([group,direct,direct],{},async payload=>sent.push(payload)),[]);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].messages[0].altText,'我的店家與商品專區');
+ assert.deepEqual(actions(sent[0].messages[0]),[
+  {type:'uri',label:'開啟我的店家與商品專區',uri:'https://liff.line.me/1660923784-vViMTZ1y?shopSection=chat-store'}
+ ]);
+ await consumeShopKeywords([direct],{POINT_LIFF_ID:'invalid'},async payload=>sent.push(payload));
+ assert.match(sent.at(-1).messages[0].text,/再輸入 246/);
+});
 test('888 responds once, opens the existing full plan, and follows the current sender status',async t=>{
  const f=fixture(t);
  f.sql.exec(readFileSync(new URL('../migrations/0077_hand_sign_contracts.sql',import.meta.url),'utf8'));
@@ -423,11 +438,12 @@ function webhookHarness(f){
  return{handler,replies,forward,gas,saved};
 }
 test('signed mixed batch replies once per claimed message and forwards only unclaimed events with valid new signature',async t=>{
- const f=fixture(t),h=webhookHarness(f),body=JSON.stringify({destination:'channel',events:[event('店家專區'),event('777',D),event('會員分享',C)]});
+ const f=fixture(t),h=webhookHarness(f),body=JSON.stringify({destination:'channel',events:[event('店家專區'),event('777',D),event('246',B),event('會員分享',C)]});
  const sig=await signRemainingShopEvents(body,f.env.LINE_CHANNEL_SECRET),jobs=[];
  const res=await h.handler.handleWebhook(new Request('https://test/line-webhook',{method:'POST',headers:{'x-line-signature':sig},body}),f.env,{waitUntil:p=>jobs.push(p)});
- await Promise.all(jobs);assert.equal(res.status,200);assert.equal(h.replies.length,2);assert.equal(h.replies[0].messages.length,1);assertCarousel(h.replies[0].messages[0],2);assert.equal(h.saved.length,3);
+ await Promise.all(jobs);assert.equal(res.status,200);assert.equal(h.replies.length,3);assert.equal(h.replies[0].messages.length,1);assertCarousel(h.replies[0].messages[0],2);assert.equal(h.saved.length,4);
  assert.equal(h.replies[1].messages[0].altText,'雙向完整版申請');
+ assert.equal(h.replies[2].messages[0].altText,'我的店家與商品專區');
  assert.equal(JSON.parse(h.forward[0].raw).events.length,1);assert.equal(JSON.parse(h.gas[0]).events[0].message.text,'會員分享');
  assert.equal(h.forward[0].sig,await signRemainingShopEvents(h.forward[0].raw,f.env.LINE_CHANNEL_SECRET));
  assert(!h.forward[0].raw.includes('reply-'+A));
