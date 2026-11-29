@@ -8,6 +8,7 @@ const admins=['admin','總管'];
 export function shopKeyword(event){
  if(event?.type!=='message'||event.message?.type!=='text')return '';
  const text=String(event.message.text||'').normalize('NFKC').trim();
+ if(text==='777')return 'full-application';
  if(text==='888')return 'store-onboarding';
  if(text==='店家專區')return 'portal';
  if(['儀錶板','儀表板','仪表板'].includes(text))return 'dashboard';
@@ -108,6 +109,10 @@ export async function readMallSummary(db,uid,admin,now=new Date()){
 }
 export async function buildShopKeywordMessage(event,env,now){
  const kind=shopKeyword(event);
+ if(kind==='full-application'){
+  if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
+  return card('雙向完整版申請',['在 LINE 內開啟申請。若已送出，可查看申請進度。'],[action('開啟雙向完整版申請',link(env,'chat-apply'))]);
+ }
  if(kind==='store-onboarding')return storeChatOnboarding(event,env,card,action,link);
  if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/.test(event.source?.userId||''))return kind==='dashboard'?null:{type:'text',text:'請在與官方帳號的一對一聊天室輸入此指令，避免公開店家營運資料。'};
  const uid=event.source.userId,db=env.ACTMASTER_DB;
@@ -205,7 +210,8 @@ export async function consumeShopKeywords(events,env,reply){
   try{message=await buildShopKeywordMessage(event,env);}
   catch{
    if(kind==='dashboard')continue;
-   message={type:'text',text:kind==='store-onboarding'?'目前無法確認店家狀態，請稍後再輸入 888。':'商城資料暫時無法讀取，請稍後再輸入「店家專區」或「儀錶板」。'};
+   if(kind==='full-application')message={type:'text',text:'申請入口暫時無法開啟，請稍後再輸入 777。'};
+   else message={type:'text',text:kind==='store-onboarding'?'目前無法確認店家狀態，請稍後再輸入 888。':'商城資料暫時無法讀取，請稍後再輸入「店家專區」或「儀錶板」。'};
   }
   if(message===null)continue;
   try{const result=await reply({replyToken:event.replyToken,messages:[message]},env);if(result?.success===false)console.warn('store_keyword_reply_failed');}

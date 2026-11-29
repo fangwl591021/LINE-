@@ -45,6 +45,26 @@ test('only exact child keywords match; other mother keywords stay untouched',()=
  for(const value of ['我要店家專區','儀表板活動','會員分享','推薦好友','我的名片','店 家專區'])assert.equal(shopKeyword(event(value)),'');
  assert.equal(shopKeyword(event('儀錶板',A,{type:'postback'})),'');
 });
+test('777 only replies in a verified private chat and links to the existing full application',async()=>{
+ const env={POINT_LIFF_ID:'1660923784-vViMTZ1y'};
+ assert.equal(shopKeyword(event(' ７７７ ')),'full-application');
+ for(const text of ['7777','77','我要777','777 申請'])assert.equal(shopKeyword(event(text)),'');
+ const direct=event('777',A);
+ const group=event('777',B,{source:{type:'group',userId:B}});
+ const standby=event('777',C,{mode:'standby'});
+ const invalid=event('777','not-line');
+ const other=event('會員分享',D);
+ const sent=[];
+ assert.deepEqual(await consumeShopKeywords([group,standby,invalid,direct,direct,other],env,async payload=>sent.push(payload)),[other]);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].replyToken,direct.replyToken);
+ assert.equal(sent[0].messages[0].altText,'雙向完整版申請');
+ assert.deepEqual(actions(sent[0].messages[0]),[
+  {type:'uri',label:'開啟雙向完整版申請',uri:'https://liff.line.me/1660923784-vViMTZ1y?shopSection=chat-apply'}
+ ]);
+ await consumeShopKeywords([direct],{POINT_LIFF_ID:'invalid'},async payload=>sent.push(payload));
+ assert.match(sent.at(-1).messages[0].text,/再輸入 777/);
+});
 test('888 responds once, opens the existing full plan, and follows the current sender status',async t=>{
  const f=fixture(t);
  f.sql.exec(readFileSync(new URL('../migrations/0077_hand_sign_contracts.sql',import.meta.url),'utf8'));
@@ -402,14 +422,16 @@ function webhookHarness(f){
  Object.assign(handler,{text:v=>String(v||'').trim(),ensure:async()=>{},verifySignature:async(raw,sig,env)=>sig===await signRemainingShopEvents(raw,env.LINE_CHANNEL_SECRET),saveEvent:async(e,event)=>saved.push(event),followPointOnboardingJob:async()=>{},replyLine:async p=>{replies.push(p);return{success:true};},forwardToSecondSystem:async(raw,sig)=>{forward.push({raw,sig});return{success:true};},replySimpleMyCard:async()=>false,filterAutoReplyPayload:async raw=>raw,forwardToGas:async raw=>{gas.push(raw);return{success:true};},normalizeReplyPayload:()=>null});
  return{handler,replies,forward,gas,saved};
 }
-test('signed mixed batch replies once and forwards only unclaimed events with valid new signature',async t=>{
- const f=fixture(t),h=webhookHarness(f),body=JSON.stringify({destination:'channel',events:[event('店家專區'),event('會員分享',C)]});
+test('signed mixed batch replies once per claimed message and forwards only unclaimed events with valid new signature',async t=>{
+ const f=fixture(t),h=webhookHarness(f),body=JSON.stringify({destination:'channel',events:[event('店家專區'),event('777',D),event('會員分享',C)]});
  const sig=await signRemainingShopEvents(body,f.env.LINE_CHANNEL_SECRET),jobs=[];
  const res=await h.handler.handleWebhook(new Request('https://test/line-webhook',{method:'POST',headers:{'x-line-signature':sig},body}),f.env,{waitUntil:p=>jobs.push(p)});
- await Promise.all(jobs);assert.equal(res.status,200);assert.equal(h.replies.length,1);assert.equal(h.replies[0].messages.length,1);assertCarousel(h.replies[0].messages[0],2);assert.equal(h.saved.length,2);
+ await Promise.all(jobs);assert.equal(res.status,200);assert.equal(h.replies.length,2);assert.equal(h.replies[0].messages.length,1);assertCarousel(h.replies[0].messages[0],2);assert.equal(h.saved.length,3);
+ assert.equal(h.replies[1].messages[0].altText,'雙向完整版申請');
  assert.equal(JSON.parse(h.forward[0].raw).events.length,1);assert.equal(JSON.parse(h.gas[0]).events[0].message.text,'會員分享');
  assert.equal(h.forward[0].sig,await signRemainingShopEvents(h.forward[0].raw,f.env.LINE_CHANNEL_SECRET));
  assert(!h.forward[0].raw.includes('reply-'+A));
+ assert(!h.forward[0].raw.includes('reply-'+D));
 });
 test('child-only batch never reaches forwarding; invalid signature performs no work',async t=>{
  const f=fixture(t),h=webhookHarness(f),body=JSON.stringify({events:[event()]});
