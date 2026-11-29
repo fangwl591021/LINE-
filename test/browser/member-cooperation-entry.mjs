@@ -72,8 +72,15 @@ try{
    return route.abort();
   }return route.continue();});
   await page.goto(origin+'/?layout='+layout);await page.click('#home-profile-avatar-button');
-  await page.waitForFunction(()=>document.querySelector('#details-profile-registration').open);
   await page.waitForTimeout(700);
+  const registration=page.locator('#details-profile-registration');
+  const summary=registration.locator('summary');
+  assert.equal(await registration.getAttribute('open'),null);
+  assert.equal(await registration.locator('#profile-name').isVisible(),false);
+  await summary.click();
+  await registration.locator('#profile-name').waitFor();
+  await summary.click();
+  assert.equal(await registration.getAttribute('open'),null);
   const position=await page.locator('#member-cooperation-entry').evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};});
   if(width===390)await page.screenshot({path:join(output,`member-entry-390-${layout}-synthetic.png`)});
   const computed=await page.evaluate(()=>({topDisplay:getComputedStyle(document.querySelector('#top-nav')).display,paddingTop:getComputedStyle(document.querySelector('#main')).paddingTop,shared:document.body.classList.contains('shared-front-banner-page')}));
@@ -87,7 +94,7 @@ try{
   const dialog=page.locator('dialog.reward-application-dialog');await dialog.waitFor();
   const tabs=dialog.locator('.ra-kind-tabs button');await tabs.first().waitFor();assert.equal(await tabs.count(),4);
   if(width===390)await page.screenshot({path:join(output,`member-dialog-390-${layout}-synthetic.png`)});
-  for(const [kind,label] of [['reward','贈點單位'],['discount','特約折抵店家'],['partner','共創夥伴115.10契約'],['full','雙向完整版']]){
+  for(const [kind,label] of [['reward','贈點單位'],['discount','特約折抵店家'],['partner','共創夥伴合作契約'],['full','雙向完整版']]){
    await dialog.getByRole('button',{name:label,exact:true}).click();
    await page.waitForFunction(kind=>document.querySelector(`.ra-kind-tabs [data-kind="${kind}"]`)?.getAttribute('aria-pressed')==='true',kind);
    assert(requests.some(path=>path.startsWith('/v1/'+kind+'-applications')));
@@ -102,6 +109,10 @@ try{
   await page.click('#member-cooperation-entry');await dialog.waitFor();
   await dialog.locator('[data-message]').filter({hasText:'請先完成會員註冊'}).waitFor();
   assert.deepEqual(requests,['/v1/reward-applications']);assert.deepEqual(responses,[403]);
+  await dialog.locator('[data-action=close]').click();
+  await page.evaluate(()=>{window.openProfileRegistrationPanel();});
+  await registration.locator('#profile-name').waitFor();
+  assert.equal(await registration.getAttribute('open'),'');
   assert.deepEqual(errors,[]);
   for(const kind of ['reward','discount','partner','full'])assert.equal(fixture.sql.prepare(`SELECT count(*) n FROM ${kind}_applications`).get().n,0);
   await context.close();console.log(`PASS ${layout} member cooperation entry ${width}px; GET only, four kinds, account/page changes, logged out and missing member`);
