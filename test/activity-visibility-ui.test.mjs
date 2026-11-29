@@ -104,23 +104,27 @@ browserTest('mobile DM picker can return from the background and run recognition
   const browser=await playwright.chromium.launch({headless:true,channel:'chrome'});t.after(()=>browser.close());
   const page=await indexPage(browser);
   const requests=[];
+  let multiple=false;
   const headers={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization, Content-Type','access-control-allow-methods':'GET, POST, OPTIONS'};
   await page.route('**/v1/member-events/**',async route=>{
     const req=route.request();
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const path=new URL(req.url()).pathname;
     requests.push(path);
-    const data=path.endsWith('/eligibility')?{limit:null,canHost:true,activeCount:0}:{
-      draft:{activityName:'海報活動',description:'單場活動',location:'測試教室',scheduleText:'12 月 15 日',startTime:'2026-12-15T13:30',endTime:'2026-12-15T17:30',price:0,timeStatus:'single'}
-    };
+    const draft={activityName:'海報活動',description:'活動內容',location:'測試教室',scheduleText:'12 月 15 日',startTime:'2026-12-15T13:30',endTime:'2026-12-15T17:30',price:250,timeStatus:'single'};
+    if(multiple)Object.assign(draft,{timeStatus:'multiple',batches:[
+      {name:'上午',scheduleText:'10:30–12:30',startTime:'2026-12-15T10:30',endTime:'2026-12-15T12:30',price:200},
+      {name:'下午',scheduleText:'13:30–17:30',startTime:'2026-12-15T13:30',endTime:'2026-12-15T17:30',price:250}
+    ]});
+    const data=path.endsWith('/eligibility')?{limit:null,canHost:true,activeCount:0}:{draft};
     if(path.endsWith('/dm-draft'))assert.match(req.postDataJSON().file.data,/^data:image\/jpeg;base64,/);
     return route.fulfill({headers,json:{success:true,...data}});
   });
   await page.addStyleTag({content:read('css/member-hosted-events.css')});
+  await page.addScriptTag({content:read('js/app-notify.js')});
   await page.addScriptTag({content:read('js/modules/member-event-dm.js')});
   await page.addScriptTag({content:read('js/modules/member-hosted-events.js')});
   await page.evaluate(()=>{
-    window.appConfirm=async()=>true;
     window.openUnifiedActivityPublishing();
   });
   const input=page.locator('[data-dm-file]');
@@ -155,8 +159,29 @@ browserTest('mobile DM picker can return from the background and run recognition
   assert.deepEqual(requests,['/v1/member-events/eligibility','/v1/member-events/dm-draft']);
   assert.equal(await page.locator('.me-form [name=title]').inputValue(),'');
   await page.locator('[data-dm-apply]').click();
-  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'海報活動');
+  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'海報活動',
+    'the empty draft is filled without a hidden app confirmation');
+  assert.equal(await page.locator('.me-form [name=feeText]').inputValue(),'NT$ 250');
+  assert.equal(await page.locator('.app-notify-layer').count(),0);
   assert.equal(requests.length,2);
+  await page.locator('.me-form [name=title]').fill('先前手填的資料');
+  multiple=true;
+  await button.click();
+  await status.filter({hasText:'辨識完成'}).waitFor();
+  await page.locator('[data-dm-apply]').click();
+  await page.locator('[data-dm-apply-note]').filter({hasText:'請先在上方選擇本場時段'}).waitFor();
+  await page.getByRole('radio',{name:/上午/}).check();
+  await page.locator('[data-dm-apply]').click();
+  const overwrite=page.locator('.me-dialog [data-dm-overwrite]');
+  await overwrite.waitFor();
+  await overwrite.getByRole('button',{name:'返回核對'}).click();
+  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'先前手填的資料');
+  await page.locator('[data-dm-apply]').click();
+  await overwrite.getByRole('button',{name:'覆蓋並帶入'}).click();
+  assert.equal(await page.locator('.me-form [name=title]').inputValue(),'海報活動');
+  assert.equal(await page.locator('.me-form [name=startsAt]').inputValue(),'2026-12-15T10:30');
+  assert.equal(await page.locator('.me-form [name=feeText]').inputValue(),'NT$ 200');
+  assert.equal(requests.length,3);
   await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
   assert.equal(await input.evaluate(node=>node.files.length),0);
   assert.equal(await button.isDisabled(),true);
