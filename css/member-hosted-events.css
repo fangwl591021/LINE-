@@ -13,6 +13,7 @@
 .me-dm-import dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:16px;line-height:1.6;max-height:240px;overflow:auto}
 .me-dm-import fieldset{border:1px solid #b9dacf;border-radius:10px;padding:12px;margin:12px 0}
 .me-dm-import [data-dm-status],.me-dm-import [data-dm-warning]{white-space:pre-wrap;font-size:14px;line-height:1.6;margin:10px 0;color:#794620}
+.me-dm-import [data-dm-apply-note]{color:#a63a24;font-size:14px;margin:8px 0}
 .me-host-mode .me-dm-import label{display:block}
 .me-host-mode #agenda-host-activity{display:block;appearance:auto;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;font-size:16px}
 .me-form .me-dm-import input[type=radio]{display:inline-block;width:20px;height:20px;padding:0}
