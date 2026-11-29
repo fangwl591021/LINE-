@@ -44,7 +44,7 @@ const hostedEvents=[{...memberRegistrations[0],id:'50145127-cc64-4611-a19d-01978
 const rosterRows=[{displayName:'最新來賓',status:'registered',registeredAt:'2026-10-08T03:00:00Z'},
   {displayName:'已到場來賓',status:'registered',checkedInAt:'2026-10-08T06:30:00Z',registeredAt:'2026-10-07T03:00:00Z'},
   {displayName:'取消的來賓',status:'cancelled',registeredAt:'2026-10-06T03:00:00Z'}];
-let emptyRoster=false,failRoster=false,holdHistory=false,releaseHistory,historyHeld;
+let emptyRoster=false,failRoster=false,holdHistory=false,releaseHistory,historyHeld,calendarHostingAllowed=true;
 const documents=[];
 let holdMember=true,releaseMember,failActivity=false,holdActivity=false,releaseActivity;
 let friendScenario=false;
@@ -67,9 +67,12 @@ await page.route('**/*',async route=>{
     const path=url.pathname.replace('/v1/member-events','');let data;
     if(req.method()==='GET'){
       memberReads.push(path+url.search);
-      if(path==='/overview')data={sessions:[],my:memberRegistrations,hosting:hostedEvents,hostingAllowed:true};
+      if(path==='/overview')data={sessions:[],my:memberRegistrations,hosting:hostedEvents,hostingAllowed:calendarHostingAllowed};
       else if(path==='/hosting')data={official:[]};
-      else if(path==='/eligibility')data={canHost:!hostedEvents.some(e=>e.status==='active'&&Date.parse(e.endsAt)>Date.now())};
+      else if(path==='/eligibility'){
+        const activeCount=hostedEvents.filter(e=>e.status==='active'&&Date.parse(e.endsAt)>Date.now()).length;
+        data={activeCount,limit:2,canHost:activeCount<2};
+      }
       else if(path.endsWith('/registrations')&&hostedEvents.some(e=>path==='/'+e.id+'/registrations')){
         if(failRoster)return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({success:false,error:'僅本場主辦可查看'})});
         const offset=Number(url.searchParams.get('offset'));
@@ -78,7 +81,7 @@ await page.route('**/*',async route=>{
       }else if(hostedEvents.some(e=>path==='/'+e.id))data={event:hostedEvents.find(e=>path==='/'+e.id),registration:null};
       else{blocked.push(req.method()+' '+url.href);return route.abort();}
     }else if(req.method()==='POST'&&path==='/events'){
-      const draft=req.postDataJSON();assert.equal(draft.title,'新辦活動日曆測試');assert.equal(draft.visibility,'platform');assert.equal(draft.startsAt,'2027-10-15T06:30:00.000Z');assert.equal(draft.endsAt,'2027-10-15T08:00:00.000Z');
+      const draft=req.postDataJSON();assert.equal(draft.title,'新辦活動日曆測試');assert.equal(draft.category,'課程');assert.equal(draft.visibility,'platform');assert.equal(draft.startsAt,'2027-10-15T06:30:00.000Z');assert.equal(draft.endsAt,'2027-10-15T08:00:00.000Z');
       assert.match(draft.requestKey,/^[0-9a-f-]{36}$/);memberWrites.push({path,draft});
       const event={...draft,id:'c33c4f2d-1a1b-434b-9622-21a3dc0df63c',status:'active',isOwner:true,organizerName:'合成主辦',registrationCount:0,checkedInCount:0,cancelledCount:0};
       hostedEvents.push(event);data={event};
@@ -335,6 +338,7 @@ try {
   assert.equal(calls.filter(c=>c.action==='joinActivity').at(-1).payload.networkId,'admin');
   // Keep the member activity/course engine separate; use its real authenticated read-only modal.
   await page.addStyleTag({content:await readAsset('css/member-hosted-events.css')});
+  await page.addScriptTag({content:await readAsset('js/modules/member-event-dm.js')});
   await page.addScriptTag({content:await readAsset('js/modules/member-hosted-events.js')});
   await page.addScriptTag({content:await readAsset('js/modules/unified-activity-publishing.js')});
   await page.evaluate(()=>window.goPage('home',true));
@@ -411,11 +415,31 @@ try {
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:join(out,'calendar-history-390.png'),fullPage:true});
   // Explicit create still reviews dates and visibility before any synthetic write, then projects once.
   await page.addStyleTag({content:await readAsset('css/activity-visibility.css')});await page.addScriptTag({content:await readAsset('js/modules/activity-visibility.js')});
-  await page.evaluate(()=>window.toggleAgendaForm(true));await page.locator('#agenda-host-activity').check();await page.locator('#agenda-title').fill('新辦活動日曆測試');
+  await page.evaluate(()=>window.toggleAgendaForm(true));
+  const agendaType=page.getByRole('combobox',{name:'辦活動類型',exact:true});
+  const agendaDm=page.locator('#personal-agenda-form .me-dm-import');
+  await agendaType.waitFor();
+  assert.equal(await agendaType.inputValue(),'');
+  assert.deepEqual(await agendaType.locator('option').allTextContents(),['個人行程（私人）','活動','課程','聯誼','其他']);
+  assert.equal(await agendaDm.isVisible(),false);
+  for(const width of [320,390,1440]){
+    await page.setViewportSize({width,height:844});
+    const box=await agendaType.boundingBox();assert.ok(box&&box.height>=44&&box.x+box.width<=width);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await agendaType.selectOption('聯誼');assert.equal(await agendaDm.isVisible(),true);
+  await agendaType.selectOption('');assert.equal(await agendaDm.isVisible(),false);
+  assert.equal(await page.locator('#agenda-related').isEnabled(),true);
+  await page.getByRole('button',{name:'儲存行程',exact:true}).waitFor();
+  await agendaType.selectOption('課程');assert.equal(await page.locator('#agenda-related').isEnabled(),false);
+  await page.locator('#personal-agenda-form [data-host-quota]').filter({hasText:'未結束活動 0／2 場'}).waitFor();
+  await page.screenshot({path:join(out,'agenda-type-dropdown-390.png'),fullPage:true});
+  await page.locator('#agenda-title').fill('新辦活動日曆測試');
   await page.locator('#agenda-start').fill('2027-10-15T14:30');await page.locator('#agenda-end').fill('2027-10-15T16:00');
   await page.locator('#agenda-location').fill('合成會議室');await page.locator('#agenda-notes').fill('平台活動草稿與行事曆投影測試');
-  await page.getByRole('button',{name:'儲存行程',exact:true}).click();
+  await page.getByRole('button',{name:'確認活動草稿',exact:true}).click();
   const reviewDialog=page.getByRole('dialog',{name:'確認活動草稿',exact:true});await reviewDialog.waitFor();assert.equal(await reviewDialog.locator('[name=startsAt]').inputValue(),'2027-10-15T14:30');
+  assert.equal(await reviewDialog.locator('[name=category]').inputValue(),'課程');
   assert.equal(memberWrites.length,0);await reviewDialog.getByRole('button',{name:'確認發布活動',exact:true}).click();
   const visibility=page.getByRole('dialog',{name:'是否公開這個活動？',exact:true});await visibility.waitFor();
   await visibility.getByRole('button',{name:'取消，返回修改',exact:true}).click();assert.equal(memberWrites.length,0);
@@ -427,6 +451,12 @@ try {
   await page.getByText('新辦活動日曆測試',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>personalAgendaTasks.filter(r=>r.taskId==='c33c4f2d-1a1b-434b-9622-21a3dc0df63c').length),1);
   assert.ok(await page.locator('#personal-agenda-calendar-grid button').filter({hasText:/^15$/}).locator('i').count());
   await page.screenshot({path:join(out,'calendar-created-390.png'),fullPage:true});
+  await page.evaluate(()=>window.toggleAgendaForm(true));
+  assert.equal(await agendaType.inputValue(),'');
+  calendarHostingAllowed=false;
+  await page.evaluate(()=>window.loadPersonalAgenda());
+  await agendaType.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'儲存行程',exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(blocked,[]);
   console.log(JSON.stringify({result:'PASS',liveAssets,assets:[...assetReads.keys()],widths:[320,390,1440],apis:[...new Set(calls.map(x=>x.action))],productionWrites:0,automaticWrites:0,myRegistrationShortcut:true,memberActivityAndCourseHistory:true,hostingCalendarNavigation:true,hostingRosterAndReturn:true,endedCalendarHistory:true,syntheticExplicitHostPublish:true,homepageSeriesSelection:true,seriesLoadingAndRetry:true,hiddenChoicesCannotSubmit:true,syntheticExplicitSignup:true,screenshots:out}));
 } catch(error) {

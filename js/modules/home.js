@@ -2525,7 +2525,7 @@ const HomeModule = (function() {
                                 <div class="grid grid-cols-2 gap-3"><div><div class="text-[12px] font-bold text-slate-500 mb-1">開始時間</div><input id="agenda-start" class="custom-input !py-3 !px-3 text-[13px]" type="datetime-local"></div><div><div class="text-[12px] font-bold text-slate-500 mb-1">結束時間</div><input id="agenda-end" class="custom-input !py-3 !px-3 text-[13px]" type="datetime-local"></div></div>
                                 <div class="text-[12px] font-bold text-slate-500">會面／追蹤對象（選填）</div><input id="agenda-related" class="custom-input !py-3" placeholder="搜尋姓名、公司或職稱"><div id="agenda-related-preview" class="rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-400">尚未選擇對象</div>
                                 <div class="grid grid-cols-2 gap-3"><select id="agenda-recurrence" class="custom-input !py-3 !px-3 text-[13px]"><option value="none">不重複</option><option value="daily">每日</option><option value="weekly">每週</option></select><select id="agenda-remind" class="custom-input !py-3 !px-3 text-[13px]"><option value="10">10 分鐘前</option><option value="30" selected>30 分鐘前</option><option value="60">1 小時前</option><option value="1440">1 天前</option></select></div>
-                                <input id="agenda-location" class="custom-input !py-3" placeholder="地點"><textarea id="agenda-notes" class="textarea-block !h-20" placeholder="備註"></textarea><button type="button" onclick="window.savePersonalAgendaTask(this)" class="w-full bg-[#06C755] py-3 text-white rounded-2xl font-black active:scale-95">儲存行程</button>
+                                <input id="agenda-location" class="custom-input !py-3" placeholder="地點"><textarea id="agenda-notes" class="textarea-block !h-20" placeholder="備註"></textarea><button id="agenda-save" type="button" onclick="window.savePersonalAgendaTask(this)" class="w-full bg-[#06C755] py-3 text-white rounded-2xl font-black active:scale-95">儲存行程</button>
                             </div>
                         </div>
                     </div>                    <div class="px-4 pt-4 border-b border-slate-100">
@@ -2829,7 +2829,7 @@ const HomeModule = (function() {
         window.personalAgendaRecordTimer = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 15000);
     };
     window.savePersonalAgendaTask = async function(btn) {
-        if (document.getElementById('agenda-host-activity')?.checked) {
+        if (document.getElementById('agenda-host-activity')?.value) {
             window.reviewMemberHostedAgenda?.();
             return;
         }
