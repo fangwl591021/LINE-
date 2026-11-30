@@ -7,7 +7,7 @@
 - 新 API /v1/island-entry/status、/members：LINE access token 必須重新驗證；加入資格由 LINE friendship API 伺服器核對，不能信任 URL、前端旗標、任意 UID 或只是點過加入。
 - status 回傳 stage：join（未加入）、register（無既有會員）、card（無有效本人名片）、review（待審／未通過）、ready（既有會員且有效本人名片 ai_review_status 明確 passed）。失敗保持未知並可重試，不當作通過。
 - 參觀名冊只取原公開 self_profile 的安全摘要，不回傳電話、email、社群、網址、地址、私人名片、原始 UID、名片設定或聊天內容；保持停止聯絡、封鎖、canonical 身分條件。讀取不建立會員、不建聊、不送訊、不配對、不登記成已審核在線會員。
-- 所有交流寫入在伺服器檢查註冊會員及有效本人 self_profile 的明確 passed 審核；空白、pending、failed 不能放行，收藏別人名片及 video_profile 不算本人資格。保留原封鎖、參與者、歸屬和內容檢查。私訊讀取與已存在紀錄不刪除，公開閱讀不改為審核門檻。
+- 人脈島到場及公開發文、編輯內容、按讚仍檢查註冊會員和有效本人 self_profile 的明確 passed 審核。2026-11-30 起，會員私訊的開啟與送出只要求已註冊並有有效本人名片。空白、pending、failed 皆可使用私訊，收藏別人名片及 video_profile 不算本人資格。私訊保留原封鎖、參與者、歸屬和內容檢查。
 - 名片審核通過不能由客戶端旗標授權：真正 AI 審核成功後，伺服器以已驗證操作者、名片識別及內容雜湊保存短期 KV 核對紀錄。儲存本人名片時須比對相符紀錄；既有已審核且內容未變者保持資格，變更審核內容但無相符紀錄則待審。AI／核對儲存失敗不提升資格，前端傳入 aiReviewStatus 或 safetyReview.pass 不能直接取得資格。
 - 參觀 UI 只讀介紹，不能提供可繞過限制的聯絡按鈕、建立對話、發文或按讚。未完成資格時直接引導註冊／本人名片設定，保留 ref/network 歸因與返回入口；不自動公開本人名片。
 - 既有會員資料、推薦歸屬、點數、LINE reply owner、排程、bindings、vars/secrets 不變；無 schema migration，不發正式測試訊息。

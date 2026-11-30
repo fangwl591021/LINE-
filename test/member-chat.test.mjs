@@ -1079,7 +1079,7 @@ test('English and account names are searchable, ignoring case and spaces, withou
   }
   assert.equal((await f.api('/me', { token: 'b' })).success, true);
   const id = await f.room(); assert.equal((await f.send(id)).success, true);
-  assert.equal((await f.send(id, '收到', 'b')).code, 'REVIEW_REQUIRED', 'search remains available while an unreviewed actor cannot send');
+  assert.equal((await f.send(id, '收到', 'b')).success, true, 'private chat allows the owner of an unreviewed active card to reply');
   assert.equal(JSON.stringify(f.sql.prepare('SELECT * FROM card_contacts ORDER BY row_id').all()), original);
   f.sql.exec("UPDATE card_contacts SET name='' WHERE row_id='card-b'");
   assert.equal((await f.api('/members?q=tonyfang')).items[0].name, 'Tony Fang');
