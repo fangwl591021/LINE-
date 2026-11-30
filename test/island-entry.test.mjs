@@ -175,24 +175,28 @@ test('latest valid own card governs qualification; aliases work and scanned/vide
   assert.equal((await f.entry('/status')).stage, 'card');
 });
 
-test('direct thread/message writes require approval while reads remain and revocation races cannot insert', async t => {
+test('private chat permits every review state while presence still requires approval and card loss prevents writes', async t => {
   const f = fixture(t);
-  const opened = await f.chat('/threads', { data: { cardHandle: 'card-101' } }); assert.equal(opened.success, true);
-  const id = opened.id;
-  const send = () => f.chat(`/threads/${id}/messages`, { data: { body: '合成訊息', clientId: crypto.randomUUID() } });
-  for (const status of ['', 'pending', 'failed']) {
+  const send = id => f.chat(`/threads/${id}/messages`, { data: { body: '合成訊息', clientId: crypto.randomUUID() } });
+  const statuses = [null, '', 'pending', 'failed'];
+  for (const [index, status] of statuses.entries()) {
     f.sql.prepare("UPDATE card_contacts SET ai_review_status=? WHERE row_id='card-100'").run(status);
+    const peer = f.add(110 + index);
+    const opened = await f.chat('/threads', { data: { cardHandle: peer.handle } });
+    assert.equal(opened.success, true);
+    assert.equal((await send(opened.id)).success, true);
+    assert.equal((await f.chat(`/threads/${opened.id}/line-contact`)).success, true);
     const before = f.writes.length;
-    assert.equal((await f.chat('/threads', { data: { cardHandle: 'card-101' } })).code, 'REVIEW_REQUIRED');
-    assert.equal((await send()).code, 'REVIEW_REQUIRED');
     assert.equal((await f.chat('/presence', { data: {} })).code, 'REVIEW_REQUIRED');
-    assert.equal((await f.chat(`/threads/${id}/messages`)).success, true);
     assert.equal(f.writes.length, before);
+    assert.equal(f.sql.prepare("SELECT ai_review_status FROM card_contacts WHERE row_id='card-100'").get().ai_review_status, status);
   }
-  f.sql.exec("UPDATE card_contacts SET ai_review_status='passed' WHERE row_id='card-100'");
-  f.beforeWrite(query => { if (query.includes('INSERT INTO member_chat_messages')) f.sql.exec("UPDATE card_contacts SET ai_review_status='pending' WHERE row_id='card-100'"); });
-  assert.equal((await send()).success, false);
-  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM member_chat_messages').get().n, 0);
+  const opened = await f.chat('/threads', { data: { cardHandle: 'card-101' } });
+  assert.equal(opened.success, true);
+  f.beforeWrite(query => { if (query.includes('INSERT INTO member_chat_messages')) f.sql.exec("UPDATE card_contacts SET archived_at='2026-11-30' WHERE row_id='card-100'"); });
+  assert.equal((await send(opened.id)).success, false);
+  assert.equal((await send(opened.id)).code, 'OWN_CARD_REQUIRED');
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM member_chat_messages').get().n, statuses.length);
   f.beforeWrite(null);
 });
 

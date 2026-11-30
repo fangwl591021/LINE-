@@ -8,7 +8,7 @@ import { directoryScoresSql, registerDirectoryMatching, directoryMatchState, run
 import {isMemberNumber} from './member-number.mjs';
 import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
 import { readIslandPresence, recordIslandPresence } from './member-chat-presence.mjs';
-import { IslandAccessError, requireIslandInteraction, approvedIslandCardSql } from './island-interaction-access.mjs';
+import { IslandAccessError, requireIslandInteraction } from './island-interaction-access.mjs';
 import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
 const BASE = '/v1/member-chat';
 // Shared verified membership only; AI navigation does not inherit private-chat feature/card gates.
@@ -116,6 +116,7 @@ async function authenticate(request, db, env, fetcher) {
 // Only the private-chat directory uses this rule; public card/matchmaking rules stay unchanged.
 const ownCard = alias => `${alias}.source_type='self_profile' AND COALESCE(${alias}.archived_at,'')='' AND COALESCE(${alias}.merged_into_row_id,'')=''`;
 const cardOwner = alias => `COALESCE(NULLIF(${alias}.profile_user_id,''),NULLIF(${alias}.line_id,''),${alias}.owner_user_id)`;
+const ownChatCardExistsSql = idsParameter => `EXISTS(SELECT 1 FROM card_contacts c WHERE ${ownCard('c')} AND ${cardOwner('c')} IN (SELECT value FROM json_each(${idsParameter})))`;
 // Match stored ownership to a login account, including only explicitly linked old/new rows.
 const cardMemberJoin = (card, user) => `(${cardOwner(card)} IN (${user}.row_id,${user}.line_id) OR EXISTS(
   SELECT 1 FROM user_identity_links l LEFT JOIN users linked ON linked.line_id=CASE WHEN l.old_line_id=${user}.line_id THEN l.new_line_id ELSE l.old_line_id END
@@ -296,7 +297,6 @@ async function unreadCount(db, actor) {
 }
 async function openThread(db, actor, body) {
   keys(body, ['cardHandle']);
-  await requireIslandInteraction(db, actor);
   const peer = await cardTarget(db, body.cardHandle);
   if (peer.memberId === actor.memberId) fail('SELF_CHAT', '不能傳訊給自己');
   const state = await contactState(db, actor.memberId, peer.memberId);
@@ -309,7 +309,7 @@ async function openThread(db, actor, body) {
   }
   if (!existing) await run(db, `INSERT INTO member_chat_threads(id,member_a,member_b)
     SELECT ?3,?4,?5 WHERE ${NO_BLOCK} AND COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=?2),1)=1
-    AND ${approvedIslandCardSql('?6')}
+    AND ${ownChatCardExistsSql('?6')}
     AND ${namedContactSql}
     ON CONFLICT(member_a,member_b) DO NOTHING`, actor.memberId, peer.memberId, crypto.randomUUID(), a, b, JSON.stringify(actor.ids));
   const row = await statement(db, 'SELECT id FROM member_chat_threads WHERE member_a=? AND member_b=?', a, b).first();
@@ -318,7 +318,6 @@ async function openThread(db, actor, body) {
 }
 async function send(db, actor, room, body) {
   keys(body, ['body', 'clientId', 'couponHandle']);
-  await requireIslandInteraction(db, actor);
   const coupon = body.couponHandle ?? '';
   if (typeof coupon !== 'string' || (coupon && !/^exc_[0-9a-f-]{36}$/i.test(coupon))) fail('INVALID_COUPON', '請重新選擇優惠券');
   if (typeof body.body !== 'string' || !body.body.trim() || [...body.body].length > 2000 || !UUID.test(body.clientId || '')) fail('INVALID_MESSAGE', '請輸入 1–2000 字的文字訊息');
@@ -333,7 +332,7 @@ async function send(db, actor, room, body) {
   // One conditional write enforces block, first-contact preference and rate limits atomically.
   await run(db, `INSERT INTO member_chat_messages(thread_id,sender_id,client_id,body,coupon_handle)
     SELECT ?3,?1,?4,?5,?6 WHERE ${NO_BLOCK}
-    AND ${approvedIslandCardSql('?8')}
+    AND ${ownChatCardExistsSql('?8')}
     AND (?6='' OR ${SENDABLE_COUPON})
     AND (COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=?2),1)=1 OR EXISTS(SELECT 1 FROM member_chat_messages WHERE thread_id=?3))
     AND (SELECT count(*) FROM member_chat_messages WHERE sender_id=?1 AND created_at>=datetime('now','-1 minute'))<20
