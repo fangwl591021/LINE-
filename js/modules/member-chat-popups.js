@@ -55,13 +55,36 @@ export function createChatPopups({ client, getGuard }) {
       }
       await load();
     },
-    async lineContact(room) {
+    async lineContact(room, focusConversation) {
       const popup = open('加 LINE 好友');
-      try {
-        const result = await client.request(`/threads/${room}/line-contact`); if (!popup.valid()) return;
-        const link = normalizeLineContact(result.lineContact);
-        popup.body.innerHTML = link ? `<p>以下是對方自行提供的 LINE 加好友連結。請確認 LINE 顯示的身分，再加入好友。</p><div class="mc-card-links"><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">前往 LINE 加好友</a></div>` : '<p>對方尚未新增 LINE 加好友資料，您仍可在這裡傳送私訊。</p>';
-      } catch (error) { if (popup.valid()) popup.body.textContent = error.message; }
+      async function load() {
+        popup.body.textContent = '確認 LINE 聯絡方式…';
+        try {
+          const result = await client.request(`/threads/${room}/line-contact`);
+          if (!popup.valid()) return;
+          let link = normalizeLineContact(result.lineContact);
+          if (!link) {
+            try {
+              const { card } = await client.request(`/threads/${room}/card`);
+              link = (card?.buttons || []).map(button => normalizeLineContact(safeLink(button.url))).find(Boolean);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+          }
+          if (!popup.valid()) return;
+          if (link) {
+            popup.body.innerHTML = `<p>請確認 LINE 顯示的身分，再加入好友。</p><div class="mc-card-links"><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">前往 LINE 加好友</a></div>`;
+          } else {
+            popup.body.innerHTML = '<p>對方尚未提供 LINE 加好友連結，你仍可傳送站內私訊。</p><button type="button">回到站內私訊</button>';
+            popup.body.querySelector('button').onclick = () => { popup.close(); focusConversation?.(); };
+          }
+        } catch (error) {
+          if (!popup.valid()) return;
+          popup.body.textContent = error.message;
+          const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重新讀取'; retry.onclick = load; popup.body.append(retry);
+        }
+      }
+      await load();
     },
     async chooseCoupon(select) {
       const popup = open('附加內容・我的優惠券');

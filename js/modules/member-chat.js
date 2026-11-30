@@ -1,5 +1,5 @@
 // Loaded only after an explicit click in Exchange Zone. No startup requests/storage.
-import { createChatPopups } from './member-chat-popups.js?v=2';
+import { createChatPopups } from './member-chat-popups.js?v=3';
 let active, closeActive;
 export function closeMemberChat(options) { return closeActive ? closeActive(options) : true; }
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -74,7 +74,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   if (container) modal.classList.add('mc-embedded');
   const client = createChatClient({ base, isCurrent: () => active === modal });
   if (!document.querySelector('link[data-member-chat]')) {
-    const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = new URL('../../css/member-chat.css?v=11', import.meta.url).href; style.dataset.memberChat = ''; document.head.append(style);
+    const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = new URL('../../css/member-chat.css?v=12', import.meta.url).href; style.dataset.memberChat = ''; document.head.append(style);
   }
   modal.setAttribute('aria-labelledby', 'mc-title');
   modal.innerHTML = `<header><button type="button" data-action="back">‹ 返回</button><h2 id="mc-title">會員私訊</h2><button type="button" data-action="close" aria-label="關閉會員私訊">×</button></header>
@@ -96,7 +96,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   let memberQuery = '', memberIndustry = '', memberSort = 'latest', matchTimer, matchRegistered = false, matchRegistering = false, memberPaging = false;
   let view = tab === 'members' ? 'members' : 'threads', room = '', generation = 0, timer, busy = false, sending = false;
   let next = '', oldest = 0, newest = 0, readThrough = 0, pending = null, ready = false, initializing = false, blocked = false, blockedByMe = false;
-  let readFlight = null, receiveFailures = 0;
+  let readFlight = null, receiveFailures = 0, opening = null;
   const seen = new Set();
   const valid = ticket => client.current() && ticket === generation && modal.open;
   let selectedCoupon = null;
@@ -157,8 +157,22 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   }
   function renderRows(items, append = false) {
     const html = items.map(row => {
-      const member = view === 'members', id = member ? row.handle : row.id;
-      return `<button type="button" class="mc-contact" data-action="open" data-handle="${esc(member ? id : '')}" data-room="${esc(member ? '' : id)}">${member ? chatAvatarHtml(row) : `<span class="mc-avatar" aria-hidden="true">${esc(row.name?.slice(0, 1) || '會')}</span>`}<span class="mc-contact-text"><strong>${esc(row.name || '會員')}</strong><span>${esc(member ? [row.company, row.title].filter(Boolean).join(' · ') : row.preview)}</span>${member&&row.memberNumber?`<small class="mc-member-number" title="會員識別編號；舊會員補編日期不一定為最初加入日">加入編號：${esc(row.memberNumber)}</small>`:''}</span><span class="mc-contact-meta">${member ? chatMatchHtml(row.match) + '<span>聊天 ›</span>' : `${esc(stamp(row.createdAt))}${row.unread ? `<b>${Math.min(99, row.unread)}</b>` : ''}`}</span></button>`;
+      const name = esc(row.name || '會員');
+      if (view === 'members') {
+        const handle = esc(row.handle);
+        return `<article class="mc-member-row">
+          <div class="mc-member-summary">${chatAvatarHtml(row)}
+            <span class="mc-contact-text"><strong>${name}</strong><span>${esc([row.company, row.title].filter(Boolean).join(' · '))}</span>${row.memberNumber ? `<small class="mc-member-number" title="會員識別編號；舊會員補編日期不一定為最初加入日">加入編號：${esc(row.memberNumber)}</small>` : ''}</span>
+            <span class="mc-contact-meta">${chatMatchHtml(row.match)}</span>
+          </div>
+          <div class="mc-member-actions">
+            <button type="button" class="mc-contact" data-action="open" data-handle="${handle}" aria-label="站內私訊：${name}">站內私訊</button>
+            <button type="button" data-action="open-line-contact" data-handle="${handle}" aria-label="加 LINE 好友：${name}">加 LINE 好友</button>
+          </div>
+          <p class="mc-status mc-member-status" role="status"></p>
+        </article>`;
+      }
+      return `<button type="button" class="mc-contact" data-action="open" data-room="${esc(row.id)}"><span class="mc-avatar" aria-hidden="true">${esc(row.name?.slice(0, 1) || '會')}</span><span class="mc-contact-text"><strong>${name}</strong><span>${esc(row.preview)}</span></span><span class="mc-contact-meta">${esc(stamp(row.createdAt))}${row.unread ? `<b>${Math.min(99, row.unread)}</b>` : ''}</span></button>`;
     }).join('');
     if (append) list.insertAdjacentHTML('beforeend', html);
     else list.innerHTML = html || `<p class="mc-empty">${view === 'members' ? '沒有符合的會員。已建立本人名片並接受新聯絡者即可被找到；不含自己或已封鎖的會員。' : '還沒有聊天，點「找會員」開始交流。'}</p>`;
@@ -195,7 +209,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     else if (nearBottom || fresh.some(item => item.mine)) scroll.scrollTop = scroll.scrollHeight;
   }
   async function refresh(quiet = false, paging = false) {
-    if (!alive() || busy || !ready) return;
+    if (!alive() || busy || !ready || (view === 'members' && opening === generation)) return;
     const ticket = generation, capturedRoom = room; busy = true;
     if (!quiet) note('讀取中…');
     try {
@@ -246,8 +260,10 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   }
   function setView(nextView) {
     stop(); generation++; popups.close(); busy = false; readFlight = null; receiveFailures = 0; view = nextView; room = ''; next = ''; pending = null; sending = false; blocked = false; selectedCoupon = null; attachmentControls();
-    oldest = newest = readThrough = 0; seen.clear(); list.replaceChildren(); compose.reset(); compose.querySelector('button').textContent = '傳送'; $('#mc-body').readOnly = false;
+    oldest = newest = readThrough = 0; seen.clear(); list.replaceChildren(); scroll.scrollTop = 0; compose.reset(); compose.querySelector('button').textContent = '傳送'; $('#mc-body').readOnly = false;
     search.hidden = view !== 'members'; compose.hidden = view !== 'chat'; $('.mc-peer').hidden = view !== 'chat';
+    compose.querySelector('button').disabled = view === 'chat';
+    $('[data-action="line-contact"]').disabled = view === 'chat';
     $('.mc-attachment').hidden = view !== 'chat';
     $('.mc-settings').hidden = view !== 'threads'; $('.mc-hint').hidden = view === 'members';
     $('.mc-preferences').hidden = view !== 'threads'; $('.mc-preferences').open = false;
@@ -261,16 +277,33 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     if (container) { modal.querySelector('header').hidden = view !== 'chat'; modal.classList.toggle('mc-conversation', view === 'chat'); }
     note();
   }
-  async function openConversation(button) {
+  async function openConversation(button, showLineContact = false) {
     if (sending || pending) { note('請先確認未送出的訊息，或返回列表後重新開啟。'); return; }
     const ticket = generation;
-    button.disabled = true;
+    if (opening === ticket) return;
+    opening = ticket;
+    const row = button.closest('.mc-member-row');
+    const actions = row ? [...row.querySelectorAll('button')] : [button];
+    const showStatus = message => {
+      const rowStatus = row?.querySelector('.mc-member-status');
+      if (rowStatus?.isConnected) rowStatus.textContent = message;
+      else note(message);
+    };
+    for (const action of actions) action.disabled = true;
+    showStatus(showLineContact ? '確認 LINE 聯絡方式…' : '正在開啟私訊…');
     try {
       const id = button.dataset.room || (await client.request('/threads', { cardHandle: button.dataset.handle })).id;
       if (!valid(ticket)) return;
-      setView('chat'); room = id; const chatTicket = generation; await refresh(); schedule(chatTicket);
-    } catch (error) { if (valid(ticket)) note(error.message); }
-    finally { button.disabled = false; }
+      setView('chat'); room = id;
+      const chatTicket = generation;
+      if (showLineContact) void popups.lineContact(id, () => $('#mc-body').focus());
+      await refresh();
+      schedule(chatTicket);
+    } catch (error) { if (valid(ticket)) showStatus(error.message); }
+    finally {
+      if (opening === ticket) opening = null;
+      for (const action of actions) action.disabled = false;
+    }
   }
   compose.addEventListener('submit', async event => {
     event.preventDefault(); if (sending || blocked || !room || !alive()) return;
@@ -339,7 +372,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
       if (!ready) await initialize();
       else { const ticket = generation; await refresh(); schedule(ticket); }
     }
-    else if (action === 'open') await openConversation(button);
+    else if (action === 'open' || action === 'open-line-contact') await openConversation(button, action === 'open-line-contact');
     else if (action === 'card' && room) await popups.card(room);
     else if (action === 'line-contact' && room && !blocked) await popups.lineContact(room);
     else if (action === 'edit-line-contact' && ready) await popups.editLineContact(link => note(link ? '已儲存 LINE 加好友資料，聊天對方可點「加 LINE 好友」。通知設定未變更。' : '已移除 LINE 加好友資料。通知設定未變更。'));

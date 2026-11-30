@@ -123,9 +123,9 @@ test('member industry selection is below text search, resets paging and versions
   assert.match(ui, /params.set\('industry', memberIndustry\)/);
   assert.match(ui, /industry.addEventListener\('change', searchMembers\)/);
   assert.match(ui, /generation\+\+; busy = false; next = ''; list.replaceChildren\(\)/);
-  assert.match(ui, /member-chat.css\?v=11/);
-  assert.equal((read('js/modules/exchange-zone.js').match(/member-chat.js\?v=16/g) || []).length, 1, 'both entry points share the same lazy chat loader');
-    assert.match(read('index.html'), /exchange-zone.js\?v=1.28/);
+  assert.match(ui, /member-chat.css\?v=12/);
+  assert.equal((read('js/modules/exchange-zone.js').match(/member-chat.js\?v=17/g) || []).length, 1, 'both entry points share the same lazy chat loader');
+  assert.match(read('index.html'), /exchange-zone.js\?v=1\.29/);
 });
 
 test('exchange navigation is a single fixed top tablist with an optional embedded private-chat container', () => {
@@ -194,7 +194,7 @@ test('LINE contact accepts only IDs or add-friend URLs and is separate from noti
   for (const input of [null, {}, 123, 'abc', 'U' + 'a'.repeat(32), 'a'.repeat(501), 'https://evil.test/a', 'javascript:alert(1)', 'http://line.me/ti/p/abc', 'https://line.me.evil.test/ti/p/abc', 'https://evil@line.me/ti/p/abc', 'https://line.me:444/ti/p/abc', 'https://line.me/R/share?text=x', 'https://line.me/ti/p/a%2fb', 'https://line.me/ti/p/abc\n', 'https://line.me\\evil.test/ti/p/abc']) assert.equal(normalizeLineContact(input), null, String(input));
   const ui = readFileSync(new URL('../js/modules/member-chat.js', import.meta.url), 'utf8');
   assert.match(ui, /data-notifications disabled>LINE通知<\/label><button[^>]+edit-line-contact/);
-  assert.match(ui, /（點我新增）/); assert.match(ui, /member-chat-popups.js\?v=2/);
+  assert.match(ui, /（點我新增）/); assert.match(ui, /member-chat-popups.js\?v=3/);
   assert.doesNotMatch(ui, /LINE 私訊通知|離開頁面也提醒/);
 });
 
