@@ -221,9 +221,42 @@
     const field=(name,label,type,value,extra='')=>`<label>${label}<input name="${name}" type="${type}" required value="${esc(value??'')}" ${extra}></label>`;
     m.body.innerHTML=`<p>確認後才公開給平台會員。私人聯絡人不會公開；不贈點、不扣點。</p><form class="me-form">${field('title','活動名稱','text',seed.title,'maxlength="100"')}${field('category','活動分類','text',seed.category||'活動','maxlength="40" list="member-event-category-options"')}<datalist id="member-event-category-options">${[...standardCategories,'合作商業交流'].map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><div class="me-actions" aria-label="常用活動分類">${standardCategories.map(value=>`<button type="button" data-category="${esc(value)}">${esc(value)}</button>`).join('')}</div><p class="me-muted">可選常用分類，或直接輸入自訂名稱（1–40字）。</p><div class="me-times">${field('startsAt','開始時間','datetime-local',local(seed.startsAt))}${field('endsAt','結束時間','datetime-local',local(seed.endsAt))}</div>${field('location','活動地點／線上網址','text',seed.location,'maxlength="300"')}<label>活動內容<textarea name="description" required maxlength="2000" rows="5">${esc(seed.description)}</textarea></label>${field('capacity','人數上限（0 表示不限）','number',seed.capacity??0,'min="0" max="10000" step="1"')}${field('registrationClosesAt','報名截止時間','datetime-local',local(seed.registrationClosesAt||seed.startsAt))}${field('feeText','收費資訊（只作展示，預設免費）','text',seed.feeText??'免費','maxlength="100"')}<label>封面圖片網址（選填）<input name="coverUrl" type="url" value="${esc(seed.coverUrl)}" maxlength="2048" placeholder="https://…"></label><div class="me-actions"><button type="button" data-cancel>取消／返回修改</button><button type="submit" class="me-primary">${eventId?'確認儲存修改':'確認發布活動'}</button></div></form>`;
     m.body.querySelector('p').textContent='確認送出時選擇全平台公開或僅歸屬可見。私人聯絡人不會公開；不贈點、不扣點。';
-    const form=m.body.querySelector('form');form.querySelector('[data-cancel]').onclick=m.close;
+    const form=m.body.querySelector('form');form.noValidate=true;form.querySelector('[data-cancel]').onclick=m.close;
     const readAdvanced=unified?window.mountUnifiedActivityOptions?.(form):null;
-    const starts=form.elements.startsAt,cutoff=form.elements.registrationClosesAt;
+    const starts=form.elements.startsAt,ends=form.elements.endsAt,cutoff=form.elements.registrationClosesAt;
+    const timeIssue=document.createElement('small');
+    timeIssue.id='member-event-time-issue';
+    timeIssue.className='me-muted';
+    timeIssue.setAttribute('role','alert');
+    let invalidTime=null;
+    function clearTimeIssue(){
+      if(!invalidTime)return;
+      invalidTime.removeAttribute('aria-invalid');
+      invalidTime.removeAttribute('aria-describedby');
+      invalidTime=null;
+      timeIssue.remove();
+    }
+    function showTimeIssue(control,message){
+      clearTimeIssue();
+      invalidTime=control;
+      control.setAttribute('aria-invalid','true');
+      control.setAttribute('aria-describedby',timeIssue.id);
+      control.closest('label').insertAdjacentElement('beforeend',timeIssue);
+      timeIssue.textContent=message;
+      control.focus({preventScroll:true});
+      timeIssue.scrollIntoView({block:'center'});
+      return false;
+    }
+    function validateTimes(){
+      clearTimeIssue();
+      if(starts.disabled)return true;
+      if(!starts.value)return showTimeIssue(starts,'請填寫活動開始時間。');
+      if(!ends.value)return showTimeIssue(ends,'請填寫活動的實際結束時間。');
+      if(ends.value<=starts.value)return showTimeIssue(ends,'結束時間須晚於開始時間。跨日活動請選隔天日期。');
+      if(!cutoff.disabled&&cutoff.value>ends.value)return showTimeIssue(cutoff,'報名截止時間不能晚於活動結束時間。');
+      return true;
+    }
+    for(const input of [starts,ends,cutoff,form.elements.publicationMode])input?.addEventListener('input',clearTimeIssue);
     let previousStart=starts.value;
     starts.addEventListener('change',()=>{
       if(!cutoff.value||cutoff.value===previousStart)cutoff.value=starts.value;
@@ -242,8 +275,14 @@
     media.querySelector('[data-media-file]').onchange=event=>{const file=event.target.files?.[0];if(!file)return;if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(file.type)||!file.size||file.size>(file.type==='application/pdf'?4:10)*1024*1024){event.target.value='';m.note('請選 10 MB 內 JPG／PNG／WebP，或 4 MB 內 PDF');return;}selectedFile=file;dmFile=null;showPreview();};
     media.querySelector('[data-media-remove]').onclick=()=>{selectedFile=null;dmFile=null;form.elements.coverUrl.value='';media.querySelector('[data-media-file]').value='';showPreview();};
     const dmMount=document.createElement('div');form.prepend(dmMount);const generation=m.generation;
-    if(window.installMemberEventDm)m.cleanups.push(window.installMemberEventDm(dmMount,{api,isValid:()=>!m.closed&&m.generation===generation,get:()=>({title:form.elements.title.value,description:form.elements.description.value,location:form.elements.location.value,startsAt:form.elements.startsAt.value,endsAt:form.elements.endsAt.value,feeText:form.elements.feeText.value==='免費'&&seed.feeText==null?'':form.elements.feeText.value}),apply:(fields,actor,file)=>{if(actor.uid!==boundActor.uid||actor.token!==boundActor.token)throw Error('登入身分已變更，請重新開啟');for(const [name,value]of Object.entries(fields))form.elements[name].value=value;form.elements.registrationClosesAt.value=fields.startsAt;dmFile=file;selectedFile=null;showPreview();}}));
-    form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;m.work(async()=>{const check=()=>{const actor=login();if(m.closed||m.generation!==generation||actor.uid!==boundActor.uid||actor.token!==boundActor.token)throw Error('登入或頁面已變更，請重新開啟');};check();
+    if(window.installMemberEventDm)m.cleanups.push(window.installMemberEventDm(dmMount,{api,isValid:()=>!m.closed&&m.generation===generation,get:()=>({title:form.elements.title.value,description:form.elements.description.value,location:form.elements.location.value,startsAt:starts.value,endsAt:ends.value,feeText:form.elements.feeText.value==='免費'&&seed.feeText==null?'':form.elements.feeText.value}),apply:(fields,actor,file)=>{
+      if(actor.uid!==boundActor.uid||actor.token!==boundActor.token)throw Error('登入身分已變更，請重新開啟');
+      for(const [name,value]of Object.entries(fields))form.elements[name].value=value;
+      cutoff.value=starts.value;previousStart=starts.value;dmFile=file;selectedFile=null;showPreview();
+      clearTimeIssue();
+      if(!ends.disabled&&!ends.value)showTimeIssue(ends,'DM 未帶入結束時間，請填寫實際結束時間。');
+    }}));
+    form.onsubmit=e=>{e.preventDefault();if(m.busy||(!submission&&(!validateTimes()||!form.reportValidity())))return;m.work(async()=>{const check=()=>{const actor=login();if(m.closed||m.generation!==generation||actor.uid!==boundActor.uid||actor.token!==boundActor.token)throw Error('登入或頁面已變更，請重新開啟');};check();
       if(!submission){
         const advanced=readAdvanced?.();
         const values=Object.fromEntries(['title','category','description','location','startsAt','endsAt','capacity','registrationClosesAt','feeText','coverUrl'].map(name=>[name,form.elements[name].value]));
