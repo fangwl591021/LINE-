@@ -13,9 +13,13 @@ async function page(as) {
   const p = await context.newPage(); pages.push(p); p.on('pageerror', error => errors.push(error.message));
   await p.clock.install(); await p.goto(base + '/?as=' + as); return p;
 }
+const memberRow = (p, id) => p.locator('.mc-member-row').filter({ has: p.locator('.mc-contact[data-handle="' + id + '"]') });
 const wait = (p, fn) => p.waitForFunction(fn, null, { timeout: 10000 });
 async function send(p, body) {
+  const response = p.waitForResponse(result => result.url().endsWith('/messages') && result.request().method() === 'POST');
   await p.locator('#mc-body').fill(body); await p.locator('.mc-compose button').click();
+  const result = await response;
+  assert.equal(result.status(), 200, await result.text());
   await wait(p, () => document.querySelector('#mc-body').value === '');
 }
 try {
@@ -27,18 +31,18 @@ try {
   assert.equal(await a.locator('.mc-settings').isVisible(), false, 'settings stay hidden even while identity is loading');
   assert.equal(await a.locator('.mc-hint').isVisible(), false);
   await new Promise(resolve => setTimeout(resolve, 50)); releaseMe();
-  await a.locator('[data-handle="card-b"]').waitFor(); await a.unroute('**/v1/member-chat/me');
+  await a.locator('.mc-contact[data-handle="card-b"]').waitFor(); await a.unroute('**/v1/member-chat/me');
   assert.equal(await a.locator('.mc-contact').count(), 2);
-  assert.match(await a.locator('[data-handle="card-b"]').innerText(), /加入編號：20261021002/);
-  assert.match(await a.locator('[data-handle="card-c"]').innerText(), /加入編號：20261021003/);
-  assert.equal(await a.locator('[data-handle="card-b"] .mc-match').textContent(), '82%');
+  assert.match(await memberRow(a, 'card-b').innerText(), /加入編號：20261021002/);
+  assert.match(await memberRow(a, 'card-c').innerText(), /加入編號：20261021003/);
+  assert.equal(await memberRow(a, 'card-b').locator('.mc-match').textContent(), '82%');
   assert.equal((await matchEnrollment).status(), 200, 'opening members registers authenticated background matching');
   await a.request.post(base + '/fixture-matches');
   const ranked = a.waitForResponse(response => new URL(response.url()).searchParams.get('sort') === 'match');
   await a.locator('[data-sort="match"]').click(); await ranked;
   await wait(a, () => document.querySelector('.mc-contact')?.dataset.handle === 'card-c');
-  assert.equal(await a.locator('[data-handle="card-b"] .mc-match').textContent(), '82%', 'existing score survives background fill');
-  assert.equal(await a.locator('[data-handle="card-c"] .mc-match').textContent(), '93%');
+  assert.equal(await memberRow(a, 'card-b').locator('.mc-match').textContent(), '82%', 'existing score survives background fill');
+  assert.equal(await memberRow(a, 'card-c').locator('.mc-match').textContent(), '93%');
   await a.screenshot({ path: join(tmpdir(), 'member-directory-match-mobile.png') });
   await a.locator('[data-sort="latest"]').click();
   await wait(a, () => document.querySelector('.mc-contact')?.dataset.handle === 'card-b');
@@ -47,10 +51,10 @@ try {
   assert.ok(filterBox.y >= queryBox.y + queryBox.height && filterBox.height >= 44 && filterBox.x + filterBox.width <= 390);
   await a.locator('#mc-industry').selectOption('餐飲食品');
   await wait(a, () => document.querySelectorAll('.mc-contact').length === 1 && document.querySelector('.mc-status').textContent === '');
-  assert.equal(await a.locator('[data-handle="card-b"]').count(), 1);
+  assert.equal(await a.locator('.mc-contact[data-handle="card-b"]').count(), 1);
   await a.locator('#mc-query').fill('DEMOCHEN'); await a.locator('#mc-industry').selectOption('科技資訊');
   await a.locator('.mc-empty').waitFor();
-  await a.locator('#mc-industry').selectOption('零售電商'); await a.locator('[data-handle="card-b"]').waitFor();
+  await a.locator('#mc-industry').selectOption('零售電商'); await a.locator('.mc-contact[data-handle="card-b"]').waitFor();
   assert.equal(await a.locator('#mc-query').inputValue(), 'DEMOCHEN', 'changing industry preserves text search');
   const sortedFilter = a.waitForResponse(response => new URL(response.url()).searchParams.get('sort') === 'match');
   await a.locator('[data-sort="match"]').click();
@@ -67,21 +71,21 @@ try {
     } else await route.continue();
   });
   await a.locator('#mc-industry').selectOption('科技資訊'); await delayedIndustry;
-  await a.locator('#mc-industry').selectOption('餐飲食品'); await a.locator('[data-handle="card-b"]').waitFor();
+  await a.locator('#mc-industry').selectOption('餐飲食品'); await a.locator('.mc-contact[data-handle="card-b"]').waitFor();
   const staleResponse = a.waitForResponse(response => response.url().includes('industry=') && new URL(response.url()).searchParams.get('industry') === '科技資訊');
   releaseIndustry(); await (await staleResponse).finished(); await a.unroute('**/v1/member-chat/members?*');
   await a.locator('[data-action="refresh"]').click(); await wait(a, () => document.querySelector('.mc-status').textContent === '');
-  assert.equal(await a.locator('[data-handle="card-c"]').count(), 0, 'stale industry request cannot replace selected results');
+  assert.equal(await a.locator('.mc-contact[data-handle="card-c"]').count(), 0, 'stale industry request cannot replace selected results');
   const industryScreenshot = join(tmpdir(), 'member-chat-industry-mobile.png'); await a.screenshot({ path: industryScreenshot });
   await a.locator('#mc-industry').selectOption('');
   await wait(a, () => document.querySelectorAll('.mc-contact').length === 2);
   await a.locator('#mc-query').fill('DEMOCHEN'); await a.locator('.mc-search button[type="submit"]').click();
   await wait(a, () => document.querySelectorAll('.mc-contact').length === 1 && document.querySelector('.mc-status').textContent === '');
-  assert.equal(await a.locator('[data-handle="card-b"]').count(), 1);
+  assert.equal(await a.locator('.mc-contact[data-handle="card-b"]').count(), 1);
   await a.locator('#mc-query').fill('找不到的會員'); await a.locator('.mc-search button[type="submit"]').click();
   await a.locator('.mc-empty').waitFor(); assert.match(await a.locator('.mc-empty').textContent(), /已建立本人名片/);
-  await a.locator('#mc-query').fill('dEmO cHeN'); await a.locator('.mc-search button[type="submit"]').click(); await a.locator('[data-handle="card-b"]').waitFor();
-  await a.locator('[data-handle="card-b"]').click(); await wait(a, () => document.querySelector('.mc-peer strong').textContent.includes('小陳'));
+  await a.locator('#mc-query').fill('dEmO cHeN'); await a.locator('.mc-search button[type="submit"]').click(); await a.locator('.mc-contact[data-handle="card-b"]').waitFor();
+  await a.locator('.mc-contact[data-handle="card-b"]').click(); await wait(a, () => document.querySelector('.mc-peer strong').textContent.includes('小陳'));
   assert.equal(await a.locator('dialog>header [data-action="refresh"]').isVisible(), true);
   await a.setViewportSize({ width: 320, height: 500 });
   assert.ok(await a.locator('dialog>header').evaluate(node => node.scrollWidth <= node.clientWidth), 'standalone conversation header fits narrow screen');
@@ -120,7 +124,7 @@ try {
   assert.equal(await a.locator('.mc-popup').evaluate(node => node.scrollWidth <= innerWidth), true);
   await a.locator('.mc-popup header button').click();
   await b.locator('[data-action="line-contact"]').click();
-  await b.locator('.mc-popup-body', { hasText: '對方尚未新增' }).waitFor(); await b.locator('.mc-popup header button').click();
+  await b.locator('.mc-popup-body', { hasText: '對方尚未提供 LINE 加好友連結' }).waitFor(); await b.locator('.mc-popup header button').click();
   await a.locator('[data-action="card"]').click();
   await a.locator('.mc-popup-body', { hasText: '對方目前沒有可查看的公開名片' }).waitFor();
   await a.locator('.mc-popup header button').click();
@@ -198,12 +202,12 @@ try {
   await reopened.locator('#mc-line-contact').fill(''); await reopened.locator('.mc-line-form [type=submit]').click();
   await reopened.locator('.mc-popup').waitFor({ state: 'detached' });
   await sender.locator('[data-action="line-contact"]').click();
-  await sender.locator('.mc-popup-body', { hasText: '對方尚未新增' }).waitFor(); await sender.locator('.mc-popup header button').click();
+  await sender.locator('.mc-popup-body', { hasText: '對方尚未提供 LINE 加好友連結' }).waitFor(); await sender.locator('.mc-popup header button').click();
   await send(sender, '關閉通知後不推播'); await context.request.post(base + '/fixture-drain');
   assert.equal((await (await context.request.get(base + '/fixture-status')).json()).pushes.length, 1);
   await reopened.setViewportSize({ width: 1440, height: 900 });
   await reopened.locator('nav [data-action="members"]').click(); await reopened.locator('#mc-industry').selectOption('科技資訊');
-  await reopened.locator('[data-handle="card-c"]').waitFor();
+  await reopened.locator('.mc-contact[data-handle="card-c"]').waitFor();
   assert.equal(await reopened.locator('.mc-settings').isVisible(), false);
   assert.equal(await reopened.locator('.mc-hint').isVisible(), false);
   assert.equal(await reopened.locator('.mc-contact').count(), 1);
