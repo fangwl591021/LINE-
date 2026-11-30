@@ -16,11 +16,15 @@ function text(value,label,max,required=false){if(typeof value!=='string'||value.
 function key(value){if(!UUID.test(value||''))fail('INVALID_KEY','請重新送出');return value;}
 function date(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)||!Number.isFinite(Date.parse(value)))fail('INVALID_DATE','請填寫有效活動時間');const d=new Date(value);if(d.toISOString().slice(0,19)!==value.slice(0,19)||d.getUTCFullYear()<2020||d.getUTCFullYear()>2100)fail('INVALID_DATE','日期不正確');return d.toISOString();}
 function input(body){
-  const value={title:text(body.title,'活動名稱',100,true),description:text(body.description,'活動內容',2000,true),location:text(body.location,'活動地點',300,true),starts_at:date(body.startsAt),ends_at:date(body.endsAt),registration_closes_at:date(body.registrationClosesAt||body.startsAt),capacity:body.capacity,fee_text:text(body.feeText??'免費','收費說明',100,true),cover_url:text(body.coverUrl??'','封面網址',2048),category:text(body.category===undefined?'活動':body.category,'活動分類',40,true)};
+  const startsAt=date(body.startsAt),unspecified=body.endsAt==null||body.endsAt==='';
+  // Taipei is UTC+8, so midnight after its local start date corresponds to 16:00 UTC.
+  const endsAt=unspecified?new Date(Date.parse(startsAt)+8*3600000).toISOString().slice(0,10)+'T16:00:00.000Z':date(body.endsAt);
+  const value={title:text(body.title,'活動名稱',100,true),description:text(body.description,'活動內容',2000,true),location:text(body.location,'活動地點',300,true),starts_at:startsAt,ends_at:endsAt,registration_closes_at:date(body.registrationClosesAt||body.startsAt),capacity:body.capacity,fee_text:text(body.feeText??'免費','收費說明',100,true),cover_url:text(body.coverUrl??'','封面網址',2048),category:text(body.category===undefined?'活動':body.category,'活動分類',40,true)};
   if(!Number.isInteger(value.capacity)||value.capacity<0||value.capacity>10000)fail('INVALID_CAPACITY','人數上限須為 0–10000 的整數，0 表示不限。');
-  if(value.ends_at<=value.starts_at||value.registration_closes_at>value.ends_at)fail('INVALID_DATE','結束時間須晚於開始，截止不可晚於結束。');
+  if(value.ends_at<=value.starts_at)fail('INVALID_DATE','結束時間須晚於開始。');
+  if(value.registration_closes_at>value.ends_at)fail('INVALID_DATE',unspecified?'未填結束時間時，報名截止不能晚於活動當天午夜。':'報名截止時間不能晚於活動結束時間。');
   if(value.cover_url){try{const u=new URL(value.cover_url);if(u.protocol!=='https:'||u.username||u.password)throw Error();}catch{fail('INVALID_COVER','封面須使用 HTTPS 圖片網址。');}}
-  return value;
+  return {...value,end_time_unspecified:Number(unspecified)};
 }
 async function actorFor(request,db,fetcher){
   const token=request.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];if(!token||token.length>4096)fail('AUTH_REQUIRED','請先從 LINE 登入',401);
@@ -50,7 +54,7 @@ const SELECT=`SELECT e.*,COALESCE(NULLIF(u.name,''),'活動主辦人') AS organi
  (SELECT COUNT(*) FROM member_event_registrations r WHERE r.event_id=e.id AND r.status='registered' AND r.checked_in_at IS NOT NULL) AS checkedInCount,
  (SELECT COUNT(*) FROM member_event_registrations r WHERE r.event_id=e.id AND r.status='cancelled') AS cancelledCount
  FROM member_hosted_events e LEFT JOIN users u ON u.row_id=e.owner_id`;
-function mapped(row,memberId){return {id:row.id,title:row.title,category:row.category||'活動',visibility:row.visibility,description:row.description,location:row.location,startsAt:row.starts_at,endsAt:row.ends_at,registrationClosesAt:row.registration_closes_at,capacity:row.capacity,feeText:row.fee_text,coverUrl:visibleCover(row.cover_url),status:row.status,revision:row.revision,organizerName:row.organizerName,isOwner:row.owner_id===memberId,registrationCount:row.registrationCount,checkedInCount:row.checkedInCount,cancelledCount:row.cancelledCount};}
+function mapped(row,memberId){return {id:row.id,title:row.title,category:row.category||'活動',visibility:row.visibility,description:row.description,location:row.location,startsAt:row.starts_at,endsAt:row.ends_at,...(row.end_time_unspecified?{endTimeUnspecified:true}:{}),registrationClosesAt:row.registration_closes_at,capacity:row.capacity,feeText:row.fee_text,coverUrl:visibleCover(row.cover_url),status:row.status,revision:row.revision,organizerName:row.organizerName,isOwner:row.owner_id===memberId,registrationCount:row.registrationCount,checkedInCount:row.checkedInCount,cancelledCount:row.cancelledCount};}
 function visibleTo(e,actor){return e.owner_id===actor.memberId||e.visibility==='platform'||(e.visibility==='network'&&e.network_id===actor.networkId);}
 async function eventFor(db,id,actor,owned=false,history=true){
   const e=await stmt(db,SELECT+' WHERE e.id=?',id).first();if(!e)fail('NOT_FOUND','找不到這場活動',404);
@@ -95,8 +99,8 @@ async function save(db,actor,body,id='',bucket){
     if(!quota.canHost)fail('hosted_event_active',safeErrors.hosted_event_active,409);
   }
   if('dmFile' in body){media=await storeMedia(bucket,eventId,body.dmFile);value.cover_url=media.url;args[8]=media.url;}
-  const result=id?await run(db,`UPDATE member_hosted_events SET title=?,description=?,location=?,starts_at=?,ends_at=?,registration_closes_at=?,capacity=?,fee_text=?,cover_url=?,category=?,visibility=?,network_id=?,revision=revision+1,last_key=?,updated_at=? WHERE id=? AND owner_id=? AND revision=?`,...args,requestKey,now,id,actor.memberId,body.revision):
-    await run(db,`INSERT INTO member_hosted_events(id,owner_id,create_key,title,description,location,starts_at,ends_at,registration_closes_at,capacity,fee_text,cover_url,category,visibility,network_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,eventId,actor.memberId,requestKey,...args,now,now);
+  const result=id?await run(db,`UPDATE member_hosted_events SET title=?,description=?,location=?,starts_at=?,ends_at=?,registration_closes_at=?,capacity=?,fee_text=?,cover_url=?,category=?,end_time_unspecified=?,visibility=?,network_id=?,revision=revision+1,last_key=?,updated_at=? WHERE id=? AND owner_id=? AND revision=?`,...args,requestKey,now,id,actor.memberId,body.revision):
+    await run(db,`INSERT INTO member_hosted_events(id,owner_id,create_key,title,description,location,starts_at,ends_at,registration_closes_at,capacity,fee_text,cover_url,category,end_time_unspecified,visibility,network_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,eventId,actor.memberId,requestKey,...args,now,now);
   if(!result.meta?.changes)fail('STALE_EVENT','活動已更新，請重新整理',409);return mapped(await eventFor(db,eventId,actor),actor.memberId);
   }catch(error){
     // Do not remove a committed reference if a later response/read failed.

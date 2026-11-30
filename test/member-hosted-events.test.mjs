@@ -107,6 +107,23 @@ test('registered canonical LINE identity only, no card gating, points or officia
   f.sql.exec(`INSERT INTO user_identity_links VALUES('${UIDS.host}','${UIDS.guest}','active')`);assert.equal((await f.api('/overview')).httpStatus,503); // auth is currently unavailable
   f.setAuth(200);assert.equal((await f.api('/overview')).httpStatus,409);
 });
+
+test('start-only events close at Taipei midnight, retain the unspecified flag and can later be given an end',async t=>{
+  const f=fixture(t);
+  const data={...f.input(),startsAt:'2099-12-16T11:00:00.000Z',endsAt:'',registrationClosesAt:''};
+  const late=await f.api('/events',{data:{...data,registrationClosesAt:'2099-12-16T16:01:00.000Z'}});
+  assert.equal(late.code,'INVALID_DATE');
+  const event=await f.create(data);
+  assert.equal(event.endsAt,'2099-12-16T16:00:00.000Z');
+  assert.equal(event.endTimeUnspecified,true);
+  assert.equal(event.registrationClosesAt,data.startsAt);
+  assert.equal((await f.create(data)).id,event.id);
+  assert.equal((await f.api('/overview',{member:'guest'})).sessions[0].endTimeUnspecified,true);
+  const result=await f.api('/'+event.id+'/update',{data:{...data,endsAt:'2099-12-17T00:30:00.000Z',revision:0,requestKey:crypto.randomUUID()}});
+  assert.equal(result.success,true);
+  assert.equal(result.event.endsAt,'2099-12-17T00:30:00.000Z');
+  assert.equal(result.event.endTimeUnspecified,undefined);
+});
 test('merchant create retries are idempotent and cancelled events cannot reopen',async t=>{
   const f=fixture(t),data=f.input(),e=await f.create(data);assert.equal((await f.create(data)).id,e.id);
   await f.create();

@@ -118,7 +118,8 @@ browserTest('mobile DM picker can return from the background and run recognition
       return route.fulfill({headers,json:{success:true,event:{id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',visibility:data.visibility}}});
     }
     if(path.endsWith('/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')&&published.length){
-      return route.fulfill({headers,json:{success:true,event:{...published[0],id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',status:'active',isOwner:true,registrationCount:0}}});
+      const data=published[0];
+      return route.fulfill({headers,json:{success:true,event:{...data,endsAt:data.endsAt||'2026-12-16T16:00:00.000Z',endTimeUnspecified:!data.endsAt,id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',status:'active',isOwner:true,registrationCount:0}}});
     }
     const draft={activityName:'海報活動',description:'活動內容',location:'測試教室',scheduleText:'12 月 15 日',startTime:'2026-12-15T13:30',endTime:'2026-12-15T17:30',price:250,timeStatus:'single'};
     if(startOnly)Object.assign(draft,{scheduleText:'12 月 16 日晚上 7 點',startTime:'2026-12-16T19:00',endTime:'',price:600});
@@ -204,12 +205,9 @@ browserTest('mobile DM picker can return from the background and run recognition
   await page.locator('[data-dm-apply]').click();
   const end=page.locator('.me-form [name=endsAt]'), cut=page.locator('.me-form [name=registrationClosesAt]');
   const issue=page.locator('#member-event-time-issue'), publish=page.getByRole('button',{name:'確認發布活動',exact:true});
-  await issue.filter({hasText:'DM 未帶入結束時間'}).waitFor();
+  await page.getByText('一般活動可留空',{exact:false}).waitFor();
   assert.equal(await end.inputValue(),'');
-  assert.equal(await end.evaluate(node=>node===document.activeElement),true);
   assert.equal(await cut.inputValue(),'2026-12-16T19:00');
-  await publish.click();
-  await issue.filter({hasText:'請填寫活動的實際結束時間'}).waitFor();
   await end.fill('2026-12-16T19:00');
   await publish.click();
   await issue.filter({hasText:'結束時間須晚於開始時間'}).waitFor();
@@ -223,14 +221,21 @@ browserTest('mobile DM picker can return from the background and run recognition
   assert.equal(published.length,0);
   await cut.fill('2026-12-16T19:00');
   await publish.click();
+  await page.locator('.av-cancel').click();
+  assert.equal(published.length,0);
+  await end.fill('');
+  await publish.click();
   await page.locator('[data-scope="platform"]').click();
   await page.getByRole('heading',{name:'海報活動',exact:true,level:2}).waitFor();
   assert.equal(published.length,1);
   assert.equal(published[0].startsAt,'2026-12-16T11:00:00.000Z');
-  assert.equal(published[0].endsAt,'2026-12-16T16:30:00.000Z');
+  assert.equal(published[0].endsAt,'');
   assert.equal(published[0].registrationClosesAt,published[0].startsAt);
   assert.equal(published[0].feeText,'NT$ 600');
   assert.match(published[0].dmFile.data,/^data:image\/jpeg;base64,/);
+  await page.getByText('結束時間未定',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'編輯活動',exact:true}).click();
+  assert.equal(await end.inputValue(),'');
 });
 
 browserTest('admin create and edit paths carry chosen visibility, cancellation does not save, and same pending payload retries',async t=>{
