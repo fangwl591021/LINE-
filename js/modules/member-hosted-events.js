@@ -6,6 +6,7 @@
   const local=v=>{if(!v)return '';const d=new Date(v);return new Date(d.getTime()+8*3600000).toISOString().slice(0,16);};
   const utc=v=>{if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v))throw Error('請填寫活動日期時間');const d=new Date(v+':00+08:00');if(!Number.isFinite(d.getTime())||local(d)!==v)throw Error('日期不正確');return d.toISOString();};
   const closed=e=>e.status!=='active'||Date.parse(e.endsAt)<=Date.now();
+  const eventTime=e=>e.endTimeUnspecified?`${stamp(e.startsAt)} · 結束時間未定`:`${stamp(e.startsAt)}–${stamp(e.endsAt)}`;
   const visibilityLabel=e=>e.visibility==='network'?'僅歸屬會員可見':'公開給所有登入平台會員';
   const hostingRequired='僅總管與雙向店家可辦活動。';
   const standardCategories=['活動','課程','交流聯誼','其他'];
@@ -168,7 +169,7 @@
     }
     const records=view==='catalog'?data.sessions:view==='mine'?data.my:data.hosting;
     if(!records.length&&(!hosting||official?.official.length===0)){const p=document.createElement('p');p.textContent='目前沒有紀錄';m.body.append(p);}
-    for(const e of records){const article=document.createElement('article');article.className='me-card'+(closed(e)?' me-muted-card':'');article.innerHTML=`<h3>${esc(e.title)}</h3><p class="me-muted">分類：${esc(e.category||'活動')}</p><p>${esc(stamp(e.startsAt))}–${esc(stamp(e.endsAt))}</p><small>${esc(e.organizerName)} · ${closed(e)?e.status==='cancelled'?'已取消':'已結束':visibilityLabel(e)+' · 報名 '+e.registrationCount+(e.capacity?' / '+e.capacity:'')} · ${esc(e.feeText)}</small>${view==='mine'?`<p>${e.registrationStatus==='cancelled'?'已取消報名':e.checkedInAt?'已核銷':'已報名'} · 報名 ${esc(stamp(e.registeredAt))}</p>`:''}`;m.body.append(article);mountCover(article,e,m,true);const a=actions(article);a.append(button('查看活動',()=>m.work(()=>detail(m,e.id,view))));if(view==='hosting')a.append(button('報名名冊',()=>m.work(()=>roster(m,e.id,0,'hosting'))));}
+    for(const e of records){const article=document.createElement('article');article.className='me-card'+(closed(e)?' me-muted-card':'');article.innerHTML=`<h3>${esc(e.title)}</h3><p class="me-muted">分類：${esc(e.category||'活動')}</p><p>${esc(eventTime(e))}</p><small>${esc(e.organizerName)} · ${closed(e)?e.status==='cancelled'?'已取消':'已結束':visibilityLabel(e)+' · 報名 '+e.registrationCount+(e.capacity?' / '+e.capacity:'')} · ${esc(e.feeText)}</small>${view==='mine'?`<p>${e.registrationStatus==='cancelled'?'已取消報名':e.checkedInAt?'已核銷':'已報名'} · 報名 ${esc(stamp(e.registeredAt))}</p>`:''}`;m.body.append(article);mountCover(article,e,m,true);const a=actions(article);a.append(button('查看活動',()=>m.work(()=>detail(m,e.id,view))));if(view==='hosting')a.append(button('報名名冊',()=>m.work(()=>roster(m,e.id,0,'hosting'))));}
     for(const e of official?.official||[]){
       const article=document.createElement('article');
       article.className='me-card'+(e.ongoing?'':' me-muted-card');
@@ -190,7 +191,7 @@
   }
   async function detail(m,id,returnView='catalog'){
     const data=await api('/'+id,undefined,m),e=data.event,r=data.registration;if(m.closed)return;m.frame(e.title);m.onBack=()=>m.work(()=>showList(m,returnView));
-    m.body.innerHTML=`<h3>${esc(e.title)}</h3><p class="me-muted">分類：${esc(e.category||'活動')}</p><p>主辦：${esc(e.organizerName)}</p><p>${esc(stamp(e.startsAt))}–${esc(stamp(e.endsAt))}</p><p>${esc(e.location)}</p><p class="me-description">${esc(e.description)}</p><p>收費：${esc(e.feeText)}</p><p>報名 ${e.registrationCount}${e.capacity?' / '+e.capacity:'（不限人數）'} · 截止 ${esc(stamp(e.registrationClosesAt))}</p><p class="me-muted">${closed(e)?'已結束／取消':visibilityLabel(e)}。收費只作資訊展示，不提供線上付款；此模式不贈點、不扣點。</p>`;
+    m.body.innerHTML=`<h3>${esc(e.title)}</h3><p class="me-muted">分類：${esc(e.category||'活動')}</p><p>主辦：${esc(e.organizerName)}</p><p>${esc(eventTime(e))}</p><p>${esc(e.location)}</p><p class="me-description">${esc(e.description)}</p><p>收費：${esc(e.feeText)}</p><p>報名 ${e.registrationCount}${e.capacity?' / '+e.capacity:'（不限人數）'} · 截止 ${esc(stamp(e.registrationClosesAt))}</p><p class="me-muted">${closed(e)?'已結束／取消':visibilityLabel(e)}。收費只作資訊展示，不提供線上付款；此模式不贈點、不扣點。</p>`;
     mountCover(m.body,e,m);
     const a=actions(m.body);
     if(!closed(e)&&r?.status!=='registered'){const b=button(e.capacity&&e.registrationCount>=e.capacity?'已額滿':Date.parse(e.registrationClosesAt)<=Date.now()?'報名截止':'我要報名',()=>m.work(async()=>{await api('/'+id+'/register',{},m);void window.loadHomeMemberEvents({force:true});await detail(m,id,returnView);window.showToast?.('已完成報名');}),true);b.disabled=Date.parse(e.registrationClosesAt)<=Date.now()||Boolean(e.capacity&&e.registrationCount>=e.capacity);a.append(b);}
@@ -219,11 +220,19 @@
   function review(m,seed,after,unified=false){
     const eventId=seed.id||'',requestKey=crypto.randomUUID(),boundActor=login();m.frame(eventId?'確認活動修改':'確認活動草稿');m.onBack=null;
     const field=(name,label,type,value,extra='')=>`<label>${label}<input name="${name}" type="${type}" required value="${esc(value??'')}" ${extra}></label>`;
-    m.body.innerHTML=`<p>確認後才公開給平台會員。私人聯絡人不會公開；不贈點、不扣點。</p><form class="me-form">${field('title','活動名稱','text',seed.title,'maxlength="100"')}${field('category','活動分類','text',seed.category||'活動','maxlength="40" list="member-event-category-options"')}<datalist id="member-event-category-options">${[...standardCategories,'合作商業交流'].map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><div class="me-actions" aria-label="常用活動分類">${standardCategories.map(value=>`<button type="button" data-category="${esc(value)}">${esc(value)}</button>`).join('')}</div><p class="me-muted">可選常用分類，或直接輸入自訂名稱（1–40字）。</p><div class="me-times">${field('startsAt','開始時間','datetime-local',local(seed.startsAt))}${field('endsAt','結束時間','datetime-local',local(seed.endsAt))}</div>${field('location','活動地點／線上網址','text',seed.location,'maxlength="300"')}<label>活動內容<textarea name="description" required maxlength="2000" rows="5">${esc(seed.description)}</textarea></label>${field('capacity','人數上限（0 表示不限）','number',seed.capacity??0,'min="0" max="10000" step="1"')}${field('registrationClosesAt','報名截止時間','datetime-local',local(seed.registrationClosesAt||seed.startsAt))}${field('feeText','收費資訊（只作展示，預設免費）','text',seed.feeText??'免費','maxlength="100"')}<label>封面圖片網址（選填）<input name="coverUrl" type="url" value="${esc(seed.coverUrl)}" maxlength="2048" placeholder="https://…"></label><div class="me-actions"><button type="button" data-cancel>取消／返回修改</button><button type="submit" class="me-primary">${eventId?'確認儲存修改':'確認發布活動'}</button></div></form>`;
+    m.body.innerHTML=`<p>確認後才公開給平台會員。私人聯絡人不會公開；不贈點、不扣點。</p><form class="me-form">${field('title','活動名稱','text',seed.title,'maxlength="100"')}${field('category','活動分類','text',seed.category||'活動','maxlength="40" list="member-event-category-options"')}<datalist id="member-event-category-options">${[...standardCategories,'合作商業交流'].map(value=>`<option value="${esc(value)}"></option>`).join('')}</datalist><div class="me-actions" aria-label="常用活動分類">${standardCategories.map(value=>`<button type="button" data-category="${esc(value)}">${esc(value)}</button>`).join('')}</div><p class="me-muted">可選常用分類，或直接輸入自訂名稱（1–40字）。</p><div class="me-times">${field('startsAt','開始時間','datetime-local',local(seed.startsAt))}${field('endsAt','結束時間','datetime-local',seed.endTimeUnspecified?'':local(seed.endsAt))}</div>${field('location','活動地點／線上網址','text',seed.location,'maxlength="300"')}<label>活動內容<textarea name="description" required maxlength="2000" rows="5">${esc(seed.description)}</textarea></label>${field('capacity','人數上限（0 表示不限）','number',seed.capacity??0,'min="0" max="10000" step="1"')}${field('registrationClosesAt','報名截止時間','datetime-local',local(seed.registrationClosesAt||seed.startsAt))}${field('feeText','收費資訊（只作展示，預設免費）','text',seed.feeText??'免費','maxlength="100"')}<label>封面圖片網址（選填）<input name="coverUrl" type="url" value="${esc(seed.coverUrl)}" maxlength="2048" placeholder="https://…"></label><div class="me-actions"><button type="button" data-cancel>取消／返回修改</button><button type="submit" class="me-primary">${eventId?'確認儲存修改':'確認發布活動'}</button></div></form>`;
     m.body.querySelector('p').textContent='確認送出時選擇全平台公開或僅歸屬可見。私人聯絡人不會公開；不贈點、不扣點。';
     const form=m.body.querySelector('form');form.noValidate=true;form.querySelector('[data-cancel]').onclick=m.close;
     const readAdvanced=unified?window.mountUnifiedActivityOptions?.(form):null;
     const starts=form.elements.startsAt,ends=form.elements.endsAt,cutoff=form.elements.registrationClosesAt;
+    const mode=form.elements.publicationMode;
+    ends.required=false;
+    const endHint=document.createElement('small');
+    endHint.className='me-muted';
+    endHint.textContent='一般活動可留空。活動頁會顯示「結束時間未定」，系統於當天午夜關閉。';
+    ends.closest('label').append(endHint);
+    const updateEndHint=()=>{endHint.hidden=Boolean(ends.value||mode?.value);};
+    updateEndHint();
     const timeIssue=document.createElement('small');
     timeIssue.id='member-event-time-issue';
     timeIssue.className='me-muted';
@@ -251,12 +260,15 @@
       clearTimeIssue();
       if(starts.disabled)return true;
       if(!starts.value)return showTimeIssue(starts,'請填寫活動開始時間。');
-      if(!ends.value)return showTimeIssue(ends,'請填寫活動的實際結束時間。');
-      if(ends.value<=starts.value)return showTimeIssue(ends,'結束時間須晚於開始時間。跨日活動請選隔天日期。');
-      if(!cutoff.disabled&&cutoff.value>ends.value)return showTimeIssue(cutoff,'報名截止時間不能晚於活動結束時間。');
+      if(!ends.value&&mode?.value)return showTimeIssue(ends,'這個發布方式需要填寫活動結束時間。');
+      if(ends.value&&ends.value<=starts.value)return showTimeIssue(ends,'結束時間須晚於開始時間。跨日活動請選隔天日期。');
+      const limit=ends.value||local(starts.value.slice(0,10)+'T16:00:00Z');
+      if(!cutoff.disabled&&cutoff.value>limit)return showTimeIssue(cutoff,ends.value?'報名截止時間不能晚於活動結束時間。':'未填結束時間時，報名截止不能晚於活動當天午夜。');
       return true;
     }
-    for(const input of [starts,ends,cutoff,form.elements.publicationMode])input?.addEventListener('input',clearTimeIssue);
+    for(const input of [starts,ends,cutoff,mode])input?.addEventListener('input',clearTimeIssue);
+    ends.addEventListener('input',updateEndHint);
+    mode?.addEventListener('change',updateEndHint);
     let previousStart=starts.value;
     starts.addEventListener('change',()=>{
       if(!cutoff.value||cutoff.value===previousStart)cutoff.value=starts.value;
@@ -280,7 +292,7 @@
       for(const [name,value]of Object.entries(fields))form.elements[name].value=value;
       cutoff.value=starts.value;previousStart=starts.value;dmFile=file;selectedFile=null;showPreview();
       clearTimeIssue();
-      if(!ends.disabled&&!ends.value)showTimeIssue(ends,'DM 未帶入結束時間，請填寫實際結束時間。');
+      updateEndHint();
     }}));
     form.onsubmit=e=>{e.preventDefault();if(m.busy||(!submission&&(!validateTimes()||!form.reportValidity())))return;m.work(async()=>{const check=()=>{const actor=login();if(m.closed||m.generation!==generation||actor.uid!==boundActor.uid||actor.token!==boundActor.token)throw Error('登入或頁面已變更，請重新開啟');};check();
       if(!submission){
@@ -288,7 +300,7 @@
         const values=Object.fromEntries(['title','category','description','location','startsAt','endsAt','capacity','registrationClosesAt','feeText','coverUrl'].map(name=>[name,form.elements[name].value]));
         values.category=values.category.trim();
         if(!advanced){
-          values.startsAt=utc(values.startsAt);values.endsAt=utc(values.endsAt);
+          values.startsAt=utc(values.startsAt);values.endsAt=values.endsAt?utc(values.endsAt):'';
           values.registrationClosesAt=utc(values.registrationClosesAt);
           values.capacity=Number(values.capacity);
         }
