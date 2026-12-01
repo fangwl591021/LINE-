@@ -172,6 +172,7 @@ const fullChecks = [
   'test/store-shop-public-categories.test.mjs',
   'test/store-commerce.test.mjs',
   'test/store-line-keywords.test.mjs',
+  'test/line-reconciliation.test.mjs',
   'test/store-checkout-warning.test.mjs',
   'test/store-point-operation.test.mjs',
   'test/store-point-operation-entry.test.mjs',
