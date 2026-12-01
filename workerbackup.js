@@ -13,6 +13,7 @@ import { handleCrmCardPhoneLink } from './worker/crm-card-phone-link.mjs';
 import { handleDailyTank } from './worker/daily-tank-challenge.mjs';
 import { handleGameCenter } from './worker/game-center.mjs';
 import { consumeShopKeywords, signRemainingShopEvents } from './worker/store-line-keywords.mjs';
+import { consumeLineReconciliation } from './worker/line-reconciliation.mjs';
 import { consumeIslandVideoKeywords } from './worker/island-video-card.mjs';
 import { personalShareLink } from './worker/island-entry.mjs';
 import { completeFriendReferral, issueFriendReferralForVerifiedUser } from './worker/friend-referral-credit.mjs';
@@ -2579,6 +2580,13 @@ const LineOAChatModule = {
     const ok = await this.verifySignature(rawBody, signature, env);
     if (!ok && events.length > 0) return new Response('Invalid LINE signature', { status: 401 });
     if (!ok && events.length === 0) return new Response('OK', { status: 200 });
+    const afterReconciliation = await consumeLineReconciliation(events, env, ctx, (payload, config) => this.replyLine(payload, config));
+    if (afterReconciliation.length !== events.length) {
+      events = afterReconciliation;
+      if (!events.length) return new Response('OK', { status: 200 });
+      rawBody = JSON.stringify({ ...body, events });
+      signature = await signRemainingShopEvents(rawBody, this.text(env.LINE_CHANNEL_SECRET));
+    }
     const referralEvents = events.filter(event => event?.type === 'follow');
     if (referralEvents.length) {
       const referralJob = Promise.all(referralEvents.map(async event => {

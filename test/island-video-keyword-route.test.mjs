@@ -23,7 +23,7 @@ function fixture(t){
 function harness(){
  const replies=[],forward=[],gas=[],saved=[],noop={reply:async()=>false};
  const method=legacy.slice(legacy.indexOf('  async handleWebhook(request, env, ctx) {'),legacy.indexOf('  async isAiPaused(env, threadId) {'));
- const handler=vm.runInNewContext('({'+method+'})',{Response,JSON,console,consumeShopKeywords,signRemainingShopEvents,consumeIslandVideoKeywords,personalShareLink,LineOAMyVideoKeywordModule:noop,LineOACardCoolKeywordModule:noop,ReferralFriendKeywordModule:noop,LineOAStoreSearchKeywordModule:noop,LineOAKeywordRuleModule:{replyPayload:async()=>null}});
+ const handler=vm.runInNewContext('({'+method+'})',{Response,JSON,console,consumeShopKeywords,signRemainingShopEvents,consumeLineReconciliation:async events=>events,consumeIslandVideoKeywords,personalShareLink,LineOAMyVideoKeywordModule:noop,LineOACardCoolKeywordModule:noop,ReferralFriendKeywordModule:noop,LineOAStoreSearchKeywordModule:noop,LineOAKeywordRuleModule:{replyPayload:async()=>null}});
  Object.assign(handler,{text:v=>String(v||'').trim(),consumeMyCardEvents:async e=>e,ensure:async()=>{},verifySignature:async(raw,sig,env)=>sig===await signRemainingShopEvents(raw,env.LINE_CHANNEL_SECRET),saveEvent:async(_,e)=>saved.push(e),followPointOnboardingJob:async()=>{},replyLine:async p=>{replies.push(p);return{success:true};},forwardToSecondSystem:async(raw,sig)=>{forward.push({raw,sig});return{success:true};},replySimpleMyCard:async()=>false,filterAutoReplyPayload:async raw=>raw,forwardToGas:async raw=>{gas.push(raw);return{success:true};},normalizeReplyPayload:()=>null});
  return{handler,replies,forward,gas,saved};
 }
