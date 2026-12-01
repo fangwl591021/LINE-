@@ -98,6 +98,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleStoreCommerce} from '../worker/store-commerce.mjs';
+import {deliverStoreOrderLineNotices} from '../worker/store-order-line-notices.mjs';
 
 const A='U'+'a'.repeat(32),B='U'+'b'.repeat(32),C='U'+'c'.repeat(32),D='U'+'d'.repeat(32);
 function fixture(t) {
@@ -126,6 +127,93 @@ function fixture(t) {
 }
 const config=(extra={})=>({version:0,enabled:true,bank_name:'測試銀行',bank_code:'004',bank_holder:'測試店',bank_account:'123456789012',shipping_fee_cents:6000,free_shipping_cents:1000000,...extra});
 const cart=(extra={})=>({shipping_rule_version:2,shop_id:'shop-a',items:[{id:'p-a',quantity:1}],payment_method:'REMITTANCE',points_used:0,buyer:{name:'購買小陳',phone:'0912345678',email:''},customer:{postal_code:'100',city:'台北市',district:'中正區',name:'收件小林',phone:'0912345678',carrier:'POST',address:'100 台北市測試路1號',store_info:'',note:''},...extra});
+
+function installOrderNotices(f) {
+  f.sql.exec(readFileSync(new URL('../migrations/0099_store_order_line_notices.sql',import.meta.url),'utf8'));
+  f.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
+  return f.sql.prepare('SELECT * FROM store_order_line_notices ORDER BY order_id');
+}
+
+test('new order uses the full merchant UID from the ordered shop, with no historical or replay notices',async t=>{
+  const f=fixture(t);await f.setup();
+  await f.order();
+  const jobs=installOrderNotices(f);
+  assert.equal(jobs.all().length,0);
+  await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}]}); // A separate admin account is not a full-plan store.
+  f.sql.prepare("UPDATE users SET role='redeem' WHERE line_id=?").run(B);
+  await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}]});
+  f.sql.prepare("UPDATE users SET role='店長' WHERE line_id=?").run(B);
+  const created=await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}],owner_uid:A,recipient_uid:C});
+  assert.equal((await f.call('/orders',created.data)).order.id,created.order.id);
+  assert.deepEqual(jobs.all().map(job=>[job.order_id,job.owner_uid]),[[created.order.id,B]]);
+
+  const calls=[];
+  const fetcher=async(url,request)=>{calls.push({url,...request});return new Response('{}');};
+  await Promise.all([deliverStoreOrderLineNotices(f.env,fetcher),deliverStoreOrderLineNotices(f.env,fetcher)]);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,'https://api.line.me/v2/bot/message/push');
+  assert.equal(calls[0].headers['X-Line-Retry-Key'],created.order.id);
+  const push=JSON.parse(calls[0].body);
+  assert.equal(push.to,B);
+  assert.match(push.messages[0].template.text,/shop-b/);
+  assert.match(push.messages[0].template.actions[0].uri,/^https:\/\/liff\.line\.me\/[^?]+\?shopSection=online-manage$/);
+  assert.doesNotMatch(calls[0].body,/0912345678|購買小陳|123456789012/);
+  assert.equal(jobs.get().status,'sent');
+  assert.equal((await f.call('/orders?scope=merchant',null,'a')).orders.some(order=>order.id===created.order.id),false);
+});
+
+test('the notification uses the existing effective owner view after an account consolidation',async t=>{
+  const f=fixture(t);await f.setup();
+  f.sql.exec(`CREATE TABLE IF NOT EXISTS member_identity_consolidations(source_uid TEXT PRIMARY KEY,canonical_uid TEXT NOT NULL);
+    CREATE VIEW IF NOT EXISTS store_effective_owners AS
+    SELECT s.id AS shop_id,s.owner_uid AS original_owner_uid,COALESCE(c.canonical_uid,s.owner_uid) AS manager_uid
+    FROM store_shop_stores s LEFT JOIN member_identity_consolidations c ON c.source_uid=s.owner_uid;`);
+  const jobs=installOrderNotices(f);
+  f.sql.prepare("UPDATE users SET role='store' WHERE line_id=?").run(D);
+  f.sql.prepare('INSERT INTO member_identity_consolidations(source_uid,canonical_uid) VALUES(?,?)').run(A,D);
+  const created=await f.order();
+  assert.equal(jobs.get().order_id,created.order.id);
+  assert.equal(jobs.get().owner_uid,D);
+  const recipients=[];
+  await deliverStoreOrderLineNotices(f.env,async(_url,request)=>{
+    recipients.push(JSON.parse(request.body).to);return new Response('{}');
+  });
+  assert.deepEqual(recipients,[D]);
+});
+
+test('pending debit waits, retries preserve LINE key and destination, and cancelled or reassigned shops do not send',async t=>{
+  const f=fixture(t);await f.setup();
+  const jobs=installOrderNotices(f);
+  const {order}=await f.order();
+  f.sql.prepare("UPDATE store_commerce_orders SET points_status='unknown' WHERE id=?").run(order.id);
+  const cancelled=(await f.order()).order;
+  assert.equal((await f.act(cancelled,'cancel')).status,200);
+  const now=jobs.all()[0].created_at+5;
+  const calls=[];
+  const fetcher=async(_url,request)=>{
+    calls.push(request);
+    if(calls.length===1)throw Error('synthetic timeout');
+    return new Response('{}',{status:409,headers:{'x-line-accepted-request-id':'accepted'}});
+  };
+  await deliverStoreOrderLineNotices(f.env,fetcher,now);
+  assert.equal(calls.length,0);
+  assert.equal(jobs.all().find(job=>job.order_id===cancelled.id).status,'skipped');
+  f.sql.prepare("UPDATE store_commerce_orders SET points_status='debited' WHERE id=?").run(order.id);
+  await deliverStoreOrderLineNotices(f.env,fetcher,now+1);
+  f.env.POINT_LIFF_ID='111-revised';
+  await deliverStoreOrderLineNotices(f.env,fetcher,now+62);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].body,calls[1].body);
+  assert.equal(calls[0].headers['X-Line-Retry-Key'],calls[1].headers['X-Line-Retry-Key']);
+  assert.equal(jobs.all().find(job=>job.order_id===order.id).status,'sent');
+
+  const transferred=(await f.order()).order;
+  f.sql.prepare("UPDATE users SET role='store' WHERE line_id=?").run(D);
+  f.sql.prepare("UPDATE store_shop_stores SET owner_uid=? WHERE id='shop-a'").run(D);
+  await deliverStoreOrderLineNotices(f.env,fetcher,now+63);
+  assert.equal(calls.length,2);
+  assert.equal(jobs.all().find(job=>job.order_id===transferred.id).status,'skipped');
+});
 
 test('free redemption merchants manage remittance orders while gift-only and ordinary accounts cannot sell',async t=>{
   for(const role of ['redeem','扣點用戶','REDEEM']){

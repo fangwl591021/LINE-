@@ -8,6 +8,7 @@ import { recognizeAkaffitBusinessCard } from './worker/a-kaffit-card-recognize.m
 import { MatchInterestModule } from './worker/match-interest.mjs';
 import { handleStoreShop } from './worker/store-shop.mjs';
 import { handleStoreCommerce } from './worker/store-commerce.mjs';
+import { deliverStoreOrderLineNotices } from './worker/store-order-line-notices.mjs';
 import { handleStoreInviteBinding } from './worker/store-invite-binding.mjs';
 import { handleStoreAdmin } from './worker/store-admin.mjs';
 import { handleAdminOverviewStats } from './worker/admin-overview-stats.mjs';
@@ -573,6 +574,9 @@ export default {
 
   async scheduled(controller, env, ctx) {
     if (controller?.cron === '* * * * *') {
+      const orderNotices = deliverStoreOrderLineNotices(env).catch(() => console.error('store_order_line_notice_cron_failed'));
+      if (ctx?.waitUntil) ctx.waitUntil(orderNotices);
+      else await orderNotices;
       const referralInbox = reconcileFriendReferralInbox(env.ACTMASTER_DB).catch(() => console.error('friend_referral_reconciliation_failed'));
       if (ctx?.waitUntil) ctx.waitUntil(referralInbox);
       else await referralInbox;
