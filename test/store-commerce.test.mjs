@@ -130,11 +130,17 @@ const cart=(extra={})=>({shipping_rule_version:2,shop_id:'shop-a',items:[{id:'p-
 
 function installOrderNotices(f) {
   f.sql.exec(readFileSync(new URL('../migrations/0099_store_order_line_notices.sql',import.meta.url),'utf8'));
+  installBuyerOrderNotices(f);
   f.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
   return f.sql.prepare('SELECT * FROM store_order_line_notices ORDER BY order_id');
 }
 
-test('new order uses the full merchant UID from the ordered shop, with no historical or replay notices',async t=>{
+function installBuyerOrderNotices(f) {
+  f.sql.exec(readFileSync(new URL('../migrations/0100_store_order_buyer_line_notices.sql',import.meta.url),'utf8'));
+}
+const buyerNotice = (f,id) => f.sql.prepare('SELECT * FROM store_order_buyer_line_notices WHERE order_id=?').get(id);
+
+test('new order notifies the shop owner and authenticated buyer with separate links and retries',async t=>{
   const f=fixture(t);await f.setup();
   await f.order();
   const jobs=installOrderNotices(f);
@@ -143,23 +149,47 @@ test('new order uses the full merchant UID from the ordered shop, with no histor
   f.sql.prepare("UPDATE users SET role='redeem' WHERE line_id=?").run(B);
   await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}]});
   f.sql.prepare("UPDATE users SET role='店長' WHERE line_id=?").run(B);
-  const created=await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}],owner_uid:A,recipient_uid:C});
+  const created=await f.order({shop_id:'shop-b',items:[{id:'p-b',quantity:1}],owner_uid:A,buyer_uid:D,recipient_uid:D});
   assert.equal((await f.call('/orders',created.data)).order.id,created.order.id);
   assert.deepEqual(jobs.all().map(job=>[job.order_id,job.owner_uid]),[[created.order.id,B]]);
 
   const calls=[];
   const fetcher=async(url,request)=>{calls.push({url,...request});return new Response('{}');};
   await Promise.all([deliverStoreOrderLineNotices(f.env,fetcher),deliverStoreOrderLineNotices(f.env,fetcher)]);
-  assert.equal(calls.length,1);
-  assert.equal(calls[0].url,'https://api.line.me/v2/bot/message/push');
-  assert.equal(calls[0].headers['X-Line-Retry-Key'],created.order.id);
-  const push=JSON.parse(calls[0].body);
-  assert.equal(push.to,B);
-  assert.match(push.messages[0].template.text,/shop-b/);
-  assert.match(push.messages[0].template.actions[0].uri,/^https:\/\/liff\.line\.me\/[^?]+\?shopSection=online-manage$/);
-  assert.doesNotMatch(calls[0].body,/0912345678|購買小陳|123456789012/);
+  assert.equal(calls.length,2);
+  const buyer=buyerNotice(f,created.order.id);
+  assert.equal(buyer.buyer_uid,C);
+  assert.match(buyer.retry_key,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(buyer.retry_key,created.order.id);
+  for(const [uid,section,key] of [[B,'online-manage',created.order.id],[C,'online-orders',buyer.retry_key]]){
+    const sent=calls.find(call=>JSON.parse(call.body).to===uid);
+    assert.equal(sent.url,'https://api.line.me/v2/bot/message/push');
+    assert.equal(sent.headers['X-Line-Retry-Key'],key);
+    const push=JSON.parse(sent.body);
+    assert.match(push.messages[0].template.text,/shop-b/);
+    assert.equal(new URL(push.messages[0].template.actions[0].uri).searchParams.get('shopSection'),section);
+    assert.doesNotMatch(sent.body,/0912345678|購買小陳|123456789012/);
+  }
   assert.equal(jobs.get().status,'sent');
+  assert.equal(buyer.status,'sent');
   assert.equal((await f.call('/orders?scope=merchant',null,'a')).orders.some(order=>order.id===created.order.id),false);
+  assert.equal((await f.call('/orders',null,'d')).orders.some(order=>order.id===created.order.id),false);
+});
+
+test('buyer migration leaves existing seller jobs and retry keys intact without backfilling',async t=>{
+  const f=fixture(t);await f.setup();
+  f.sql.exec(readFileSync(new URL('../migrations/0099_store_order_line_notices.sql',import.meta.url),'utf8'));
+  const {order}=await f.order();
+  installBuyerOrderNotices(f);
+  assert.equal(buyerNotice(f,order.id),undefined);
+  f.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
+  const calls=[];
+  await deliverStoreOrderLineNotices(f.env,async(_url,request)=>{
+    calls.push(request);return new Response('{}');
+  });
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].headers['X-Line-Retry-Key'],order.id);
+  assert.equal(JSON.parse(calls[0].body).to,A);
 });
 
 test('the notification uses the existing effective owner view after an account consolidation',async t=>{
@@ -178,7 +208,7 @@ test('the notification uses the existing effective owner view after an account c
   await deliverStoreOrderLineNotices(f.env,async(_url,request)=>{
     recipients.push(JSON.parse(request.body).to);return new Response('{}');
   });
-  assert.deepEqual(recipients,[D]);
+  assert.deepEqual(recipients.sort(),[C,D]);
 });
 
 test('pending debit waits, retries preserve LINE key and destination, and cancelled or reassigned shops do not send',async t=>{
@@ -192,27 +222,33 @@ test('pending debit waits, retries preserve LINE key and destination, and cancel
   const calls=[];
   const fetcher=async(_url,request)=>{
     calls.push(request);
-    if(calls.length===1)throw Error('synthetic timeout');
+    if(JSON.parse(request.body).to===C && calls.filter(call=>JSON.parse(call.body).to===C).length===1)throw Error('synthetic timeout');
     return new Response('{}',{status:409,headers:{'x-line-accepted-request-id':'accepted'}});
   };
   await deliverStoreOrderLineNotices(f.env,fetcher,now);
   assert.equal(calls.length,0);
   assert.equal(jobs.all().find(job=>job.order_id===cancelled.id).status,'skipped');
+  assert.equal(buyerNotice(f,cancelled.id).status,'skipped');
   f.sql.prepare("UPDATE store_commerce_orders SET points_status='debited' WHERE id=?").run(order.id);
   await deliverStoreOrderLineNotices(f.env,fetcher,now+1);
+  assert.equal(jobs.all().find(job=>job.order_id===order.id).status,'sent');
+  assert.equal(buyerNotice(f,order.id).status,'pending');
   f.env.POINT_LIFF_ID='111-revised';
   await deliverStoreOrderLineNotices(f.env,fetcher,now+62);
-  assert.equal(calls.length,2);
-  assert.equal(calls[0].body,calls[1].body);
-  assert.equal(calls[0].headers['X-Line-Retry-Key'],calls[1].headers['X-Line-Retry-Key']);
-  assert.equal(jobs.all().find(job=>job.order_id===order.id).status,'sent');
+  assert.equal(calls.length,3);
+  const buyerCalls=calls.filter(call=>JSON.parse(call.body).to===C);
+  assert.equal(buyerCalls[0].body,buyerCalls[1].body);
+  assert.equal(buyerCalls[0].headers['X-Line-Retry-Key'],buyerCalls[1].headers['X-Line-Retry-Key']);
+  assert.equal(buyerNotice(f,order.id).status,'sent');
 
   const transferred=(await f.order()).order;
   f.sql.prepare("UPDATE users SET role='store' WHERE line_id=?").run(D);
   f.sql.prepare("UPDATE store_shop_stores SET owner_uid=? WHERE id='shop-a'").run(D);
   await deliverStoreOrderLineNotices(f.env,fetcher,now+63);
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,4);
+  assert.equal(JSON.parse(calls.at(-1).body).to,C);
   assert.equal(jobs.all().find(job=>job.order_id===transferred.id).status,'skipped');
+  assert.equal(buyerNotice(f,transferred.id).status,'sent');
 });
 
 test('free redemption merchants manage remittance orders while gift-only and ordinary accounts cannot sell',async t=>{

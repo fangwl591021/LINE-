@@ -1103,6 +1103,9 @@
           const button=content.querySelector('[data-do="'+section+'"]');
           if(button)button.click();else alert.textContent='請先建立自己的店家資料。';
         }
+      }else if(!standalone&&section==='online-orders'){
+        memberHome();
+        content.querySelector('[data-do="online-orders"]').click();
       }else if(!standalone&&section==='cashier'){memberHome();await openPointOperations();}
       else if(!standalone&&section==='mine'){
         memberHome();
