@@ -166,8 +166,15 @@ test('new order notifies the shop owner and authenticated buyer with separate li
     assert.equal(sent.url,'https://api.line.me/v2/bot/message/push');
     assert.equal(sent.headers['X-Line-Retry-Key'],key);
     const push=JSON.parse(sent.body);
-    assert.match(push.messages[0].template.text,/shop-b/);
-    assert.equal(new URL(push.messages[0].template.actions[0].uri).searchParams.get('shopSection'),section);
+    const message=push.messages[0];
+    assert.equal(message.type,'flex');
+    assert(message.contents.body.contents.some(item=>item.text==='shop-b'));
+    const buttons=message.contents.footer.contents;
+    const target=new URL(buttons[0].action.uri);
+    assert.equal(target.searchParams.get('shopSection'),section);
+    assert.equal(target.searchParams.get('commerceOrder'),created.order.id);
+    assert.deepEqual(buttons.map(button=>button.action.label),uid===B?['查詢出貨狀況','標記已出貨','取消訂單']:['查詢出貨狀況']);
+    if(uid===B)assert.deepEqual(buttons.slice(1).map(button=>new URL(button.action.uri).searchParams.get('commerceAction')),['ship','cancel']);
     assert.doesNotMatch(sent.body,/0912345678|購買小陳|123456789012/);
   }
   assert.equal(jobs.get().status,'sent');
@@ -180,6 +187,8 @@ test('buyer migration leaves existing seller jobs and retry keys intact without 
   const f=fixture(t);await f.setup();
   f.sql.exec(readFileSync(new URL('../migrations/0099_store_order_line_notices.sql',import.meta.url),'utf8'));
   const {order}=await f.order();
+  f.sql.prepare('UPDATE store_order_line_notices SET attempts=1,target_url=? WHERE order_id=?')
+    .run('https://liff.line.me/111-legacy?shopSection=online-manage',order.id);
   installBuyerOrderNotices(f);
   assert.equal(buyerNotice(f,order.id),undefined);
   f.env.LINE_CHANNEL_ACCESS_TOKEN='synthetic-token';
@@ -190,6 +199,31 @@ test('buyer migration leaves existing seller jobs and retry keys intact without 
   assert.equal(calls.length,1);
   assert.equal(calls[0].headers['X-Line-Retry-Key'],order.id);
   assert.equal(JSON.parse(calls[0].body).to,A);
+  assert.equal(JSON.parse(calls[0].body).messages[0].type,'template');
+});
+
+test('seller and buyer read the same live order status with self-only access and eligible cancellations',async t=>{
+  const f=fixture(t);await f.setup();
+  const {order}=await f.order();
+  const buyer='/orders/detail?scope=buyer&order_id='+order.id;
+  const seller='/orders/detail?scope=merchant&order_id='+order.id;
+  assert.equal((await f.call(buyer,null,'d')).status,404);
+  assert.equal((await f.call(seller,null,'b')).status,404);
+  assert.equal((await f.call(buyer,null,null)).status,401);
+  assert.equal((await f.call(seller,null,'a')).order.id,order.id);
+  assert.equal((await f.act(order,'cancel_merchant',{},'a')).status,400);
+  assert.equal((await f.act(order,'cancel_merchant',{confirmed:true},'b')).status,404);
+  assert.equal((await f.act(order,'cancel_merchant',{confirmed:true},'a')).order.payment_status,'cancelled');
+  assert.equal((await f.call(buyer)).order.payment_status,'cancelled');
+  const next=(await f.order()).order;
+  const reported=(await f.act(next,'report_remittance',{last5:'12345'})).order;
+  assert.equal((await f.act(reported,'cancel_merchant',{confirmed:true},'a')).status,409);
+  const paid=(await f.act(reported,'verify_remittance',{received_cents:reported.total_cents,confirmed:true},'a')).order;
+  const shipped=(await f.act(paid,'ship',{tracking_number:'FIXTURE-TRACK'},'a')).order;
+  assert.equal(shipped.fulfillment_status,'shipped');
+  const tracked=await f.call('/orders/detail?scope=buyer&order_id='+next.id);
+  assert.equal(tracked.order.tracking_number,'FIXTURE-TRACK');
+  assert.equal(tracked.order.fulfillment_status,'shipped');
 });
 
 test('the notification uses the existing effective owner view after an account consolidation',async t=>{

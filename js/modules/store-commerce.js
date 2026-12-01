@@ -18,7 +18,7 @@ const deliveryAddress=c=>[c.postal_code,c.city,c.district,c.address].filter(Bool
 const deliverySummary=c=>`${esc(carrierText[c.carrier]||c.carrier)}：${esc(c.carrier==='POST'?deliveryAddress(c):c.store_info)}`;
 function buyerDetails(s){return s.buyer?`<p>購買人：${esc(s.buyer.name)}<br>手機：${esc(s.buyer.phone)}${s.buyer.email?`<br>Email：${esc(s.buyer.email)}`:''}</p>`:'';}
 function bank(s) {return `<p>收款店家：${esc(s.shop_name)}<br>${esc(s.bank.name)}（${esc(s.bank.code)}）<br>戶名：${esc(s.bank.holder)}<br>帳號：${esc(s.bank.account)}</p>`;}
-export async function mountCommerce(host,{base,mode,shop,products=[],selectedProductId='',isCurrent}) {
+export async function mountCommerce(host,{base,mode,shop,products=[],selectedProductId='',orderId='',requestedAction='',isCurrent}) {
   products=products.filter(p=>p.shop_id===shop?.id&&p.purchase_mode==='online'&&p.status==='active'&&(!selectedProductId||p.id===selectedProductId));
   const token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken():'';
   if(!token)throw new Error('請從 LINE 登入後的店家商城開啟線上購物');
@@ -56,6 +56,30 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   }
   async function listOrders(next=0) {
     placedView=false;
+    if(orderId){
+      const serial=++epoch,merchant=mode==='merchant';
+      const result=await api(`/orders/detail?scope=${merchant?'merchant':'buyer'}&order_id=${encodeURIComponent(orderId)}`);
+      if(serial!==epoch||!current())return;
+      const order=result.order;
+      orders=[order];
+      selectedShop=merchant?order.shop_id:'';
+      const status=order.payment_status==='cancelled'?'已取消':fulfillmentText(order);
+      const note=merchant&&requestedAction==='ship'&&(order.payment_status!=='paid'||order.fulfillment_status!=='unfulfilled')
+        ?'<p>已確認收款且尚未出貨的訂單才可標記出貨。</p>'
+        :merchant&&requestedAction==='cancel'&&!merchantMayCancel(order)?'<p>僅可直接取消未回報匯款、未出貨且未折抵購物金的訂單。</p>':'';
+      paint(`<h2>出貨狀況</h2><button data-commerce="orders">更新狀態</button>
+        <section class="shop-box"><h3>${esc(order.snapshot.shop_name)}</h3><p>訂單 ${esc(order.id)}</p>
+        <p><strong>${esc(status)}</strong> · ${esc(paymentText[order.payment_status])}</p>
+        ${order.tracking_number?`<p>物流編號 ${esc(order.tracking_number)}</p>`:''}
+        ${order.shipped_at?`<p>${pickupOrder(order)?'備妥時間':'出貨時間'} ${esc(new Date(order.shipped_at).toLocaleString('zh-TW'))}</p>`:''}
+        ${note}${actionForm(order,0)}
+        <details><summary>訂單明細</summary>${receipt(order.snapshot)}
+        ${!merchant&&order.total_cents>0&&order.payment_status==='pending'&&['none','debited'].includes(order.points_status)?bank(order.snapshot):''}</details></section>`);
+      if(requestedAction==='ship')panel.querySelector('[data-action="ship"] input, [data-action="ship"] button')?.focus();
+      if(requestedAction==='cancel')panel.querySelector('[data-commerce="cancel-merchant"]')?.focus();
+      requestedAction='';
+      return;
+    }
     if(mode!=='merchant') {
       const profile=await window.liff.getProfile();if(!current())return;
       const pendingStorage='store-commerce-pending:'+profile.userId;
@@ -66,6 +90,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     orders=result.orders;page=next;
     paint(`${mode==='merchant'?'<button data-commerce="settings">返回收款設定</button>':''}<h2>${mode==='merchant'?'本店網路訂單':'我的網路訂單'}</h2><button data-commerce="orders">重新整理</button><div class="shop-sales-list">${orders.map((o,i)=>`<section class="shop-sale-row"><div class="shop-sale-heading"><strong>${esc(o.snapshot.shop_name)}</strong><span>${esc(paymentText[o.payment_status])}／${esc(fulfillmentText(o))}</span></div><p>購買者：${esc(o.snapshot.buyer_name||'未提供姓名')}<br>收件人：${esc(o.snapshot.customer.name)}　${money(o.total_cents)}${o.snapshot.points_used?`<br>購物金：${esc(pointText[o.points_status]||'結果待查核')}`:''}</p><time>${esc(new Date(o.created_at).toLocaleString('zh-TW'))}</time><details><summary>訂單內容與處理</summary>${receipt(o.snapshot)}${buyerDetails(o.snapshot)}<p>訂單：${esc(o.id)}<br>電話：${esc(o.snapshot.customer.phone)}<br>${esc(carrierText[o.snapshot.customer.carrier])}：${esc(o.snapshot.customer.carrier==='POST'?deliveryAddress(o.snapshot.customer):o.snapshot.customer.store_info)}<br>備註：${esc(o.snapshot.customer.note)}</p>${(!o.snapshot.points_used||o.points_status==='debited')&&o.total_cents>0?bank(o.snapshot):''}${o.remittance_last5?`<p>回報末五碼：${esc(o.remittance_last5)}</p>`:''}${o.tracking_number?`<p>物流編號：${esc(o.tracking_number)}</p>`:''}${actionForm(o,i)}</details></section>`).join('')||'<p>目前沒有訂單。</p>'}</div><div class="shop-row">${page?'<button data-commerce="prev">上一頁</button>':''}${result.has_more?'<button data-commerce="next">下一頁</button>':''}</div>`);
   }
+  const merchantMayCancel=o=>o.payment_status==='pending'&&o.fulfillment_status==='unfulfilled'&&o.points_status==='none';
   function actionForm(o,index) {
     if(!['none','debited'].includes(o.points_status||'none'))return `<p>購物金：${esc(pointText[o.points_status]||'結果待查核')}。請查核原訂單，不要再次付款、扣點或退點。</p>${['pending','unknown','refunding','refund_unknown'].includes(o.points_status)?`<button data-commerce="reconcile" data-index="${index}">查核原交易結果（不重新扣點）</button>`:''}`;
     let action='',html='',label='';
@@ -74,7 +99,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
       else if(o.payment_status==='paid'&&o.fulfillment_status==='unfulfilled'){action='ship';html=pickupOrder(o)?'<p>商品備妥後才確認可取貨，不代表買家已領取。</p>':field('tracking_number','物流編號','','text',100);label=pickupOrder(o)?'確認備貨完成／可取貨':'確認已出貨';}
       else if(o.payment_status==='paid'&&o.fulfillment_status==='shipped'){action='complete';html=pickupOrder(o)?'<label><input type="checkbox" name="confirmed_pickup" required>我已核對訂單與領取人，商品確實交付完成。</label>':'';label=pickupOrder(o)?'確認已取貨':'標記完成';}
     } else if(['pending','reported'].includes(o.payment_status)){action='report_remittance';html=field('last5','匯款帳號末五碼',o.remittance_last5,'text',5);label='回報匯款（不代表已核帳）';}
-    return `${action?`<form data-commerce-form="action" data-index="${index}" data-action="${action}" data-key="${crypto.randomUUID()}">${html}<button class="primary">${label}</button></form>`:''}${mode!=='merchant'&&o.payment_status==='pending'?`<button data-commerce="cancel" data-index="${index}">取消未付款訂單${o.points_status==='debited'?'並退點':''}</button>`:''}${mode==='merchant'&&o.points_status==='debited'&&o.payment_status==='paid'&&o.fulfillment_status==='unfulfilled'?`<form data-commerce-form="action" data-index="${index}" data-action="refund" data-key="${crypto.randomUUID()}"><p>平台不執行銀行退款。請先自行退還 ${money(o.received_cents)}，才可取消本筆並退回 ${esc(o.snapshot.points_used)} 點。</p><label><input type="checkbox" name="confirmed" required>我已退還全部款項，確認取消並退點</label><button>確認退款完成並退點</button></form>`:''}`;
+    return `${action?`<form data-commerce-form="action" data-index="${index}" data-action="${action}" data-key="${crypto.randomUUID()}">${html}<button class="primary">${label}</button></form>`:''}${mode==='merchant'&&merchantMayCancel(o)?`<button data-commerce="cancel-merchant" data-index="${index}">取消訂單</button>`:''}${mode!=='merchant'&&o.payment_status==='pending'?`<button data-commerce="cancel" data-index="${index}">取消未付款訂單${o.points_status==='debited'?'並退點':''}</button>`:''}${mode==='merchant'&&o.points_status==='debited'&&o.payment_status==='paid'&&o.fulfillment_status==='unfulfilled'?`<form data-commerce-form="action" data-index="${index}" data-action="refund" data-key="${crypto.randomUUID()}"><p>平台不執行銀行退款。請先自行退還 ${money(o.received_cents)}，才可取消本筆並退回 ${esc(o.snapshot.points_used)} 點。</p><label><input type="checkbox" name="confirmed" required>我已退還全部款項，確認取消並退點</label><button>確認退款完成並退點</button></form>`:''}`;
   }
   function checkoutForm() {
     placedView=false;quoted=null;
@@ -151,6 +176,13 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
         const o=orders[Number(button.dataset.index)];if(!window.confirm('確認尚未匯款，並取消這筆訂單？若已匯款請聯絡店家。'))return;
         await api('/orders/action',{action:'cancel',order_id:o.id,version:o.version,request_key:crypto.randomUUID()});await listOrders(page);
       }
+      if(command==='cancel-merchant'){
+        const order=orders[Number(button.dataset.index)];
+        const question='請確認這筆訂單尚未實際收款。確定要取消訂單？';
+        if(!await (window.appConfirm?window.appConfirm(question):window.confirm(question)))return;
+        await api('/orders/action',{action:'cancel_merchant',confirmed:true,order_id:order.id,version:order.version,request_key:crypto.randomUUID()});
+        await listOrders(page);
+      }
       if(command==='place'){
         if(!quoted?.quote_hash||!input||quoted.snapshot?.shipping_rule_version!==2||input.shipping_rule_version!==2)throw Error('運費規則尚未更新，請重新整理頁面並重新報價');
         if(!panel.querySelector('[name="confirm_order"]')?.checked)throw Error('請先勾選確認商品、折抵點數、運費與應付金額');
@@ -202,7 +234,8 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   paint('<p role="status">驗證線上商城設定…</p>');
   try {
     const capability=await api('/capabilities');pointsEnabled=capability.points_enabled===true;
-    if(mode==='merchant'){
+    if(orderId)await listOrders();
+    else if(mode==='merchant'){
       managedShops=(await api('/shops')).shops||[];
       selectedShop=managedShops.some(s=>s.id===shop?.id)?shop.id:(managedShops[0]?.id||'');
       settingsForm(await api('/settings'));

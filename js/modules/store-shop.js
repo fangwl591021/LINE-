@@ -847,7 +847,7 @@
                 selected={shop:p.shop,products:[{...p,status:'active'}]};
               }else selected=viewedShop?.id===button.dataset.id?{shop:viewedShop,products:viewedProducts}:await api(`?shop=${encodeURIComponent(button.dataset.id)}`);
             }
-            const module=await import('./store-commerce.js?v=10');
+            const module=await import('./store-commerce.js?v=10&orderDetail=1');
             if(version===epoch)await module.mountCommerce(content,{base,mode,shop:selected.shop,products:selected.products,selectedProductId:productId,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
             break;
           }
@@ -1093,6 +1093,14 @@
         const version=++epoch;
         const module=await import('./shop-product-checkout.js?v=2');
         if(version===epoch)await module.mountProductCheckout(content,productId,()=>version===epoch,qrToken);
+      }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
+        const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');
+        if(params.getAll('commerceOrder').length!==1||!isShopId(orderId))throw new Error('訂單連結不正確');
+        pageKind('commerce');
+        const version=++epoch,mode=section==='online-manage'?'merchant':'orders';
+        const requestedAction=mode==='merchant'&&params.getAll('commerceAction').length===1?params.get('commerceAction'):'';
+        const module=await import('./store-commerce.js?v=10&orderDetail=1');
+        if(version===epoch)await module.mountCommerce(content,{base,mode,orderId,requestedAction,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&section==='new-product'){
         await manage({openSingleProduct:true});
       }else if(!standalone&&['manage','sales','online-manage'].includes(section)){
