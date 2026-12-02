@@ -15,7 +15,7 @@ const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)
 test('member-area entry loads the alliance scene scripts', () => {
   assert.ok(entry?.includes('商盟征途'));
   assert.match(index,/details-profile-registration[\s\S]+?<button id="alliance-quest-entry"/);
-  assert.match(index,/src="js\/modules\/alliance-quest\.js\?v=1"/);
+  assert.match(index,/src="js\/modules\/alliance-quest\.js\?v=2"/);
   assert.match(index,/href="css\/alliance-quest\.css\?v=1"/);
 });
 
