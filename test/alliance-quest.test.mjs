@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { handleAllianceQuest } from '../worker/alliance-quest.mjs';
+
+const uid = n => 'U'+n.toString(16).padStart(32,'0');
+const path = 'https://line.test/v1/alliance-quest';
+
+function fixture(t) {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec(`
+    CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT,role TEXT,industry TEXT,referrer_id TEXT,member_joined_at TEXT);
+    CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
+    CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
+    CREATE TABLE card_contacts(row_id TEXT,line_id TEXT,profile_user_id TEXT,owner_user_id TEXT,
+      source_type TEXT,visibility TEXT,pool_eligible INT,ai_review_status TEXT,archived_at TEXT,merged_into_row_id TEXT,updated_at TEXT);
+    CREATE TABLE store_shop_stores(id TEXT,name TEXT,owner_uid TEXT,status TEXT,updated_at TEXT);
+    CREATE TABLE orders(order_id TEXT,paid_at TEXT,payment_status TEXT,order_type TEXT);
+    CREATE TABLE partner_bonus_deal_confirmations(order_id TEXT,recruiter_uid TEXT);
+    CREATE TABLE line_oa_threads(thread_id TEXT,user_id TEXT,source_type TEXT,picture_url TEXT,updated_at TEXT);
+  `);
+  const add = (id,name,role='user',ref=1,date='2026-12-02') =>
+    sql.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?)').run('row-'+id,uid(id),name,role,'餐飲',uid(ref),date);
+  add(1,'邀約者','user',0);
+  add(2,'開通夥伴','store',1,'2026-11-01');
+  add(3,'已加入夥伴');
+  add(4,'另一組會員','store',3);
+  add(5,'管理員','admin');
+  add(6,'隱藏夥伴','store');
+  add(7,'未命名','store');
+  add(8,'第二代甲','店長',2);
+  add(9,'第二代乙','user',2);
+  add(10,'另一組邀約者','user',0);
+  add(15,'舊直接推薦','user',11);
+  sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active')").run(uid(11),uid(1));
+  sql.exec("INSERT INTO member_chat_blocks VALUES ('row-6','row-1')");
+  const card = sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile',?,1,'passed','','','2026-12-01')");
+  card.run('public-card',uid(2),'public');
+  card.run('private-card',uid(3),'private');
+  sql.prepare("INSERT INTO store_shop_stores VALUES ('shop1','公開茶坊',?,'active','2026-12-01')").run(uid(2));
+  sql.prepare("INSERT INTO store_shop_stores VALUES ('shop2','私人草稿',?,'draft','2026-12-01')").run(uid(3));
+  sql.prepare("INSERT INTO line_oa_threads VALUES ('t1',?,'user','https://profile.line-scdn.net/demo-avatar','2026-12-01')").run(uid(2));
+  sql.exec("INSERT INTO orders VALUES ('paid','2026-11-04T06:00:00Z','paid','tenant_annual_fee'), ('cancelled','2026-11-18T06:00:00Z','cancelled','tenant_annual_fee')");
+  for (const id of ['paid','cancelled']) sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES (?,?)').run(id,uid(2));
+  function prepare(query,args=[]) {
+    return {
+      bind(...values) { return prepare(query,values); },
+      async all() { return { success:true, results:sql.prepare(query).all(...args) }; }
+    };
+  }
+  const env={ ACTMASTER_DB:{ prepare } };
+  const fetcher = async (_,options) => {
+    const token = options.headers.Authorization.split(' ')[1];
+    return token === 'expired' ? new Response(null,{status:401}) : Response.json({ userId:uid(Number(token)) });
+  };
+  const api = (query='',token='1',method='GET') => handleAllianceQuest(new Request(path+query,{
+    method, headers:token ? { Authorization:'Bearer '+token } : {}
+  }),env,fetcher);
+  return { sql,add,api };
+}
+
+test('own referral roster uses canonical scope, sorts full merchants first, and exposes only summaries', async t => {
+  const {sql,api} = fixture(t);
+  const before = sql.prepare('SELECT total_changes() n').get().n;
+  const response = await api();
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('Cache-Control'),/no-store/);
+  const {items,nextPage} = await response.json();
+  assert.deepEqual(items.map(x=>x.name),['開通夥伴','已加入夥伴','管理員','舊直接推薦']);
+  assert.deepEqual(items[0],{name:'開通夥伴',industry:'餐飲',shop:'公開茶坊',avatarUrl:'https://profile.line-scdn.net/demo-avatar',
+    full:true,joinedAt:'2026-11-01',referrals:2,fullReferrals:1,creditedDeals:1,lastPaidAt:'2026-11-04T06:00:00Z',publicCardId:'public-card'});
+  assert.equal(items[1].publicCardId,'');
+  assert.equal(items[1].shop,'');
+  assert.equal(items[2].full,false);
+  assert.equal(nextPage,null);
+  assert.deepEqual((await (await api('', '10')).json()).items,[]);
+  assert.ok(!JSON.stringify(items).includes(uid(2)));
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+});
+
+test('requires a fresh LINE profile, disallows subject overrides, and preserves merchant priority through pagination', async t => {
+  const {add,api} = fixture(t);
+  for(let n=40;n<69;n++) add(n,'店家'+n,'store');
+  assert.equal((await api('','')).status,401);
+  assert.equal((await api('','expired')).status,401);
+  assert.equal((await api('?target='+uid(2))).status,400);
+  assert.equal((await api('?page=0&page=1')).status,400);
+  assert.equal((await api('','1','POST')).status,405);
+  const first = await (await api()).json();
+  assert.equal(first.items.length,24);
+  assert.equal(first.nextPage,1);
+  assert.ok(first.items.every(item=>item.full));
+  const next = await (await api('?page=1')).json();
+  assert.deepEqual(next.items.map(item=>item.full),[true,true,true,true,true,true,false,false,false]);
+  assert.equal(next.nextPage,null);
+});

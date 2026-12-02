@@ -1,0 +1,186 @@
+.alliance-quest-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid #a88750;
+  border-radius: 16px;
+  background: linear-gradient(115deg,#123f35,#082b22);
+  color: #ffedbf;
+  text-align: left;
+  font-weight: 800;
+}
+.alliance-quest-entry small { display:block; color:#e2e9d8; font-size:12px; font-weight:500; }
+.alliance-quest-entry > :last-child { margin-left:auto; }
+.alliance-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(100%,760px);
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #f3e8cf;
+  color: #172e26;
+  font: 15px/1.5 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;
+}
+.alliance-dialog[open] { display:flex; flex-direction:column; }
+.alliance-dialog::backdrop { background: rgb(5 25 20 / 72%); }
+.alliance-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 14px;
+  padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid #b59351;
+  background: linear-gradient(105deg,#071e18,#144b3c);
+  color: #ffedbf;
+}
+.alliance-header h2 { margin:0; font: 800 24px/1.1 "Noto Serif TC","PMingLiU",serif; letter-spacing:.08em; }
+.alliance-header button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #ac915c;
+  border-radius: 9px;
+  color: inherit;
+  font-weight: 700;
+}
+.alliance-layout {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,4fr);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.alliance-rail,.alliance-detail { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.alliance-rail {
+  padding: 12px 5px calc(12px + env(safe-area-inset-bottom));
+  border-right: 1px solid #b59351;
+  background: linear-gradient(180deg,#0c372d,#081f1a);
+  color: #f9ebca;
+  text-align: center;
+}
+.alliance-rail h3 { margin:0 0 10px; font-size:clamp(11px,3.1vw,16px); white-space:nowrap; }
+.alliance-rail h4 {
+  margin: 8px 0 5px;
+  padding: 3px 0;
+  border-bottom: 1px solid #a6854c;
+  color: #f8d78f;
+  font-size: clamp(10px,2.9vw,14px);
+  white-space: nowrap;
+}
+.alliance-member,.alliance-rail [data-more] {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 1px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: inherit;
+}
+.alliance-rail [data-more][hidden] { display:none; }
+.alliance-member[aria-pressed="true"] { border-color:#e7bd62; background:#244b36; }
+.alliance-member-name {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(11px,3vw,14px);
+}
+.alliance-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: clamp(35px,10vw,67px);
+  aspect-ratio: 1;
+  flex: none;
+  border: 1px solid #bb9a59;
+  border-radius: 50%;
+  background: #f2dda8;
+  color: #173a2c;
+  font-size: .78em;
+  font-weight: 800;
+}
+.alliance-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.alliance-member[aria-pressed="true"] .alliance-avatar { box-shadow:0 0 0 2px #e7bd62; }
+.alliance-detail {
+  padding: 0 10px calc(20px + env(safe-area-inset-bottom));
+  background: linear-gradient(160deg,#eee0be,#fbf3e1 60%,#f8ecd5);
+}
+.alliance-city {
+  height: clamp(105px,30vw,208px);
+  margin: 0 -10px -18px;
+  background: #204738 url("../assets/alliance-quest-city.webp") center 55% / cover no-repeat;
+}
+.alliance-card,.alliance-message {
+  position: relative;
+  margin: 0 0 10px;
+  padding: 12px;
+  border: 1px solid #bda575;
+  border-radius: 13px;
+  background: #fff8e7;
+  box-shadow: 0 2px 7px #30281112;
+  overflow-wrap: anywhere;
+}
+.alliance-card h3,.alliance-message h3 { margin:0 0 8px; color:#173d30; font-size:16px; font-weight:800; }
+.alliance-card p,.alliance-message p { margin:4px 0; }
+.alliance-profile { display:flex; align-items:center; gap:10px; }
+.alliance-profile .alliance-avatar { width:clamp(48px,14vw,86px); font-size:18px; }
+.alliance-profile-copy { min-width:0; }
+.alliance-profile h3 { margin:0 0 4px; font-size:clamp(18px,5vw,25px); }
+.alliance-badge { display:inline-block; padding:2px 7px; border-radius:6px; background:#174e3b; color:#fff1cb; font-size:12px; }
+.alliance-badge-muted { background:#e9dfc5; color:#4a3e2c; }
+.alliance-shop { font-weight:700; }
+.alliance-muted { color:#526052; font-size:13px; }
+.alliance-journey ol,.alliance-timeline { margin:0; padding:0; list-style:none; }
+.alliance-chapter { display:flex; align-items:baseline; gap:8px; padding:5px 7px; color:#655944; font-size:13px; }
+.alliance-chapter strong { min-width:2em; }
+.alliance-chapter[aria-current="step"] { border-left:3px solid #a87b2a; border-radius:5px; background:#f2e1b7; color:#223f31; }
+.alliance-counters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:0; }
+.alliance-metric {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  min-width: 0;
+  padding: 7px 2px;
+  border: 1px solid #d6bf88;
+  border-radius: 8px;
+  background: #f7ecd0;
+  text-align: center;
+}
+.alliance-metric dt { font-size:clamp(11px,3vw,14px); }
+.alliance-metric dd { margin:0; color:#174c38; font-size:clamp(18px,6vw,27px); font-weight:800; }
+.alliance-timeline li { padding:6px 0; font-size:13px; }
+.alliance-timeline li+li { border-top:1px solid #e5d6b8; }
+.alliance-invite-record { padding-block:0; }
+.alliance-invite-record summary { display:list-item; align-content:center; min-height:44px; color:#173d30; cursor:pointer; font-weight:800; }
+.alliance-invite-record[open] { padding-bottom:10px; }
+.alliance-primary {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  margin: 8px 0 0;
+  padding: 0 12px;
+  border: 1px solid #a9874d;
+  border-radius: 8px;
+  background:#194b39;
+  color:#fff3ce;
+  font-weight: 700;
+}
+.alliance-message { margin-top:14px; }
+.alliance-dialog :focus-visible,.alliance-quest-entry:focus-visible { outline:2px solid #ce8c28; outline-offset:2px; }
+@media (min-width: 761px) {
+  .alliance-dialog { height:min(92dvh,970px); border:1px solid #a88750; border-radius:20px; }
+  .alliance-detail { padding-inline:18px; }
+  .alliance-city { margin-inline:-18px; }
+  .alliance-card { padding-inline:16px; }
+}

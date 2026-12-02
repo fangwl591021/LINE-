@@ -14,6 +14,7 @@
 | 店家／管理介面 | [store-admin.css](css/store-admin.css)、各管理元件 CSS | 保留各自的藍灰文字、表格與工具列，不批次換成首頁主題 |
 | 人脈島推廣／參觀頁 | [people-island-card.css](css/people-island-card.css)：`.pic-shell` | 乳白與淡綠、置中直式影片、明確建卡及分享入口 |
 | 教學區 | [tutorial-center.css](css/tutorial-center.css)：`.tutorial-*` | 獨立對話框、橫向分類、內部捲動及影片區 |
+| 商盟征途 | [alliance-quest.css](css/alliance-quest.css)：`.alliance-*` | 會員專區的新入口。手機左側兩成為邀約頭貼，右側八成為直向捲動卡片。固定返回列，雙向店家上排 |
 
 改樣式前先確認 selector、目前頁面 class、載入順序及元件 CSS。`css/styles.css` 的全域背景不等於每頁最終背景；不要用未限定範圍的 `body`、`button`、`img` 覆寫所有頁面。
 
