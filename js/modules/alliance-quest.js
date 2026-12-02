@@ -1,0 +1,221 @@
+(() => {
+  const entry = document.getElementById('alliance-quest-entry');
+  if (!entry) return;
+  const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone:'Asia/Taipei', dateStyle:'medium' });
+  const numberFormat = new Intl.NumberFormat('zh-TW');
+  let scene;
+
+  function node(tag, text, className) {
+    const element = document.createElement(tag);
+    if (text) element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+
+  function avatar(person) {
+    const icon = node('span', Array.from(person.name || '會員').slice(0,2).join(''), 'alliance-avatar');
+    icon.setAttribute('aria-hidden','true');
+    if (person.avatarUrl) {
+      const picture = node('img');
+      picture.alt = '';
+      picture.referrerPolicy = 'no-referrer';
+      picture.decoding = 'async';
+      picture.addEventListener('error', () => picture.remove(), { once:true });
+      picture.src = person.avatarUrl;
+      icon.append(picture);
+    }
+    return icon;
+  }
+
+  function formatDate(value) {
+    if (!value) return '';
+    const timestamp = value.replace(' ','T');
+    const date = new Date(timestamp.length > 10 && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(timestamp) ? timestamp+'Z' : timestamp);
+    return Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
+  }
+
+  function renderPerson(target, person) {
+    const profile = node('section','','alliance-card alliance-profile');
+    const header = node('div','','alliance-profile-copy');
+    header.append(node('h3',person.name), node('span',person.full?'雙向店家':'已加入・尚未開通','alliance-badge'+(person.full?'':' alliance-badge-muted')));
+    if (person.shop) header.append(node('p',person.shop,'alliance-shop'));
+    if (person.industry) header.append(node('p',person.industry,'alliance-muted'));
+    profile.append(avatar(person),header);
+
+    const journey = node('section','','alliance-card alliance-journey');
+    journey.append(node('h3','商盟旅程'));
+    const chapters = node('ol');
+    const chapter = !person.full ? 0 : person.creditedDeals > 0 ? 2 : 1;
+    for (const [index,[title,description]] of [
+      ['結識','透過你的邀約加入'],
+      ['會盟','開通雙向店家'],
+      ['拓商','取得認列成交']
+    ].entries()) {
+      const step = node('li','','alliance-chapter');
+      if (index === chapter) step.setAttribute('aria-current','step');
+      step.append(node('strong',title),node('span',description));
+      chapters.append(step);
+    }
+    journey.append(chapters);
+
+    const performance = node('section','','alliance-card alliance-performance');
+    const counters = node('dl','','alliance-counters');
+    for (const [label,value] of [['成功邀約',person.referrals],['雙向開通',person.fullReferrals],['認列成交',person.creditedDeals]]) {
+      const metric = node('div','','alliance-metric');
+      metric.append(node('dt',label),node('dd',numberFormat.format(value)));
+      counters.append(metric);
+    }
+    performance.append(node('h3','合作戰績'),counters);
+
+    const records = node('section','','alliance-card');
+    records.append(node('h3','近期戰績'));
+    const timeline = node('ul','','alliance-timeline');
+    const paidDate = formatDate(person.lastPaidAt);
+    const joinDate = formatDate(person.joinedAt);
+    if (paidDate) timeline.append(node('li','最近一筆認列成交的收款日 '+paidDate));
+    if (person.full) timeline.append(node('li','已開通雙向店家'));
+    if (joinDate) timeline.append(node('li','加入點數通 '+joinDate));
+    if (!timeline.children.length) timeline.append(node('li','目前沒有戰績紀錄'));
+    records.append(timeline);
+
+    const invite = node('details','','alliance-card alliance-invite-record');
+    invite.append(node('summary','邀約紀錄'),node('p',joinDate?'會員加入日 '+joinDate:'目前沒有加入日期紀錄'));
+    if (person.publicCardId) {
+      const card = node('a','查看會員名片','alliance-primary');
+      const url = new URL(location.pathname,location.origin);
+      url.searchParams.set('webCardId',person.publicCardId);
+      card.href = url.href;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      invite.append(card);
+    }
+    target.replaceChildren(node('div','','alliance-city'),profile,journey,performance,records,invite);
+    target.scrollTop = 0;
+  }
+
+  function currentToken() {
+    return window.liff?.isLoggedIn?.() ? window.liff.getAccessToken?.() : '';
+  }
+
+  function open() {
+    if (scene?.open) return;
+    const dialog = scene = node('dialog','','alliance-dialog');
+    dialog.setAttribute('aria-labelledby','alliance-title');
+    dialog.innerHTML = `
+      <header class="alliance-header">
+        <button type="button" data-close autofocus><span aria-hidden="true">‹</span> 返回</button>
+        <h2 id="alliance-title">商盟征途</h2>
+      </header>
+      <div class="alliance-layout">
+        <nav class="alliance-rail" aria-label="邀約名單">
+          <h3>邀約名單</h3>
+          <section data-full hidden><h4>雙向店家</h4></section>
+          <section data-other hidden><h4>已加入</h4></section>
+          <button type="button" data-more hidden>更多</button>
+        </nav>
+        <div class="alliance-detail" aria-label="人物資料與戰績" aria-live="polite"></div>
+      </div>`;
+    const detail = dialog.querySelector('.alliance-detail');
+    const more = dialog.querySelector('[data-more]');
+    const full = dialog.querySelector('[data-full]');
+    const other = dialog.querySelector('[data-other]');
+    const session = new AbortController();
+    let selected, pending = false, nextPage = 0;
+    let token;
+    dialog.addEventListener('close', () => {
+      session.abort();
+      dialog.remove();
+      if (scene === dialog) scene = null;
+      entry.focus({ preventScroll:true });
+    }, { once:true });
+    dialog.querySelector('[data-close]').onclick = () => dialog.close();
+
+    function appendMember(person) {
+      const button = node('button','','alliance-member');
+      button.type = 'button';
+      button.setAttribute('aria-pressed','false');
+      button.append(avatar(person),node('span',person.name,'alliance-member-name'));
+      button.onclick = () => {
+        if (currentToken() !== token) return dialog.close();
+        selected?.setAttribute('aria-pressed','false');
+        selected = button;
+        button.setAttribute('aria-pressed','true');
+        renderPerson(detail,person);
+      };
+      const list = person.full ? full : other;
+      list.hidden = false;
+      list.append(button);
+      if (!selected) button.click();
+    }
+
+    async function load() {
+      if (pending || nextPage === null) return;
+      pending = true;
+      more.disabled = true;
+      if (!selected) detail.replaceChildren(node('p','載入邀約名單…','alliance-message'));
+      const request = new AbortController();
+      const cancel = () => request.abort();
+      session.signal.addEventListener('abort',cancel,{ once:true });
+      const timer = setTimeout(cancel,18000);
+      try {
+        const access = currentToken();
+        if (!access) throw Error('請先在 LINE 登入後，再開啟商盟征途。');
+        if (token && token !== access) return dialog.close();
+        token = access;
+        const base = window.Config?.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
+        if (!base) throw Error('邀約服務尚未載入，請重新開啟。');
+        const url = new URL('/v1/alliance-quest',base);
+        if (nextPage) url.searchParams.set('page',nextPage);
+        const response = await fetch(url,{ headers:{ Authorization:'Bearer '+access },cache:'no-store',signal:request.signal });
+        const data = await response.json();
+        if (!dialog.open || session.signal.aborted) return;
+        if (currentToken() !== access) return dialog.close();
+        if (!response.ok || !Array.isArray(data.items)) throw Error(data.error || '目前無法載入邀約名單。');
+        data.items.forEach(appendMember);
+        nextPage = Number.isSafeInteger(data.nextPage) ? data.nextPage : null;
+        more.hidden = nextPage === null;
+        more.textContent = '更多';
+        if (!selected) {
+          const start = node('div','','alliance-message');
+          start.append(node('h3','邀請第一位商盟夥伴'),node('p','朋友透過你的專屬連結加入後，就會出現在邀約名單。'));
+          if (typeof window.showInviteLink === 'function') {
+            const share = node('button','取得我的邀約連結','alliance-primary');
+            share.type = 'button';
+            share.onclick = () => {
+              dialog.close();
+              window.showInviteLink();
+            };
+            start.append(share);
+          }
+          detail.replaceChildren(start);
+        }
+      } catch (error) {
+        if (!dialog.open || session.signal.aborted) return;
+        if (selected) {
+          more.hidden = false;
+          more.textContent = '重試';
+        } else {
+          const retry = node('button','重新整理','alliance-primary');
+          retry.type = 'button';
+          retry.onclick = load;
+          const message = node('div','','alliance-message');
+          message.append(node('p',request.signal.aborted?'載入時間過長，請重試。':error.message),retry);
+          detail.replaceChildren(message);
+        }
+      } finally {
+        clearTimeout(timer);
+        session.signal.removeEventListener('abort',cancel);
+        pending = false;
+        more.disabled = false;
+      }
+    }
+    more.onclick = load;
+    document.addEventListener('visibilitychange',() => {
+      if (!document.hidden && token && currentToken() !== token) dialog.close();
+    },{ signal:session.signal });
+    document.body.append(dialog);
+    dialog.showModal();
+    void load();
+  }
+  entry.addEventListener('click',open);
+})();

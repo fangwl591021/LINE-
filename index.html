@@ -280,6 +280,8 @@
 <script src="js/modules/contract-organization.js?v=3" defer></script>
 <link rel="stylesheet" href="css/dealer-account.css?v=1">
 <script src="js/modules/dealer-account.js?v=3" defer></script>
+<link rel="stylesheet" href="css/alliance-quest.css?v=1">
+<script src="js/modules/alliance-quest.js?v=1" defer></script>
 <link rel="stylesheet" href="css/home-discovery-20261110.css?v=11">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
@@ -606,6 +608,12 @@
           </div>
         </div>
       </details>
+
+      <button id="alliance-quest-entry" type="button" class="alliance-quest-entry">
+        <span class="material-symbols-outlined" aria-hidden="true">flag</span>
+        <span>商盟征途<small>邀約名單與合作戰績</small></span>
+        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+      </button>
 
       <details id="details-local-gpt-key" class="hidden bg-white rounded-3xl shadow-sm border border-slate-100 mb-4 group" ontoggle="if(this.open && typeof window.loadLocalGptKeySettings === 'function') window.loadLocalGptKeySettings()">
         <summary class="font-bold text-slate-800 p-5 flex items-center justify-between cursor-pointer list-none outline-none">

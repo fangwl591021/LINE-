@@ -1,0 +1,107 @@
+import { boundedJson, resolveMemberIdentity } from './member-chat.mjs';
+import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
+import { validMemberNameSql } from './member-display-name.mjs';
+import { FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
+
+const PATH = '/v1/alliance-quest';
+const PAGE_SIZE = 24;
+const UID = /^U[0-9a-f]{32}$/i;
+const headers = {
+  'Cache-Control': 'private, no-store',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Authorization',
+  'Access-Control-Allow-Methods': 'GET, OPTIONS'
+};
+const reply = (data, status = 200) => Response.json(data, { status, headers });
+const fullRole = column => `lower(trim(${column})) IN (${FULL_ROLES.map(role => "'"+role+"'").join(',')})`;
+const currentMember = alias => `length(${alias}.line_id)=33 AND substr(${alias}.line_id,1,1)='U'
+  AND substr(${alias}.line_id,2) NOT GLOB '*[^0-9a-fA-F]*'
+  AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=${alias}.line_id)
+  AND ${validMemberNameSql(alias+'.name')}`;
+const label = (value, max) => String(value ?? '').trim().slice(0, max);
+
+async function verifiedProfile(request, fetcher) {
+  const token = request.headers.get('Authorization')?.match(/^Bearer (\S{1,4096})$/i)?.[1];
+  if (!token) return null;
+  const response = await fetcher('https://api.line.me/v2/profile', {
+    headers: { Authorization: 'Bearer '+token },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(8000)
+  });
+  if (response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw Error('LINE profile unavailable');
+  const profile = await boundedJson(response, 8192);
+  return UID.test(profile.userId ?? '') ? profile : null;
+}
+
+export async function handleAllianceQuest(request, env, fetcher = fetch) {
+  const url = new URL(request.url);
+  if (url.pathname !== PATH) return null;
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (request.method !== 'GET') return reply({ error: '僅提供邀約與戰績查詢' }, 405);
+  const pageText = url.searchParams.get('page') ?? '0';
+  if ([...url.searchParams.keys()].some(key => key !== 'page') || url.searchParams.getAll('page').length > 1 ||
+      !/^\d{1,4}$/.test(pageText)) return reply({ error: '查詢條件不正確' }, 400);
+  try {
+    const profile = await verifiedProfile(request, fetcher);
+    if (!profile) return reply({ error: '請先在 LINE 登入後再開啟商盟征途' }, 401);
+    const db = env.ACTMASTER_DB.withSession?.('first-primary') ?? env.ACTMASTER_DB;
+    const actor = await resolveMemberIdentity(db, profile.userId);
+    // Verified legacy LINE aliases are included. Account identifiers supplied by the client are never read.
+    const inviterIds = JSON.stringify(actor.ids.filter(id => UID.test(id)));
+    const result = await db.prepare(`
+      WITH page AS (
+        SELECT u.line_id AS avatar_line_id,u.row_id,u.name,u.industry,u.member_joined_at,
+          ${fullRole('u.role')} AS full
+        FROM users u
+        WHERE u.referrer_id IN (SELECT value FROM json_each(?1))
+          AND u.line_id NOT IN (SELECT value FROM json_each(?1))
+          AND ${currentMember('u')}
+          AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b
+            WHERE (b.member_id=?4 AND b.blocked_id=u.row_id) OR (b.member_id=u.row_id AND b.blocked_id=?4))
+        ORDER BY full DESC, u.member_joined_at DESC, u.line_id
+        LIMIT ?2 OFFSET ?3
+      )
+      SELECT p.*,
+        (SELECT s.name FROM store_shop_stores s WHERE s.owner_uid=p.avatar_line_id AND s.status='active'
+          ORDER BY s.updated_at DESC,s.id LIMIT 1) AS shop,
+        (SELECT c.row_id FROM card_contacts c
+         WHERE COALESCE(NULLIF(c.profile_user_id,''),NULLIF(c.line_id,''),c.owner_user_id) IN (p.avatar_line_id,p.row_id)
+           AND c.source_type='self_profile' AND lower(c.visibility)='public'
+           AND CAST(COALESCE(c.pool_eligible,0) AS INTEGER)=1 AND lower(c.ai_review_status)='passed'
+           AND COALESCE(c.archived_at,'')='' AND COALESCE(c.merged_into_row_id,'')=''
+         ORDER BY c.updated_at DESC,c.row_id DESC LIMIT 1) AS public_card,
+        (SELECT count(DISTINCT r.line_id) FROM users r
+         WHERE r.referrer_id=p.avatar_line_id AND r.line_id<>p.avatar_line_id AND ${currentMember('r')}) AS referrals,
+        (SELECT count(DISTINCT r.line_id) FROM users r WHERE r.referrer_id=p.avatar_line_id
+         AND r.line_id<>p.avatar_line_id AND ${currentMember('r')} AND ${fullRole('r.role')}) AS full_referrals,
+        (SELECT count(*) FROM partner_bonus_deal_confirmations d JOIN orders o ON o.order_id=d.order_id
+         WHERE d.recruiter_uid=p.avatar_line_id AND o.payment_status='paid'
+           AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')) AS credited_deals,
+        (SELECT max(o.paid_at) FROM partner_bonus_deal_confirmations d JOIN orders o ON o.order_id=d.order_id
+         WHERE d.recruiter_uid=p.avatar_line_id AND o.payment_status='paid'
+           AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')) AS last_paid_at
+      FROM page p
+      ORDER BY p.full DESC,p.member_joined_at DESC,p.avatar_line_id
+    `).bind(inviterIds,PAGE_SIZE+1,Number(pageText)*PAGE_SIZE,actor.memberId).all();
+    if (result.success === false || !Array.isArray(result.results)) throw Error('Alliance quest read failed');
+    const rows = result.results.slice(0,PAGE_SIZE);
+    const avatars = await hydrateMemberAvatars(db, env, { ...actor, pictureUrl: profile.pictureUrl }, rows, fetcher);
+    return reply({
+      items: rows.map(row => ({
+        name: label(row.name,80), industry: label(row.industry,80), shop: label(row.shop,100),
+        avatarUrl: avatars.get(row.avatar_line_id) ?? '', full: Boolean(row.full),
+        joinedAt: label(row.member_joined_at,34),
+        referrals: Number(row.referrals), fullReferrals: Number(row.full_referrals),
+        creditedDeals: Number(row.credited_deals), lastPaidAt: label(row.last_paid_at,34),
+        publicCardId: UID.test(row.public_card ?? '') ? '' : label(row.public_card,160)
+      })),
+      nextPage: result.results.length > PAGE_SIZE && Number(pageText) < 9999 ? Number(pageText)+1 : null
+    });
+  } catch (error) {
+    if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
+      return reply({ error: error.message },error.status);
+    }
+    return reply({ error: '目前無法載入邀約名單，請稍後重試。' },503);
+  }
+}
