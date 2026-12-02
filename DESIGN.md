@@ -15,6 +15,7 @@
 | 人脈島推廣／參觀頁 | [people-island-card.css](css/people-island-card.css)：`.pic-shell` | 乳白與淡綠、置中直式影片、明確建卡及分享入口 |
 | 教學區 | [tutorial-center.css](css/tutorial-center.css)：`.tutorial-*` | 獨立對話框、橫向分類、內部捲動及影片區 |
 | 商盟征途 | [alliance-quest.css](css/alliance-quest.css)：`.alliance-*` | 會員專區的新入口。手機左側兩成為邀約頭貼，右側八成為直向捲動卡片。固定返回列，雙向店家上排 |
+| 商盟集市 | [alliance-market.css](css/alliance-market.css)：`.market-*` | 從商盟征途返回列開啟。地圖可點選名片會館及好店街，公開名片結果採單欄瀑布 |
 
 改樣式前先確認 selector、目前頁面 class、載入順序及元件 CSS。`css/styles.css` 的全域背景不等於每頁最終背景；不要用未限定範圍的 `body`、`button`、`img` 覆寫所有頁面。
 

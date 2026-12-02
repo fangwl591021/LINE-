@@ -1,0 +1,232 @@
+import { createChatClient } from './member-chat.js?v=17';
+
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+function action(label, handler, className) {
+  const button = element('button',label,className);
+  button.type = 'button';
+  button.onclick = handler;
+  return button;
+}
+function avatar(person) {
+  const span = element('span',Array.from(person.name||'會員')[0],'market-avatar');
+  try {
+    const url = new URL(person.avatarUrl);
+    if (url.protocol !== 'https:' || url.username || url.password) return span;
+    const image = element('img');
+    image.alt = '';
+    image.referrerPolicy = 'no-referrer';
+    image.loading = 'lazy';
+    image.addEventListener('error',() => image.remove(),{once:true});
+    image.src = url.href;
+    span.append(image);
+  } catch { /* A neutral initial represents any missing avatar. */ }
+  return span;
+}
+
+window.openAllianceMarket = function(parent) {
+  if (document.querySelector('.market-dialog[open]')) return;
+  const opener = document.activeElement;
+  const dialog = element('dialog','','market-dialog');
+  dialog.setAttribute('aria-labelledby','market-title');
+  dialog.innerHTML = `
+    <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2></header>
+    <div class="market-scroll">
+      <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
+      <section data-map>
+        <div class="market-map" aria-label="集市地圖"><button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button></div>
+        <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
+      </section>
+      <section data-results hidden>
+        <div class="market-filters" role="group" aria-label="公開名片篩選">
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button>
+        </div>
+        <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
+      </section>
+    </div>`;
+  const $ = selector => dialog.querySelector(selector);
+  const title = $('#market-title'), search = $('.market-search input'), map = $('[data-map]');
+  const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
+  let client, popup, generation = 0, shops = false, query = '', cursor = '', loading = false;
+
+  const getClient = () => {
+    if (client?.current()) return client;
+    if (client) { dialog.close(); throw Error('登入身分已變更，請重新開啟。'); }
+    const base = window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
+    client = createChatClient({base,isCurrent:() => dialog.open});
+    return client;
+  };
+  function external(handler) {
+    dialog.close();
+    if (parent?.open) parent.close();
+    handler();
+  }
+  function showMap() {
+    generation++;
+    title.textContent = '商盟集市';
+    map.hidden = false;
+    results.hidden = true;
+    search.value = '';
+    $('.market-scroll').scrollTop = 0;
+  }
+  function detail(titleText) {
+    const box = popup = element('dialog','','market-detail');
+    box.setAttribute('aria-label',titleText);
+    const heading = element('header');
+    heading.append(element('h3',titleText),action('關閉',() => box.close()));
+    const body = element('div','','market-detail-body');
+    box.append(heading,body);
+    box.addEventListener('close',() => { if (popup===box) popup=null; box.remove(); },{once:true});
+    document.body.append(box);
+    box.showModal();
+    return { box,body };
+  }
+  async function openCard(person) {
+    const {box,body} = detail('公開名片');
+    body.textContent = '讀取公開名片…';
+    try {
+      const {card} = await getClient().request('/market/card?'+new URLSearchParams({handle:person.handle}));
+      if (!box.open || !dialog.open) return;
+      body.replaceChildren(element('h4',card.name || person.name),element('p',[card.companyName,card.title].filter(Boolean).join('・')),
+        element('p',card.description || card.services));
+      const links = element('div','','market-actions');
+      for (const button of card.buttons || []) {
+        try {
+          const url = new URL(button.url);
+          if (!['https:','tel:','mailto:'].includes(url.protocol) || url.username || url.password) continue;
+          const link = element('a',button.label);
+          link.href = url.href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          links.append(link);
+        } catch { /* Skip unavailable public contact links. */ }
+      }
+      if (links.children.length) body.append(links);
+    } catch (error) { if (box.open) body.textContent = error.message; }
+  }
+  function openLetter(person) {
+    const {box,body} = detail('遞合作帖');
+    const form = element('form');
+    const label = element('label','給 '+person.name);
+    const input = element('textarea');
+    input.maxLength = 2000;
+    input.rows = 5;
+    input.required = true;
+    input.value = '你好，我在商盟集市看到你的名片，想和你聊聊合作。';
+    label.append(input);
+    const response = element('p');
+    response.setAttribute('role','status');
+    const send = element('button','送出合作帖','market-primary');
+    send.type = 'submit';
+    form.append(label,response,send);
+    body.append(form);
+    let pending, sending = false;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (sending || !input.value.trim()) return;
+      sending = true;
+      send.disabled = true;
+      input.readOnly = true;
+      pending ||= {cardHandle:person.handle,body:input.value.trim(),clientId:crypto.randomUUID()};
+      response.textContent = '正在送出…';
+      try {
+        const result = await getClient().request('/market/letters',pending);
+        if (!dialog.open || !box.open) return;
+        const success = element('p','合作帖已送出');
+        success.setAttribute('role','status');
+        body.replaceChildren(success,action('查看站內對話',() => {
+          box.close();
+          external(() => window.openExchangeZone?.({tab:'threads',threadId:result.id}));
+        },'market-primary'));
+      } catch (error) {
+        if (box.open) {
+          response.textContent = error.message;
+          send.textContent = '重試送出';
+          send.disabled = false;
+        }
+      } finally { sending = false; }
+    };
+  }
+  function personCard(person) {
+    const card = element('article','','market-person');
+    const copy = element('div');
+    copy.append(element('h3',person.name));
+    const business = [person.company,person.title].filter(Boolean).join('・');
+    if (business) copy.append(element('p',business));
+    if (person.shopId) copy.append(element('small','已開店','market-shop-tag'));
+    const heading = element('div','','market-person-heading');
+    heading.append(avatar(person),copy);
+    card.append(heading);
+    if (person.summary) card.append(element('p',person.summary,'market-summary'));
+    const buttons = element('div','','market-actions');
+    buttons.append(action('查看名片',() => openCard(person)),action('遞合作帖',() => openLetter(person),'market-primary'));
+    if (person.shopId) buttons.append(action('看店面',() => external(() => window.openStoreShop?.('','','','store',person.shopId))));
+    card.append(buttons);
+    return card;
+  }
+  async function load(reset) {
+    if (!reset && (loading || !cursor)) return;
+    const ticket = ++generation;
+    if (reset) { rows.replaceChildren(); cursor = ''; }
+    loading = true;
+    more.disabled = true;
+    more.hidden = true;
+    status.textContent = '載入公開名片…';
+    try {
+      const params = new URLSearchParams();
+      if (query) params.set('q',query);
+      if (shops) params.set('shops','1');
+      if (cursor) params.set('after',cursor);
+      const data = await getClient().request('/market?'+params);
+      if (!dialog.open || ticket!==generation) return;
+      rows.append(...data.items.map(personCard));
+      cursor = data.next || '';
+      more.hidden = !cursor;
+      status.textContent = rows.children.length ? '' : '沒有符合條件的公開名片。';
+    } catch (error) {
+      if (dialog.open && ticket===generation) {
+        status.textContent = error.message;
+        status.append(action('重新載入',() => load(!rows.children.length)));
+      }
+    } finally {
+      if (ticket===generation) { loading = false; more.disabled = false; }
+    }
+  }
+  function enter(onlyShops) {
+    shops = onlyShops;
+    query = search.value.trim();
+    title.textContent = shops ? '好店街' : '名片會館';
+    map.hidden = true;
+    results.hidden = false;
+    $('[data-all]').setAttribute('aria-pressed',String(!shops));
+    $('[data-open]').setAttribute('aria-pressed',String(shops));
+    $('.market-scroll').scrollTop = 0;
+    void load(true);
+  }
+  $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
+  $('[data-hall]').onclick = () => enter(false);
+  $('[data-shops]').onclick = () => enter(true);
+  $('[data-all]').onclick = () => enter(false);
+  $('[data-open]').onclick = () => enter(true);
+  $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
+  $('.market-search').onsubmit = event => { event.preventDefault(); enter(results.hidden ? false : shops); };
+  more.onclick = () => load(false);
+  dialog.addEventListener('cancel',event => {
+    if (!results.hidden) { event.preventDefault(); showMap(); }
+  });
+  const checkIdentity = () => { if (!document.hidden && client && !client.current() && dialog.open) dialog.close(); };
+  document.addEventListener('visibilitychange',checkIdentity);
+  dialog.addEventListener('close',() => {
+    document.removeEventListener('visibilitychange',checkIdentity);
+    client?.close();
+    if (popup?.open) popup.close();
+    dialog.remove();
+    if (parent?.open) opener?.focus();
+  },{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+};

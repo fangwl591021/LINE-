@@ -9,6 +9,48 @@ import { ExchangeZoneModule } from '../worker/exchange-zone.mjs';
 const A = 'U' + 'a'.repeat(32), B = 'U' + 'b'.repeat(32), C = 'U' + 'c'.repeat(32), OLD = 'U' + 'd'.repeat(32);
 const BASE = 'https://chat.test/v1/member-chat';
 
+test('market searches only the public self-profile, and opening a shop is an optional filter', async t => {
+  const f=fixture(t);
+  f.sql.exec(`CREATE TABLE store_shop_stores(id TEXT,owner_uid TEXT,status TEXT,updated_at TEXT);
+    UPDATE card_contacts SET name='雅芬',company_name='青山攝影',title='攝影師',custom_config='{"desc":"品牌圖像設計"}' WHERE row_id='card-b';
+    UPDATE card_contacts SET name='旅宿店長' WHERE row_id='card-c';`);
+  f.sql.prepare(`INSERT INTO card_contacts(row_id,line_id,profile_user_id,source_type,visibility,name,company_name,title,updated_at)
+    VALUES('private-b',?,?,'self_profile','private','雅芬的私密版本','不可搜尋公司','私有職稱','2099-01-01'),
+    ('collected-b',?,?,'contact','public','收藏版本名稱','收藏來源','收藏備忘','2099-01-02')`).run(B,B,B,B);
+  f.sql.prepare("INSERT INTO store_shop_stores VALUES('10000000-0000-4000-8000-000000000001',?,'active','2026-12-03'),('10000000-0000-4000-8000-000000000002',?,'draft','2026-12-03')").run(C,B);
+  for (const q of ['不可搜尋公司','收藏版本名稱','私有職稱']) assert.deepEqual((await f.api('/market?q='+encodeURIComponent(q))).items,[]);
+  for (const q of ['青山','攝影','圖像']) {
+    const result=await f.api('/market?q='+encodeURIComponent(q));
+    assert.equal(result.status,200);
+    assert.deepEqual(result.items.map(x=>[x.handle,x.name,x.shopId]),[['card-b','雅芬','']]);
+  }
+  assert.deepEqual((await f.api('/market?shops=1')).items.map(x=>x.name),['旅宿店長']);
+  assert.equal((await f.api('/market/card?handle=private-b')).status,404);
+  assert.equal((await f.api('/market/card?handle=collected-b')).status,404);
+  assert.equal((await f.api('/market/card?handle=card-b')).card.name,'雅芬');
+  f.sql.exec("UPDATE card_contacts SET visibility='private' WHERE row_id='card-b'");
+  assert.deepEqual((await f.api('/market?q='+encodeURIComponent('青山'))).items,[]);
+  assert.equal((await f.api('/market/card?handle=card-b')).status,404);
+  assert.equal(f.writes.length,0);
+});
+
+test('a collaboration letter uses existing private chat, is idempotent, and rechecks visibility on insert', async t => {
+  const f=fixture(t);
+  const input={cardHandle:'card-b',body:'想跟你聊聊合作。',clientId:crypto.randomUUID()};
+  const sent=await f.api('/market/letters',{data:input});
+  assert.equal(sent.status,200);
+  assert.equal((await f.api('/market/letters',{data:input})).duplicate,true);
+  const seen=await f.api('/threads/'+sent.id+'/messages',{token:'b'});
+  assert.equal(seen.items[0].body,input.body);
+  f.beforeWrite(query => {
+    if (query.includes('INSERT INTO member_chat_messages')) f.sql.exec("UPDATE card_contacts SET visibility='private' WHERE row_id='card-b'");
+  });
+  const blocked=await f.api('/market/letters',{data:{...input,clientId:crypto.randomUUID()}});
+  assert.notEqual(blocked.status,200);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM member_chat_messages').get().n,1);
+  assert.equal((await f.api('/market/letters',{data:{...input,clientId:crypto.randomUUID()}})).status,404);
+});
+
 test('unnamed members are absent from discovery, while genuine English/account fallbacks and corrected names remain usable', async t => {
   const f = fixture(t);
   const updateCard = f.sql.prepare("UPDATE card_contacts SET name=?,english_name=? WHERE row_id='card-b'");

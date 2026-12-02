@@ -105,6 +105,7 @@
       <header class="alliance-header">
         <button type="button" data-close autofocus><span aria-hidden="true">‹</span> 返回</button>
         <h2 id="alliance-title">商盟征途</h2>
+        <button type="button" class="alliance-market-entry" data-market>商盟集市</button>
       </header>
       <div class="alliance-layout">
         <nav class="alliance-rail" aria-label="邀約名單">
@@ -129,6 +130,7 @@
       entry.focus({ preventScroll:true });
     }, { once:true });
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
+    dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
 
     function appendMember(person) {
       const button = node('button','','alliance-member');

@@ -181,7 +181,7 @@ function publicDirectorySql() {
   const validUid = column => `COALESCE((length(${column})=33 AND substr(${column},1,1) IN ('U','u') AND substr(${column},2) NOT GLOB '*[^0-9a-fA-F]*'),0)`;
   // Keep current handles for the original card/thread endpoints, but display only a public version.
   return `WITH current_directory AS (${directorySql()})
-    SELECT d.handle,d.peer,d.avatar_line_id,d.member_number,
+    SELECT d.handle,d.peer,d.avatar_line_id,d.member_number,p.row_id AS public_handle,
       ${memberDisplayNameSql('p.name', 'p.english_name')} AS name,
       p.company_name,p.title,p.custom_config,p.tags,p.services
     FROM current_directory d JOIN users u ON u.row_id=d.peer JOIN card_contacts c ON c.row_id=d.handle
@@ -219,6 +219,65 @@ async function listPublicMembers(db, actor, params, env, fetcher) {
     company: text(row.company_name).slice(0, 100), title: text(row.title).slice(0, 80), memberNumber: isMemberNumber(row.member_number) ? text(row.member_number) : '', industry: memberIndustryLabel(row),
     ...(presence.states.get(text(row.peer)) || { online: false, onlineKnown: false }) }));
   return { items, next: result.length > PAGE ? PUBLIC_CURSOR + btoa(encodeURIComponent(JSON.stringify([1, 'public', last.handle]))) : '', presenceAvailable: presence.available };
+}
+// The general member directory can use a private self-profile summary. The market
+// always binds empty search terms there and matches only against the public projection.
+const marketSummary = `COALESCE(NULLIF(TRIM(CASE WHEN json_valid(p.custom_config)
+  THEN CASE WHEN json_type(p.custom_config,'$.desc')='text' THEN json_extract(p.custom_config,'$.desc') END
+  END),''),p.services,'')`;
+const marketShop = `(SELECT s.id FROM store_shop_stores s
+  WHERE s.owner_uid=p.avatar_line_id AND s.status='active' ORDER BY s.updated_at DESC,s.id LIMIT 1)`;
+function marketHandle(value) {
+  const handle = text(value);
+  if (!handle || handle.length > 180 || UID.test(handle) || /[/\\\u0000-\u001f\u007f]/.test(handle)) fail('INVALID_MEMBER', '請重新選擇公開名片');
+  return handle;
+}
+async function listMarket(db, actor, params, env, fetcher) {
+  const q = text(params.get('q')).toLowerCase().replace(/[\s\u3000]+/g,'');
+  const after = params.has('after') ? marketHandle(params.get('after')) : '';
+  const shops = params.get('shops');
+  if (q.length > 60 || ![null,'1'].includes(shops)) fail('INVALID_QUERY', '搜尋條件不正確');
+  const fields = ['p.name','p.company_name','p.title',marketSummary];
+  const matches = fields.map(field => `instr(lower(replace(replace(COALESCE(${field},''),' ',''),char(12288),'')),?8)>0`).join(' OR ');
+  const result = await rows(db, `SELECT p.public_handle,p.avatar_line_id,p.name,p.company_name,p.title,
+    ${marketSummary} AS summary,${marketShop} AS shop_id FROM (${publicDirectorySql()}) p
+    WHERE CAST(p.public_handle AS TEXT)>?7
+      AND NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
+        AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
+      AND (?8='' OR ${matches}) AND (?9=0 OR ${marketShop} IS NOT NULL)
+    ORDER BY CAST(p.public_handle AS TEXT) LIMIT ${PAGE+1}`, ...directoryArgs(actor),after,q,Number(shops==='1'));
+  const page = result.slice(0,PAGE);
+  const avatars = await hydrateMemberAvatars(db, env, actor, page, fetcher);
+  return { items:page.map(row => ({
+    handle:text(row.public_handle), name:text(row.name).slice(0,80),
+    company:text(row.company_name).slice(0,100), title:text(row.title).slice(0,80),
+    summary:text(row.summary).slice(0,120), shopId:UUID.test(row.shop_id||'') ? row.shop_id : '',
+    avatarUrl:avatars.get(text(row.avatar_line_id))||''
+  })), next:result.length > PAGE ? text(page.at(-1).public_handle) : '' };
+}
+async function marketPeer(db, actor, value) {
+  const handle = marketHandle(value);
+  const row = await statement(db, `SELECT peer FROM (${publicDirectorySql()}) WHERE public_handle=?7 LIMIT 1`, ...directoryArgs(actor),handle).first();
+  if (!row) fail('MEMBER_UNAVAILABLE', '此名片目前未公開或未開放聯絡', 404);
+  return { handle, peer:text(row.peer) };
+}
+async function marketCard(db, actor, value) {
+  const member = await marketPeer(db,actor,value);
+  const card = await peerCard(db,member,cardMemberJoin,ownCard);
+  if (!card) fail('CARD_UNAVAILABLE', '對方目前沒有可查看的公開名片',404);
+  return { card };
+}
+async function marketLetter(db, actor, body) {
+  keys(body,['cardHandle','body','clientId']);
+  if (typeof body.body!=='string' || !body.body.trim() || [...body.body].length>2000 || !UUID.test(body.clientId||'')) {
+    fail('INVALID_MESSAGE','請輸入 1–2000 字的合作帖內容');
+  }
+  const member = await marketPeer(db,actor,body.cardHandle);
+  const reply = await openThread(db,actor,{cardHandle:member.handle});
+  const room = await thread(db,actor,reply.id);
+  if (room.peer!==member.peer) fail('MEMBER_UNAVAILABLE','名片已變更，請重新選擇',409);
+  const sent = await send(db,actor,room,{body:body.body,clientId:body.clientId},member.handle);
+  return { ...sent, id:room.id };
 }
 async function memberPresence(db, actor, params, env) {
   const raw = params.get('handles');
@@ -316,7 +375,7 @@ async function openThread(db, actor, body) {
   if (!row) fail('CONTACT_CLOSED', '對方目前未開放聯絡', 403);
   return { id: row.id, peer: await peerInfo(db, peer.memberId) };
 }
-async function send(db, actor, room, body) {
+async function send(db, actor, room, body, publicHandle = '') {
   keys(body, ['body', 'clientId', 'couponHandle']);
   const coupon = body.couponHandle ?? '';
   if (typeof coupon !== 'string' || (coupon && !/^exc_[0-9a-f-]{36}$/i.test(coupon))) fail('INVALID_COUPON', '請重新選擇優惠券');
@@ -330,6 +389,9 @@ async function send(db, actor, room, body) {
   const peer = await statement(db, 'SELECT row_id,line_id,name,phone FROM users WHERE row_id=?', room.peer).first();
   if (!registered(peer)) fail('CONTACT_CLOSED', '對方目前無法接收訊息', 403);
   // One conditional write enforces block, first-contact preference and rate limits atomically.
+  const marketGuard = publicHandle ? `AND EXISTS(SELECT 1 FROM users u JOIN card_contacts c ON ${CARD_JOIN}
+    WHERE u.row_id=?2 AND c.row_id=?9 AND ${ownCard('c')} AND c.visibility='public'
+    AND COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=?2),1)=1)` : '';
   await run(db, `INSERT INTO member_chat_messages(thread_id,sender_id,client_id,body,coupon_handle)
     SELECT ?3,?1,?4,?5,?6 WHERE ${NO_BLOCK}
     AND ${ownChatCardExistsSql('?8')}
@@ -337,7 +399,8 @@ async function send(db, actor, room, body) {
     AND (COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=?2),1)=1 OR EXISTS(SELECT 1 FROM member_chat_messages WHERE thread_id=?3))
     AND (SELECT count(*) FROM member_chat_messages WHERE sender_id=?1 AND created_at>=datetime('now','-1 minute'))<20
     AND (SELECT count(*) FROM member_chat_messages WHERE sender_id=?1 AND created_at>=datetime('now','-1 day'))<500
-    ON CONFLICT(sender_id,client_id) DO NOTHING`, actor.memberId, room.peer, room.id, body.clientId, content, coupon, actor.uid, JSON.stringify(actor.ids));
+    ${marketGuard}
+    ON CONFLICT(sender_id,client_id) DO NOTHING`, actor.memberId, room.peer, room.id, body.clientId, content, coupon, actor.uid, JSON.stringify(actor.ids), ...(publicHandle ? [publicHandle] : []));
   const saved = await statement(db, 'SELECT * FROM member_chat_messages WHERE sender_id=? AND client_id=?', actor.memberId, body.clientId).first();
   if (!saved) fail('SEND_LIMITED', '目前無法傳送：請確認聯絡狀態、優惠券是否仍有效，或稍後再試', 429);
   if (saved.thread_id !== room.id || saved.body !== content || (saved.coupon_handle || '') !== coupon) fail('RETRY_CONFLICT', '這次重送的內容不一致', 409);
@@ -353,11 +416,15 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const actor = await authenticate(request, db, env, fetcher);
     const path = url.pathname.slice(BASE.length), params = url.searchParams;
     if (path === '/unread' && request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '未讀數量僅提供查詢', 405);
-    const allowedParams = path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : path === '/presence' && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
+    const allowedParams = path === '/market' ? ['q','shops','after'] : path === '/market/card' ? ['handle'] :
+      path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : path === '/presence' && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
     for (const key of params.keys()) if (!allowedParams.includes(key) || params.getAll(key).length !== 1) fail('INVALID_QUERY', '查詢條件不正確');
     const body = request.method === 'POST' ? await jsonBody(request) : {};
     let data;
-    if (path === '/presence') {
+    if (path === '/market' && request.method === 'GET') data = await listMarket(db, actor, params, env, fetcher);
+    else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'));
+    else if (path === '/market/letters' && request.method === 'POST') data = await marketLetter(db, actor, body);
+    else if (path === '/presence') {
       if (request.method === 'POST') {
         keys(body, []);
         await requireIslandInteraction(db, actor);
