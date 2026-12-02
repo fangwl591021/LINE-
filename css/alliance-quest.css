@@ -49,6 +49,7 @@
   padding: 0 10px;
   border: 1px solid #ac915c;
   border-radius: 9px;
+  background: transparent;
   color: inherit;
   font-weight: 700;
 }
@@ -83,6 +84,7 @@
   padding: 5px 1px;
   border: 1px solid transparent;
   border-radius: 11px;
+  background: transparent;
   color: inherit;
 }
 .alliance-rail [data-more][hidden] { display:none; }

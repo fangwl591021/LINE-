@@ -51,6 +51,9 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByText('青禾茶坊',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.alliance-member-name').allTextContents(),['若琳','家豪','志明']);
   assert.match(await page.locator('[aria-current=step]').innerText(),/拓商/);
+  for (const button of [page.getByRole('button',{name:'返回',exact:true}),page.getByRole('button',{name:'志明',exact:true})]) {
+    assert.equal(await button.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+  }
   for (const width of [320,390,1280]) {
     await page.setViewportSize({width,height:600});
     const layout = await page.locator('.alliance-layout').evaluate(el => ({
