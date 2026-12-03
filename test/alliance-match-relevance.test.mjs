@@ -33,3 +33,21 @@ test('unverified or explicitly excluded work gives an empty shortlist', () => {
   assert.equal(matches('排除美髮').size,0);
   assert.equal(matches('尋找高空平台檢修').size,0);
 });
+
+test('a broad marketing request finds published specialties without treating the combined industry as a match', () => {
+  const marketingCards = [
+    {rowId:'digital',Title:'數位行銷顧問'},
+    {rowId:'agency',Services:'廣告投放及成效分析'},
+    {rowId:'social',card:{customConfig:{businessIntent:{offer:'社群代操'}}}},
+    {rowId:'design',Industry:'行銷設計媒體',Services:'平面設計'},
+    {rowId:'wanted',Services:'活動攝影；正在尋找行銷顧問'},
+    {rowId:'excluded',Services:'不提供行銷服務'},
+    {rowId:'hair',Title:'美髮設計師'}
+  ];
+  for (const query of ['找行銷產業合作','想找行銷業者一起推出活動','行銷']) {
+    assert.deepEqual([...findAlliancePartnerEvidence(query,marketingCards).keys()],['digital','agency','social']);
+  }
+  assert.equal(findAlliancePartnerEvidence('尋找美髮合作夥伴',marketingCards).size,1);
+  assert.equal(findAlliancePartnerEvidence('找行銷產業合作',marketingCards.slice(3)).size,0);
+  assert.equal(findAlliancePartnerEvidence('想找行銷課程合作',marketingCards).size,0);
+});

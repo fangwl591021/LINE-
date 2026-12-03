@@ -4,6 +4,11 @@ const SPECIALTIES = [
   ['民宿','旅宿','旅館','飯店','住宿','hotel','hostel'],
   ['房仲','房屋仲介','房地產仲介','不動產仲介','real estate agent']
 ];
+const MARKETING_INDUSTRY = /^(?:行銷|營銷|营销|市場推廣|市场推广|marketing)(?:產業|产业|行業|行业|業者|公司|相關業者)?$/u;
+const MARKETING_SERVICES = [
+  '行銷','營銷','营销','marketing','市場推廣','市场推广','品牌推廣',
+  '廣告代理','廣告投放','社群代操','搜尋引擎最佳化'
+];
 
 function compact(value) {
   return typeof value === 'string' ? value.normalize('NFKC').replace(/\s+/gu,'').toLowerCase() : '';
@@ -28,8 +33,10 @@ function requestedSpecialties(query) {
       const original = fragment.trim().replace(/(?:的)?(?:合作夥伴|合作對象|合作店家|相關店家|相關業者|的夥伴|夥伴|聯名合作|合作)$/u,'').trim();
       const term = compact(original);
       if (term.length<2 || /^(?:服務|合作|相關|互補|同業|異業|有興趣|尋找|商務|交流|找對象|推廣|願意交流|互相推薦|共用客群)$/u.test(term)) continue;
-      const aliases = SPECIALTIES.find(group => group.some(word => term.includes(compact(word)))) || [original];
-      specialties.push({requested:original,aliases:[...aliases].sort((a,b)=>b.length-a.length)});
+      const broadMarketing = MARKETING_INDUSTRY.test(term);
+      const aliases = broadMarketing ? MARKETING_SERVICES
+        : SPECIALTIES.find(group => group.some(word => term.includes(compact(word)))) || [original];
+      specialties.push({requested:original,broadMarketing,aliases:[...aliases].sort((a,b)=>b.length-a.length)});
     }
   }
   return specialties;
@@ -56,8 +63,11 @@ export function findAlliancePartnerEvidence(query, contacts) {
     ].flatMap(([label,value]) => (typeof value==='string' ? value.split(/[，,。;；\n]+/u) : [])
       .filter(part => !/(?:不提供|沒有提供|未提供|暫無|不做|不接|想找|希望找|尋找|徵求)/u.test(part))
       .map(part => ({label,text:compact(part)})));
-    for (const {requested,aliases} of specialties) {
-      const field = fields.find(({text}) => aliases.some(alias => text.includes(compact(alias))));
+    for (const {requested,aliases,broadMarketing} of specialties) {
+      const field = fields.find(({label,text}) =>
+        // This combined directory category also contains standalone design and media businesses.
+        !(broadMarketing && label==='行業' && text==='行銷設計媒體') &&
+        aliases.some(alias => text.includes(compact(alias))));
       if (!field) continue;
       const matched = aliases.find(alias => field.text.includes(compact(alias)));
       const prior = evidence.get(contact.rowId);
