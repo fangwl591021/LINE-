@@ -830,7 +830,7 @@ window.submitRegistration = async function() {
   const name = document.getElementById('reg-name').value.trim();
   const phone = document.getElementById('reg-phone').value.trim();
   const emailInput = document.getElementById('reg-email');
-  const email = emailInput?.value.trim() || '';
+  const email = emailInput?.value?.trim() || '';
   if (email && !emailInput.reportValidity()) return;
   const emailToken = email ? window.liff?.getAccessToken?.() : '';
   if (!name || !phone) return window.showToast('姓名與手機為必填', true);
@@ -903,8 +903,8 @@ window.saveProfileRegistration = async function(event, options = {}) {
   const name = (document.getElementById('profile-name')?.value || '').trim();
   const phone = (document.getElementById('profile-phone')?.value || '').trim();
   const emailInput = document.getElementById('profile-email');
-  const email = emailInput?.value.trim() || '';
-  const saveEmail = Boolean(email || emailInput?.dataset.emailEdited);
+  const email = emailInput?.value?.trim() || '';
+  const saveEmail = Boolean(email || emailInput?.dataset?.emailEdited);
   if (email && !emailInput.reportValidity()) return false;
   const emailToken = saveEmail ? window.liff?.getAccessToken?.() : '';
   const industry = (document.getElementById('profile-industry')?.value || '').trim();
