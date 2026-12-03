@@ -200,8 +200,9 @@ window.openAllianceMarket = function(parent) {
         <div class="market-map" aria-label="集市地圖">
           <div class="market-street" aria-hidden="true">
             <span class="market-route market-traveler"></span>
+            <span class="market-route market-traveler market-traveler-next"></span>
             <span class="market-route market-shopper"></span>
-            <span class="market-route market-bridge"></span>
+            <span class="market-route market-shopper market-shopper-next"></span>
             <span class="market-route market-cart"></span>
             <span class="market-route market-stallkeeper"></span>
             <span class="market-route market-stallkeeper market-stallkeeper-east"></span>
