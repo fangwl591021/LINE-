@@ -34,26 +34,31 @@
     return Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
   }
 
-  function renderPerson(target, person) {
+  function renderPerson(target, person, ownActions) {
+    const isSelf = Boolean(ownActions);
     const profile = node('section','','alliance-card alliance-profile');
     const header = node('div','','alliance-profile-copy');
-    header.append(node('h3',person.name), node('span',person.full?'雙向店家':'已加入・尚未開通','alliance-badge'+(person.full?'':' alliance-badge-muted')));
+    const role = person.admin ? '總管' : person.full ? '雙向店家' : isSelf ? '已加入會員' : '已加入・尚未開通';
+    header.append(node('h3',person.name),node('span',role,'alliance-badge'+(person.full||person.admin?'':' alliance-badge-muted')));
+    if (isSelf && person.memberNumber) header.append(node('p','會員編號 '+person.memberNumber,'alliance-muted'));
     if (person.shop) header.append(node('p',person.shop,'alliance-shop'));
     if (person.industry) header.append(node('p',person.industry,'alliance-muted'));
     profile.append(avatar(person),header);
 
     const journey = node('section','','alliance-card alliance-journey');
-    journey.append(node('h3','商盟旅程'));
+    journey.append(node('h3',isSelf?'我的完成狀態':'商盟旅程'));
     const chapters = node('ol');
     const chapter = !person.full ? 0 : person.creditedDeals > 0 ? 2 : 1;
+    const completed = [true,person.full,person.creditedDeals>0];
     for (const [index,[title,description]] of [
-      ['結識','透過你的邀約加入'],
+      ['結識',isSelf?'加入點數通':'透過你的邀約加入'],
       ['會盟','開通雙向店家'],
       ['拓商','取得認列成交']
     ].entries()) {
       const step = node('li','','alliance-chapter');
-      if (index === chapter) step.setAttribute('aria-current','step');
+      if (!isSelf && index === chapter) step.setAttribute('aria-current','step');
       step.append(node('strong',title),node('span',description));
+      if (isSelf) step.append(node('span',completed[index]?'已完成':'未完成','alliance-step-status'+(completed[index]?' is-complete':'')));
       chapters.append(step);
     }
     journey.append(chapters);
@@ -65,7 +70,7 @@
       metric.append(node('dt',label),node('dd',numberFormat.format(value)));
       counters.append(metric);
     }
-    performance.append(node('h3','合作戰績'),counters);
+    performance.append(node('h3',isSelf?'我的合作戰績':'合作戰績'),counters);
 
     const records = node('section','','alliance-card');
     records.append(node('h3','近期戰績'));
@@ -78,6 +83,21 @@
     if (!timeline.children.length) timeline.append(node('li','目前沒有戰績紀錄'));
     records.append(timeline);
 
+    const city = node('div','',isSelf?'alliance-city alliance-city-own':'alliance-city');
+    if (isSelf) {
+      target.replaceChildren(city,profile,ownActions,journey,performance,records);
+      if (!person.referrals && typeof window.showInviteLink === 'function') {
+        const share = node('button','取得我的邀約連結','alliance-primary');
+        share.type = 'button';
+        share.onclick = () => {
+          target.closest('dialog').close();
+          window.showInviteLink();
+        };
+        records.append(share);
+      }
+      target.scrollTop = 0;
+      return;
+    }
     const invite = node('details','','alliance-card alliance-invite-record');
     invite.append(node('summary','邀約紀錄'),node('p',joinDate?'會員加入日 '+joinDate:'目前沒有加入日期紀錄'));
     if (person.publicCardId) {
@@ -89,7 +109,7 @@
       card.rel = 'noopener noreferrer';
       invite.append(card);
     }
-    target.replaceChildren(node('div','','alliance-city'),profile,journey,performance,records,invite);
+    target.replaceChildren(city,profile,journey,performance,records,invite);
     target.scrollTop = 0;
   }
 
@@ -108,10 +128,12 @@
         <button type="button" class="alliance-market-entry" data-market>商盟集市</button>
       </header>
       <div class="alliance-layout">
-        <nav class="alliance-rail" aria-label="邀約名單">
+        <nav class="alliance-rail" aria-label="我的征途與邀約名單">
+          <div class="alliance-self-slot" data-self></div>
           <h3>邀約名單</h3>
           <section data-full hidden><h4>雙向店家</h4></section>
           <section data-other hidden><h4>已加入</h4></section>
+          <p data-empty hidden>暫無邀約</p>
           <button type="button" data-more hidden>更多</button>
         </nav>
         <div class="alliance-detail" aria-label="人物資料與戰績" aria-live="polite"></div>
@@ -120,6 +142,7 @@
     const more = dialog.querySelector('[data-more]');
     const full = dialog.querySelector('[data-full]');
     const other = dialog.querySelector('[data-other]');
+    const selfSlot = dialog.querySelector('[data-self]');
     const session = new AbortController();
     let selected, pending = false, nextPage = 0;
     let token;
@@ -132,29 +155,53 @@
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
 
-    function appendMember(person) {
+    function ownActions() {
+      const actions = node('nav','','alliance-person-actions');
+      actions.setAttribute('aria-label','我的功能');
+      const organization = node('button','我的組織圖','alliance-primary');
+      const messages = node('button','我的訊息','alliance-primary');
+      organization.type = messages.type = 'button';
+      organization.onclick = () => {
+        if (currentToken() !== token) return dialog.close();
+        if (typeof window.ContractOrganization?.member === 'function') window.ContractOrganization.member();
+        else window.showToast?.('組織圖尚未載入，請稍後再試。',true);
+      };
+      messages.onclick = () => {
+        if (currentToken() !== token) return dialog.close();
+        if (typeof window.openExchangeZone !== 'function') return window.showToast?.('交流專區尚未載入，請稍後再試。',true);
+        dialog.addEventListener('close',() => void window.openExchangeZone({tab:'threads'}),{once:true});
+        dialog.close();
+      };
+      actions.append(organization,messages);
+      return actions;
+    }
+
+    function memberButton(person, isSelf=false) {
       const button = node('button','','alliance-member');
       button.type = 'button';
       button.setAttribute('aria-pressed','false');
-      button.append(avatar(person),node('span',person.name,'alliance-member-name'));
+      button.append(avatar(person),node('span',isSelf?'我的征途':person.name,'alliance-member-name'));
       button.onclick = () => {
         if (currentToken() !== token) return dialog.close();
         selected?.setAttribute('aria-pressed','false');
         selected = button;
         button.setAttribute('aria-pressed','true');
-        renderPerson(detail,person);
+        renderPerson(detail,person,isSelf?ownActions():null);
       };
+      return button;
+    }
+
+    function appendMember(person) {
       const list = person.full ? full : other;
       list.hidden = false;
-      list.append(button);
-      if (!selected) button.click();
+      list.append(memberButton(person));
     }
 
     async function load() {
       if (pending || nextPage === null) return;
       pending = true;
       more.disabled = true;
-      if (!selected) detail.replaceChildren(node('p','載入邀約名單…','alliance-message'));
+      if (!selected) detail.replaceChildren(node('p','載入我的征途…','alliance-message'));
       const request = new AbortController();
       const cancel = () => request.abort();
       session.signal.addEventListener('abort',cancel,{ once:true });
@@ -172,25 +219,19 @@
         const data = await response.json();
         if (!dialog.open || session.signal.aborted) return;
         if (currentToken() !== access) return dialog.close();
-        if (!response.ok || !Array.isArray(data.items)) throw Error(data.error || '目前無法載入邀約名單。');
+        if (!response.ok || !Array.isArray(data.items) || (!nextPage && !data.self?.name)) {
+          throw Error(data.error || '目前無法載入我的征途。');
+        }
+        if (!nextPage) {
+          const button = memberButton(data.self,true);
+          selfSlot.replaceChildren(button);
+          dialog.querySelector('[data-empty]').hidden = data.items.length > 0;
+          button.click();
+        }
         data.items.forEach(appendMember);
         nextPage = Number.isSafeInteger(data.nextPage) ? data.nextPage : null;
         more.hidden = nextPage === null;
         more.textContent = '更多';
-        if (!selected) {
-          const start = node('div','','alliance-message');
-          start.append(node('h3','邀請第一位商盟夥伴'),node('p','朋友透過你的專屬連結加入後，就會出現在邀約名單。'));
-          if (typeof window.showInviteLink === 'function') {
-            const share = node('button','取得我的邀約連結','alliance-primary');
-            share.type = 'button';
-            share.onclick = () => {
-              dialog.close();
-              window.showInviteLink();
-            };
-            start.append(share);
-          }
-          detail.replaceChildren(start);
-        }
       } catch (error) {
         if (!dialog.open || session.signal.aborted) return;
         if (selected) {

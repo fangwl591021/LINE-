@@ -76,6 +76,16 @@
   font-size: clamp(10px,2.9vw,14px);
   white-space: nowrap;
 }
+.alliance-rail [data-empty] { color:#f8d78f; font-size:clamp(11px,2.9vw,14px); }
+.alliance-self-slot:not(:empty) {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #a6854c;
+  background: #0c372d;
+}
 .alliance-member,.alliance-rail [data-more] {
   display: grid;
   justify-items: center;
@@ -123,6 +133,7 @@
   margin: 0 -10px -18px;
   background: #204738 url("../assets/alliance-quest-city.webp") center 55% / cover no-repeat;
 }
+.alliance-city-own { height:clamp(96px,25vw,170px); }
 .alliance-card,.alliance-message {
   position: relative;
   margin: 0 0 10px;
@@ -146,6 +157,16 @@
 .alliance-journey ol,.alliance-timeline { margin:0; padding:0; list-style:none; }
 .alliance-chapter { display:flex; align-items:baseline; gap:8px; padding:5px 7px; color:#655944; font-size:13px; }
 .alliance-chapter strong { min-width:2em; }
+.alliance-step-status {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #ebe1cb;
+  color: #51432d;
+  font-size: 11px;
+}
+.alliance-step-status.is-complete { background:#d9ebdc; color:#174e3b; }
 .alliance-chapter[aria-current="step"] { border-left:3px solid #a87b2a; border-radius:5px; background:#f2e1b7; color:#223f31; }
 .alliance-counters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:0; }
 .alliance-metric {
@@ -178,6 +199,8 @@
   color:#fff3ce;
   font-weight: 700;
 }
+.alliance-person-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:0 0 10px; }
+.alliance-person-actions .alliance-primary { margin:0; padding-inline:4px; font-size:clamp(13px,3.5vw,15px); }
 .alliance-message { margin-top:14px; }
 .alliance-dialog :focus-visible,.alliance-quest-entry:focus-visible { outline:2px solid #ce8c28; outline-offset:2px; }
 @media (min-width: 761px) {

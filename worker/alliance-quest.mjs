@@ -1,7 +1,8 @@
 import { boundedJson, resolveMemberIdentity } from './member-chat.mjs';
-import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
+import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
-import { FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
+import { isMemberNumber } from './member-number.mjs';
+import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
 
 const PATH = '/v1/alliance-quest';
 const PAGE_SIZE = 24;
@@ -19,6 +20,43 @@ const currentMember = alias => `length(${alias}.line_id)=33 AND substr(${alias}.
   AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=${alias}.line_id)
   AND ${validMemberNameSql(alias+'.name')}`;
 const label = (value, max) => String(value ?? '').trim().slice(0, max);
+const visibleInvites = alias => `${alias}.referrer_id IN (SELECT value FROM json_each(?1))
+  AND ${alias}.line_id NOT IN (SELECT value FROM json_each(?1))
+  AND ${currentMember(alias)}
+  AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b
+    WHERE (b.member_id=?2 AND b.blocked_id=${alias}.row_id) OR (b.member_id=${alias}.row_id AND b.blocked_id=?2))`;
+
+async function readSelf(db, actor, inviterIds, profile) {
+  const result = await db.prepare(`
+    WITH invited AS (
+      SELECT DISTINCT u.line_id,${fullRole('u.role')} AS full FROM users u WHERE ${visibleInvites('u')}
+    ), credited AS (
+      SELECT DISTINCT o.order_id,o.paid_at FROM partner_bonus_deal_confirmations d JOIN orders o ON o.order_id=d.order_id
+      WHERE d.recruiter_uid IN (SELECT value FROM json_each(?1)) AND o.payment_status='paid'
+        AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')
+    )
+    SELECT u.name,u.role,u.industry,u.member_number,u.member_joined_at,${fullRole('u.role')} AS full,
+      (SELECT s.name FROM store_shop_stores s WHERE s.owner_uid=u.line_id AND s.status='active'
+        ORDER BY s.updated_at DESC,s.id LIMIT 1) AS shop,
+      (SELECT count(*) FROM invited) AS referrals,
+      (SELECT count(*) FROM invited WHERE full=1) AS full_referrals,
+      (SELECT count(*) FROM credited) AS credited_deals,
+      (SELECT max(paid_at) FROM credited) AS last_paid_at
+    FROM users u WHERE u.row_id=?2 AND u.line_id=?3
+  `).bind(inviterIds,actor.memberId,actor.user.line_id).all();
+  const row = result.results?.[0];
+  if (result.success === false || !row) throw Error('Alliance quest self read failed');
+  return {
+    name: label(row.name,80) || label(profile.displayName,80) || '會員',
+    memberNumber: isMemberNumber(row.member_number) ? label(row.member_number,32) : '',
+    industry: label(row.industry,80), shop: label(row.shop,100),
+    avatarUrl: lineAvatarUrl(profile.pictureUrl), full: Boolean(row.full),
+    admin: ADMIN_ROLES.includes(label(row.role,16).toLowerCase()),
+    joinedAt: label(row.member_joined_at,34), referrals: Number(row.referrals),
+    fullReferrals: Number(row.full_referrals), creditedDeals: Number(row.credited_deals),
+    lastPaidAt: label(row.last_paid_at,34)
+  };
+}
 
 async function verifiedProfile(request, fetcher) {
   const token = request.headers.get('Authorization')?.match(/^Bearer (\S{1,4096})$/i)?.[1];
@@ -54,13 +92,9 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
         SELECT u.line_id AS avatar_line_id,u.row_id,u.name,u.industry,u.member_joined_at,
           ${fullRole('u.role')} AS full
         FROM users u
-        WHERE u.referrer_id IN (SELECT value FROM json_each(?1))
-          AND u.line_id NOT IN (SELECT value FROM json_each(?1))
-          AND ${currentMember('u')}
-          AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b
-            WHERE (b.member_id=?4 AND b.blocked_id=u.row_id) OR (b.member_id=u.row_id AND b.blocked_id=?4))
+        WHERE ${visibleInvites('u')}
         ORDER BY full DESC, u.member_joined_at DESC, u.line_id
-        LIMIT ?2 OFFSET ?3
+        LIMIT ?3 OFFSET ?4
       )
       SELECT p.*,
         (SELECT s.name FROM store_shop_stores s WHERE s.owner_uid=p.avatar_line_id AND s.status='active'
@@ -83,11 +117,13 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
            AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')) AS last_paid_at
       FROM page p
       ORDER BY p.full DESC,p.member_joined_at DESC,p.avatar_line_id
-    `).bind(inviterIds,PAGE_SIZE+1,Number(pageText)*PAGE_SIZE,actor.memberId).all();
+    `).bind(inviterIds,actor.memberId,PAGE_SIZE+1,Number(pageText)*PAGE_SIZE).all();
     if (result.success === false || !Array.isArray(result.results)) throw Error('Alliance quest read failed');
     const rows = result.results.slice(0,PAGE_SIZE);
+    const self = Number(pageText) === 0 ? await readSelf(db,actor,inviterIds,profile) : null;
     const avatars = await hydrateMemberAvatars(db, env, { ...actor, pictureUrl: profile.pictureUrl }, rows, fetcher);
     return reply({
+      ...(self ? {self} : {}),
       items: rows.map(row => ({
         name: label(row.name,80), industry: label(row.industry,80), shop: label(row.shop,100),
         avatarUrl: avatars.get(row.avatar_line_id) ?? '', full: Boolean(row.full),
@@ -102,6 +138,6 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
     if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
       return reply({ error: error.message },error.status);
     }
-    return reply({ error: '目前無法載入邀約名單，請稍後重試。' },503);
+    return reply({ error: '目前無法載入商盟征途，請稍後重試。' },503);
   }
 }
