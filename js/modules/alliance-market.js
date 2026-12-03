@@ -38,12 +38,12 @@ window.openAllianceMarket = function(parent) {
     <div class="market-scroll">
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
-        <div class="market-map" aria-label="集市地圖"><button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button></div>
+        <div class="market-map" aria-label="集市地圖"><button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button><button type="button" data-strategist>諸葛神算</button></div>
         <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
       </section>
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="公開名片篩選">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button>
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-strategist>諸葛神算</button>
         </div>
         <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
       </section>
@@ -51,13 +51,14 @@ window.openAllianceMarket = function(parent) {
   const $ = selector => dialog.querySelector(selector);
   const title = $('#market-title'), search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
-  let client, popup, generation = 0, shops = false, query = '', cursor = '', loading = false;
+  const popups = new Set();
+  let client, generation = 0, shops = false, query = '', cursor = '', loading = false;
+  const workerUrl = () => window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
 
   const getClient = () => {
     if (client?.current()) return client;
     if (client) { dialog.close(); throw Error('登入身分已變更，請重新開啟。'); }
-    const base = window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
-    client = createChatClient({base,isCurrent:() => dialog.open});
+    client = createChatClient({base:workerUrl(),isCurrent:() => dialog.open});
     return client;
   };
   function external(handler) {
@@ -73,23 +74,25 @@ window.openAllianceMarket = function(parent) {
     search.value = '';
     $('.market-scroll').scrollTop = 0;
   }
-  function detail(titleText) {
-    const box = popup = element('dialog','','market-detail');
+  function detail(titleText, closeLabel = '關閉') {
+    const box = element('dialog','','market-detail');
+    popups.add(box);
     box.setAttribute('aria-label',titleText);
     const heading = element('header');
-    heading.append(element('h3',titleText),action('關閉',() => box.close()));
+    heading.append(element('h3',titleText),action(closeLabel,() => box.close()));
     const body = element('div','','market-detail-body');
     box.append(heading,body);
-    box.addEventListener('close',() => { if (popup===box) popup=null; box.remove(); },{once:true});
+    box.addEventListener('close',() => { popups.delete(box); box.remove(); },{once:true});
     document.body.append(box);
     box.showModal();
     return { box,body };
   }
+  const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
   async function openCard(person) {
     const {box,body} = detail('公開名片');
     body.textContent = '讀取公開名片…';
     try {
-      const {card} = await getClient().request('/market/card?'+new URLSearchParams({handle:person.handle}));
+      const {card} = await readPublicCard(getClient(),person.handle);
       if (!box.open || !dialog.open) return;
       body.replaceChildren(element('h4',card.name || person.name),element('p',[card.companyName,card.title].filter(Boolean).join('・')),
         element('p',card.description || card.services));
@@ -108,7 +111,7 @@ window.openAllianceMarket = function(parent) {
       if (links.children.length) body.append(links);
     } catch (error) { if (box.open) body.textContent = error.message; }
   }
-  function openLetter(person) {
+  function openLetter(person, draft = '你好，我在商盟集市看到你的名片，想和你聊聊合作。') {
     const {box,body} = detail('遞合作帖');
     const form = element('form');
     const label = element('label','給 '+person.name);
@@ -116,7 +119,7 @@ window.openAllianceMarket = function(parent) {
     input.maxLength = 2000;
     input.rows = 5;
     input.required = true;
-    input.value = '你好，我在商盟集市看到你的名片，想和你聊聊合作。';
+    input.value = draft;
     label.append(input);
     const response = element('p');
     response.setAttribute('role','status');
@@ -149,6 +152,115 @@ window.openAllianceMarket = function(parent) {
           send.disabled = false;
         }
       } finally { sending = false; }
+    };
+  }
+  async function requestMatches(query, ownId, signal) {
+    const response = await fetch(workerUrl(),{
+      method:'POST', cache:'no-store', credentials:'omit', signal,
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'matchmakeContacts',payload:{
+        lineAccessToken:window.liff.getAccessToken(), poolScope:'public', query, currentCardRowId:ownId
+      }})
+    });
+    const result = await response.json();
+    if (!response.ok || result?.success!==true) throw Error(result?.error || '暫時無法分析，請稍後再試。');
+    if (result.poolScope!=='public' || !Array.isArray(result.data)) throw Error('暫時無法確認公開配對名單，請稍後再試。');
+    return result;
+  }
+  function recommendationCard(match, index, need) {
+    const card = element('article','','market-person');
+    const heading = element('div','','market-recommend-heading');
+    heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',`${match.score}%`,'market-score'));
+    card.append(heading);
+    const business = [match.company,match.title].filter(Boolean).join('・');
+    if (business) card.append(element('p',business));
+    const analysis = element('div','','market-recommend-analysis');
+    analysis.append(element('h5','合作分析'),element('p',match.reason || '這張公開名片的資料有限，可以先確認對方的服務範圍與合作意願。'));
+    if (match.offer) analysis.append(element('h5','對方公開服務'),element('p',match.offer));
+    const buttons = element('div','','market-actions');
+    const draft = `你好，我在商盟集市看到你的名片。我正在找這方面的合作：${need}。想了解你的服務是否適合，方便聊聊嗎？`;
+    buttons.append(action('查看名片',() => openCard(match)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
+    card.append(analysis,buttons);
+    return card;
+  }
+  function openStrategist() {
+    const {box,body} = detail('諸葛神算','‹ 返回');
+    body.classList.add('market-strategist');
+    const form = element('form');
+    const label = element('label','你想找什麼合作對象？');
+    const input = element('textarea');
+    input.rows = 3;
+    input.maxLength = 300;
+    input.required = true;
+    input.placeholder = '例如：我是民宿，想找附近的餐廳一起推出住宿餐飲套票';
+    label.append(input);
+    const submit = element('button','分析合作對象','market-primary');
+    submit.type = 'submit';
+    const status = element('p','','market-strategist-status');
+    status.setAttribute('role','status');
+    const ranked = element('div','','market-results');
+    form.append(label,submit);
+    body.append(form,status,ranked);
+    let pending;
+    box.addEventListener('close',() => pending?.abort(),{once:true});
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const need = input.value.trim();
+      if (!need || pending) return;
+      ranked.replaceChildren();
+      const own = window.currentUserCard;
+      const ownId = own?.rowId || own?.row_id || own?.id;
+      if (!ownId || own.visibility!=='public' || ![true,'true'].includes(own.poolEligible)) {
+        status.textContent = '請先在「我的名片」完成公開與安全審核，再使用公開智慧配對。';
+        return;
+      }
+      submit.disabled = true;
+      input.readOnly = true;
+      pending = new AbortController();
+      const timer = setTimeout(() => pending.abort(),25000);
+      status.textContent = '正在分析公開名片的合作契合度…';
+      try {
+        const chat = getClient();
+        const result = await requestMatches(need,ownId,pending.signal);
+        if (!box.open || !chat.current()) return;
+        const scores = result.data.filter(match => match?.rowId && Number.isFinite(match.score) && match.score>=0 && match.score<=100);
+        const handles = new Set();
+        const top = scores.sort((a,b) => b.score-a.score).filter(match => {
+          const handle = String(match.rowId);
+          if (handles.has(handle)) return false;
+          handles.add(handle);
+          return true;
+        }).slice(0,5);
+        const checked = await Promise.all(top.map(async match => {
+          const handle = String(match.rowId);
+          try {
+            const {card} = await readPublicCard(chat,handle);
+            if (!card?.name) return null;
+            return {handle,name:card.name,company:card.companyName,title:card.title,
+              offer:card.services || card.description,score:match.score,
+              reason:typeof match.reason==='string' ? match.reason.trim() : ''};
+          } catch (error) {
+            if (error.status===404) return null;
+            throw error;
+          }
+        }));
+        if (!box.open || !chat.current()) return;
+        const matches = checked.filter(Boolean);
+        if (!matches.length) {
+          status.textContent = '目前沒有符合公開與聯絡條件的推薦對象，可以換個合作需求再試。';
+          return;
+        }
+        const note = result.fallback || result.quotaDeferred || result.aiFailed ? '顯示既有與規則配對結果。' : '';
+        status.textContent = `${note}${matches.length} 位推薦，依匹配分數排序。`;
+        ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
+      } catch (error) {
+        if (box.open) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
+      } finally {
+        clearTimeout(timer);
+        pending = null;
+        submit.disabled = false;
+        input.readOnly = false;
+      }
     };
   }
   function personCard(person) {
@@ -210,6 +322,7 @@ window.openAllianceMarket = function(parent) {
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
   $('[data-shops]').onclick = () => enter(true);
+  dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = openStrategist; });
   $('[data-all]').onclick = () => enter(false);
   $('[data-open]').onclick = () => enter(true);
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
@@ -223,7 +336,7 @@ window.openAllianceMarket = function(parent) {
   dialog.addEventListener('close',() => {
     document.removeEventListener('visibilitychange',checkIdentity);
     client?.close();
-    if (popup?.open) popup.close();
+    for (const box of popups) if (box.open) box.close();
     dialog.remove();
     if (parent?.open) opener?.focus();
   },{once:true});
