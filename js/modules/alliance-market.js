@@ -79,7 +79,11 @@ function scoredMatches(result) {
     });
     if (distinct.size===5) break;
   }
-  return {top:[...distinct.values()],fallback:result.fallback || result.quotaDeferred || result.aiFailed};
+  let notice = '';
+  if (result.quotaDeferred) notice = '配對服務的使用額度已達上限，顯示規則與既有配對結果。';
+  else if (result.aiFailed) notice = 'AI 暫時無法完成分析，已改用規則與既有配對結果。';
+  else if (result.fallback) notice = '顯示既有與規則配對結果。';
+  return {top:[...distinct.values()],notice};
 }
 
 window.openAllianceMarket = function(parent) {
@@ -209,14 +213,27 @@ window.openAllianceMarket = function(parent) {
     };
   }
   async function requestMatches(query, ownId, signal) {
-    const response = await fetch(workerUrl(),{
-      method:'POST', cache:'no-store', credentials:'omit', signal,
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'matchmakeContacts',payload:{
-        lineAccessToken:window.liff.getAccessToken(), poolScope:'public', query, currentCardRowId:ownId
-      }})
+    let response;
+    try {
+      response = await fetch(workerUrl(),{
+        method:'POST', cache:'no-store', credentials:'omit', signal,
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'matchmakeContacts',payload:{
+          lineAccessToken:window.liff.getAccessToken(), poolScope:'public', query, currentCardRowId:ownId
+        }})
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw Error('暫時連不上配對服務，請確認網路後再試。');
+    }
+    const result = await response.json().catch(error => {
+      if (signal.aborted) throw error;
+      return null;
     });
-    const result = await response.json();
+    if (response.status===429) throw Error('配對服務暫時限制請求，請稍後再試。');
+    if ([401,403].includes(response.status) || /Access Denied.*(?:LINE|TOKEN|AUTHENTIC)/i.test(result?.error || '')) {
+      throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
+    }
     if (!response.ok || result?.success!==true) throw Error(result?.error || '暫時無法分析，請稍後再試。');
     if (result.poolScope!=='public' || !Array.isArray(result.data)) throw Error('暫時無法確認公開配對名單，請稍後再試。');
     return result;
@@ -241,6 +258,7 @@ window.openAllianceMarket = function(parent) {
     const {box,body} = detail('諸葛神算','‹ 返回');
     body.classList.add('market-strategist');
     const form = element('form');
+    form.noValidate = true;
     const label = element('label','你想找什麼合作對象？');
     const input = element('textarea');
     input.rows = 3;
@@ -251,21 +269,39 @@ window.openAllianceMarket = function(parent) {
     const submit = element('button','分析合作對象','market-primary');
     submit.type = 'submit';
     const recommend = action('主動推薦',() => { void analyze('',{automatic:true}); });
+    submit.setAttribute('aria-label','分析合作對象');
+    recommend.setAttribute('aria-label','主動推薦');
     const buttons = element('div','','market-actions');
     buttons.append(recommend,submit);
     const heading = element('h4','推薦名單','market-strategist-results-title');
     const status = element('p','','market-strategist-status');
     status.setAttribute('role','status');
+    const inputError = element('p','','market-strategist-field-error');
+    inputError.id = 'market-strategist-input-error';
+    inputError.setAttribute('role','alert');
+    input.setAttribute('aria-describedby',inputError.id);
+    input.addEventListener('input',() => {
+      inputError.textContent = '';
+      input.removeAttribute('aria-invalid');
+    });
     const ranked = element('div','','market-results');
-    form.append(label,buttons);
-    body.append(kongmingScene(),form,heading,status,ranked);
+    form.append(label,inputError,buttons,status);
+    body.append(kongmingScene(),form,heading,ranked);
     let pending;
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
+    function updateControls(mode = '') {
+      recommend.disabled = Boolean(mode);
+      submit.disabled = input.readOnly = mode==='manual';
+      recommend.textContent = mode==='automatic' ? '主動推薦中…' : '主動推薦';
+      submit.textContent = mode==='manual' ? '分析中…' : '分析合作對象';
+      recommend.setAttribute('aria-busy',String(mode==='automatic'));
+      submit.setAttribute('aria-busy',String(mode==='manual'));
+    }
     async function analyze(need,{automatic = false} = {}) {
       if (automatic ? pending : !need || (pending && !pending.automatic)) return;
       pending?.controller.abort();
       pending = null;
-      recommend.disabled = false;
+      updateControls();
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
       heading.textContent = automatic ? '推薦名單' : '分析結果';
@@ -297,19 +333,22 @@ window.openAllianceMarket = function(parent) {
       }
       const controller = new AbortController();
       const run = pending = {controller,automatic};
-      recommend.disabled = true;
-      submit.disabled = !automatic;
-      input.readOnly = !automatic;
+      updateControls(automatic ? 'automatic' : 'manual');
       const timer = setTimeout(() => controller.abort(),25000);
       const current = () => box.open && pending===run;
       status.textContent = automatic ? `正在依${brief.source}推薦合作對象…` : '正在分析公開名片的合作契合度…';
       try {
         const chat = getClient();
+        const checkResponse = () => {
+          if (!current()) return false;
+          if (!chat.current()) throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
+          return true;
+        };
         const key = automatic ? JSON.stringify([window.currentUserProfile.userId,ownId,brief.need]) : '';
         let selection = key && proactiveCache?.key===key && proactiveCache.expires>Date.now() ? proactiveCache.selection : null;
         if (!selection) {
           selection = scoredMatches(await requestMatches(brief?.need || need,ownId,controller.signal));
-          if (!current() || !chat.current()) return;
+          if (!checkResponse()) return;
           if (key) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
         const checked = await Promise.all(selection.top.map(async match => {
@@ -322,15 +361,14 @@ window.openAllianceMarket = function(parent) {
             throw error;
           }
         }));
-        if (!current() || !chat.current()) return;
+        if (!checkResponse()) return;
         const matches = checked.filter(Boolean);
         if (!matches.length) {
-          status.textContent = '目前沒有符合公開與聯絡條件的推薦對象，可以換個合作需求再試。';
+          status.textContent = `${selection.notice}目前沒有符合公開與聯絡條件的推薦對象，可以換個合作需求再試。`;
           return;
         }
-        const note = selection.fallback ? '顯示既有與規則配對結果。' : '';
         const source = brief ? `依${brief.source}推薦。` : '';
-        status.textContent = `${source}${note}${matches.length} 位推薦，依匹配分數排序。`;
+        status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
         ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
       } catch (error) {
         if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
@@ -338,15 +376,20 @@ window.openAllianceMarket = function(parent) {
         clearTimeout(timer);
         if (pending===run) {
           pending = null;
-          recommend.disabled = false;
-          submit.disabled = false;
-          input.readOnly = false;
+          updateControls();
         }
       }
     }
     form.onsubmit = event => {
       event.preventDefault();
-      void analyze(input.value.trim());
+      const need = input.value.trim();
+      if (!need) {
+        inputError.textContent = '請先輸入想找的合作對象。';
+        input.setAttribute('aria-invalid','true');
+        input.focus();
+        return;
+      }
+      void analyze(need);
     };
     void analyze('',{automatic:true});
   }
