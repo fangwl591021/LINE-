@@ -42,10 +42,13 @@ test('market recommendations rank verified current public scores and exclude oth
   seed.run(A,'public','member:c','card-c',96,'ai');
   seed.run(A,'own','member:c','card-c',100,'ai');
   seed.run(B,'public','member:b','card-b',100,'ai');
+  f.sql.exec(`INSERT INTO ai_match_pair_cache(requester_user_id,pool_scope,intent_hash,candidate_card_row_id,candidate_version,score,reason,result_source)
+    VALUES('${A}','public','public-ai-fixture','card-b','opaque-snapshot-hash',97,'依公開服務的原配對理由','ai'),
+          ('${A}','own','private-ai-fixture','card-c','opaque-snapshot-hash',100,'本人的收藏歷史評分','ai')`);
   const read = () => f.api('/market/recommendations');
   const result = await read();
   assert.equal(result.status,200,JSON.stringify(result));
-  assert.deepEqual(result.items.map(({handle,score})=>[handle,score]),[['card-c',96],['card-b',92]]);
+  assert.deepEqual(result.items.map(({handle,score})=>[handle,score]),[['card-b',97],['card-c',96]]);
   assert.deepEqual(Object.keys(result.items[0]).sort(),['handle','reason','score']);
   f.sql.exec("UPDATE ai_match_pair_cache SET score=69 WHERE pool_scope='public' AND candidate_card_row_id='member:c'");
   assert.deepEqual((await read()).items.map(x=>x.handle),['card-b']);

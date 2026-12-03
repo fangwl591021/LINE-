@@ -276,17 +276,19 @@ async function listMarketPartners(db, actor, body) {
   return {items,limited:candidates.length>limit};
 }
 async function listMarketRecommendations(db, actor) {
-  const matches = await rows(db, `SELECT p.public_handle AS handle,h.score,h.reason
+  const matches = await rows(db, `SELECT handle,score,reason FROM (
+    SELECT p.public_handle AS handle,h.score,h.reason,
+      ROW_NUMBER() OVER(PARTITION BY p.public_handle ORDER BY h.score DESC,h.updated_at DESC,h.intent_hash) AS rank
     FROM (${publicDirectorySql()}) p
     JOIN card_contacts c ON c.row_id=p.public_handle
-    JOIN ai_match_pair_cache h ON h.candidate_card_row_id='member:'||p.peer
-      AND h.candidate_version=p.public_handle AND h.requester_user_id=?6
-      AND h.pool_scope='public' AND h.intent_hash=?7 AND h.result_source='ai'
+    JOIN ai_match_pair_cache h ON h.requester_user_id=?6 AND h.pool_scope='public' AND h.result_source='ai'
+      AND ((h.intent_hash=?7 AND h.candidate_card_row_id='member:'||p.peer AND h.candidate_version=p.public_handle)
+        OR (h.intent_hash<>?7 AND h.candidate_card_row_id=p.public_handle))
     WHERE typeof(h.score) IN ('integer','real') AND h.score BETWEEN 70 AND 100
       AND LENGTH(TRIM(h.reason))>=8 AND datetime(h.updated_at)>=datetime(c.updated_at)
       AND NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
         AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
-    ORDER BY h.score DESC,p.public_handle LIMIT 5`, ...directoryArgs(actor), DIRECTORY_MATCH_KEY);
+  ) WHERE rank=1 ORDER BY score DESC,handle LIMIT 5`, ...directoryArgs(actor), DIRECTORY_MATCH_KEY);
   return {items:matches.map(row=>({handle:row.handle,score:row.score,reason:text(row.reason).slice(0,500)}))};
 }
 async function marketPeer(db, actor, value) {

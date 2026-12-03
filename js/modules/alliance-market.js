@@ -3,6 +3,7 @@ import { createChatClient } from './member-chat.js?v=17';
 let proactiveCache;
 let strategistMusicEnabled = false;
 const HIGH_MATCH_SCORE = 70;
+const isHighScore = score => Number.isFinite(score) && score>=HIGH_MATCH_SCORE && score<=100;
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -88,8 +89,8 @@ function strategistRules() {
   section.setAttribute('aria-label','配對規則');
   const rules = element('ul');
   for (const text of [
-    '留空時，主動推薦優先顯示 70 分以上的合作對象，按匹配分數排列。',
-    '只顯示會員本人公開且開放聯絡的名片。',
+    '留空時，顯示 70 分以上的公開配對與自己的收藏配對，依分數排序。',
+    '公開推薦使用本人公開且開放聯絡的名片。你的收藏僅自己可見。',
     '有輸入時依你的需求配對。智慧配對沒有結果時，會接著搜尋相關公開名片。'
   ]) rules.append(element('li',text));
   section.append(element('h4','配對規則'),rules);
@@ -169,6 +170,21 @@ function scoredMatches(result) {
   else if (result.aiFailed) notice = 'AI 暫時無法完成分析，已改用規則與既有配對結果。';
   else if (result.fallback) notice = '顯示既有與規則配對結果。';
   return {top:[...distinct.values()],notice};
+}
+
+async function readCollectionRecommendations() {
+  const response = await window.readCollectedMatchCards();
+  const cards = Array.isArray(response) ? response : response?.data;
+  if (response?.success===false || !Array.isArray(cards)) throw Error('暫時無法讀取自己的收藏名片。');
+  return cards.flatMap(card => {
+    const match = card?.aiMatch;
+    const name = card?.name || card?.['姓名'] || card?.englishName || card?.['英文名'];
+    if (!card?.rowId || !name || match?.status!=='completed' || !isHighScore(match.score) || !['ai','rules'].includes(match.source)) return [];
+    return [{
+      name,company:card.companyName || card['公司名稱'],title:card.title || card['職稱'],
+      score:Math.round(match.score),reason:match.reason,collection:card
+    }];
+  }).sort((a,b)=>b.score-a.score).slice(0,5);
 }
 
 window.openAllianceMarket = function(parent) {
@@ -331,14 +347,20 @@ window.openAllianceMarket = function(parent) {
     const heading = element('div','','market-recommend-heading');
     heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',match.score===undefined?'公開名片':`${match.score}%`,'market-score'));
     card.append(heading);
+    if (match.collection || match.score!==undefined) card.append(element('p',match.collection?'我的收藏 · 僅自己可見':'公開名片'));
     const business = [match.company,match.title].filter(Boolean).join('・');
     if (business) card.append(element('p',business));
     const analysis = element('div','','market-recommend-analysis');
-    analysis.append(element('h5','合作分析'),element('p',match.reason || '這張公開名片的資料有限，可以先確認對方的服務範圍與合作意願。'));
+    analysis.append(element('h5','合作分析'),element('p',match.reason || '可查看名片上的服務資料，再確認合作意願。'));
     if (match.offer) analysis.append(element('h5','對方公開服務'),element('p',match.offer));
     const buttons = element('div','','market-actions');
     const draft = need ? `你好，我在商盟集市看到你的名片。我正在找這方面的合作：${need}。想了解你的服務是否適合，方便聊聊嗎？` : undefined;
-    buttons.append(action('查看名片',() => openCard(match)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
+    if (match.collection) buttons.append(action('查看收藏名片',() => {
+      if (!client?.current()) { dialog.close(); return; }
+      for (const popup of popups) if (popup.open) popup.close();
+      external(()=>window.openCardDetail?.(match.collection));
+    }));
+    else buttons.append(action('查看名片',() => openCard(match)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
     card.append(analysis,buttons);
     return card;
   }
@@ -404,11 +426,7 @@ window.openAllianceMarket = function(parent) {
       ranked.replaceChildren();
       const isPlatformAdmin = window.userRole==='admin' || window.currentUser?.role==='admin';
       const canScore = publicCard && (isPlatformAdmin || [true,'true',1,'1'].includes(own.poolEligible ?? own.pool_eligible));
-      if (automatic && !publicCard) {
-        status.textContent = '請先輸入想找的合作對象，或到「我的名片」確認名片已公開，再依名片推薦。';
-        return;
-      }
-      const brief = automatic ? proactiveBrief(own) : null;
+      const brief = automatic && publicCard ? proactiveBrief(own) : null;
       const query = brief?.need || need;
       const controller = new AbortController();
       const run = pending = {controller,automatic};
@@ -433,17 +451,25 @@ window.openAllianceMarket = function(parent) {
             throw error;
           }
         }))).filter(Boolean);
+        let collected = [], rankingNotice = '';
         if (automatic) {
-          const result = await chat.request('/market/recommendations');
+          const [publicRead,collectionRead] = await Promise.allSettled([
+            publicCard ? chat.request('/market/recommendations').then(result=>{
+              if (!checkResponse()) return [];
+              if (!Array.isArray(result.items)) throw Error('公開配對暫時無法讀取。');
+              const highScores = result.items.filter(match=>match?.handle && isHighScore(match.score))
+                .sort((a,b)=>b.score-a.score).slice(0,5);
+              return verifyCards(highScores);
+            }) : Promise.resolve([]),
+            readCollectionRecommendations()
+          ]);
           if (!checkResponse()) return;
-          if (!Array.isArray(result.items)) throw Error('暫時無法取得高分推薦，請稍後再試。');
-          const highScores = result.items.filter(match=>match?.handle && Number.isFinite(match.score) && match.score>=HIGH_MATCH_SCORE && match.score<=100)
-            .sort((a,b)=>b.score-a.score).slice(0,5);
-          const verified = await verifyCards(highScores);
-          if (!checkResponse()) return;
+          if (publicRead.status==='rejected') rankingNotice += '公開配對暫時無法讀取。';
+          if (collectionRead.status==='fulfilled') collected = collectionRead.value;
+          else rankingNotice += '收藏配對暫時無法讀取。';
+          const verified = publicRead.value || [];
           if (verified.length) {
-            status.textContent = `${verified.length} 位高分推薦，依匹配分數排序。`;
-            ranked.append(...verified.map((match,index)=>recommendationCard(match,index,need)));
+            showRankedRecommendations(verified,collected,rankingNotice);
             return;
           }
         }
@@ -459,13 +485,14 @@ window.openAllianceMarket = function(parent) {
             clearTimeout(timer);
           }
           if (!checkResponse()) return;
-          if (key && selection.top.some(match=>match.score>=HIGH_MATCH_SCORE)) proactiveCache = {key,selection,expires:Date.now()+600000};
+          if (key && selection.top.some(match=>isHighScore(match.score))) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
         const scored = selection?.top || [];
-        let matches = await verifyCards(automatic ? scored.filter(match=>match.score>=HIGH_MATCH_SCORE) : scored);
+        let matches = await verifyCards(automatic ? scored.filter(match=>isHighScore(match.score)) : scored);
         if (!checkResponse()) return;
-        if (automatic && !matches.length) {
-          status.textContent = `${selection?.notice || ''}目前沒有 70 分以上的公開配對。可輸入想找的專業或合作需求再分析。`;
+        if (automatic) {
+          if (matches.length || collected.length) showRankedRecommendations(matches,collected,rankingNotice);
+          else status.textContent = `${rankingNotice || selection?.notice || ''}目前沒有可顯示的 70 分以上配對。可輸入想找的專業或合作需求再分析。`;
           return;
         }
         if (!matches.length) {
@@ -495,6 +522,11 @@ window.openAllianceMarket = function(parent) {
           updateControls();
         }
       }
+    }
+    function showRankedRecommendations(publicMatches,collected,notice) {
+      const matches = [...publicMatches,...collected].sort((a,b)=>b.score-a.score);
+      status.textContent = `${notice}${matches.length} 位高分推薦，依匹配分數排序。`;
+      ranked.append(...matches.map((match,index)=>recommendationCard(match,index,'')));
     }
     form.onsubmit = event => {
       event.preventDefault();
