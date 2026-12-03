@@ -31,7 +31,10 @@ export function createChatClient({ base, isCurrent = () => true, fetcher = fetch
         const result = await response.json();
         if (!current()) throw Error('登入身分已變更，請重新開啟私訊');
         if (!response.ok || result?.success !== true) {
-          const error = Error(result?.error || '私訊暫時無法使用，請稍後重試'); error.status = response.status; throw error;
+          const error = Error(result?.error || '私訊暫時無法使用，請稍後重試');
+          error.status = response.status;
+          error.code = result?.code;
+          throw error;
         }
         return result;
       } catch (error) {

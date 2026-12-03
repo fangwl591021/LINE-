@@ -1,4 +1,4 @@
-import { createChatClient } from './member-chat.js?v=17';
+import { createChatClient } from './member-chat.js?v=19';
 
 let proactiveCache;
 let strategistMusicEnabled = false;
@@ -6,6 +6,7 @@ const HIGH_MATCH_SCORE = 70;
 const isHighScore = score => Number.isFinite(score) && score>=HIGH_MATCH_SCORE && score<=100;
 const MARKET_RETURN_KEY = 'points-pass-alliance-market-return';
 const MARKET_RETURN_VIEWS = ['hall','shops','strategist','strategist-hall','strategist-shops'];
+const PARTNER_MATCH_REQUIREMENTS = '合作對象須完成會員註冊，並建立、公開自己的電子名片及開放聯絡，才能進入公開配對。';
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -91,8 +92,9 @@ function strategistRules() {
   section.setAttribute('aria-label','配對規則');
   const rules = element('ul');
   for (const text of [
+    PARTNER_MATCH_REQUIREMENTS,
     '留空時，顯示 70 分以上的公開配對與自己的收藏配對，依分數排序。',
-    '公開推薦使用本人公開且開放聯絡的名片。你的收藏僅自己可見。',
+    '你的收藏僅自己可見。',
     '有輸入時依你的需求配對。智慧配對沒有結果時，會接著搜尋相關公開名片。'
   ]) rules.append(element('li',text));
   section.append(element('h4','配對規則'),rules);
@@ -462,6 +464,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     const heading = element('h4','推薦名單','market-strategist-results-title');
     const status = element('p','','market-strategist-status');
     status.setAttribute('role','status');
+    const nextStep = element('div','','market-actions');
+    nextStep.hidden = true;
     const inputError = element('p','','market-strategist-field-error');
     inputError.id = 'market-strategist-input-error';
     inputError.setAttribute('role','alert');
@@ -472,10 +476,25 @@ window.openAllianceMarket = function(parent, restored = {}) {
       if (pending?.automatic) updateControls('automatic');
     });
     const ranked = element('div','','market-results');
-    form.append(label,inputError,buttons,status);
+    form.append(label,inputError,buttons,status,nextStep);
     body.append(kongmingScene(box),form,strategistRules(),heading,ranked);
     attachStrategistMusic(box,header);
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
+    function showRequirement(code) {
+      const registration = code==='MEMBER_REQUIRED' || code==='REGISTRATION_REQUIRED';
+      if (!registration && code!=='OWN_CARD_REQUIRED') return false;
+      status.textContent = registration ? '請先完成會員註冊，才能使用諸葛神算配對。' : '請先建立或認領自己的電子名片，才能使用諸葛神算配對。';
+      const open = registration ? () => window.openProfileRegistrationPanel?.() : () => {
+        window.goPage?.('admin-settings');
+        window.focusMyECardSection?.();
+      };
+      nextStep.replaceChildren(action(registration?'前往會員註冊':'前往我的名片',() => {
+        box.close();
+        external(open);
+      }));
+      nextStep.hidden = false;
+      return true;
+    }
     function updateControls(mode = '') {
       const recommending = mode==='recommendation' || (mode==='automatic' && !input.value.trim());
       const searchingTypedNeed = mode==='manual' || mode==='recommendation';
@@ -494,11 +513,16 @@ window.openAllianceMarket = function(parent, restored = {}) {
       pending?.controller.abort();
       pending = null;
       updateControls();
+      nextStep.hidden = true;
+      ranked.replaceChildren();
+      if (window.currentUser?.isRegistered===false) {
+        showRequirement('REGISTRATION_REQUIRED');
+        return;
+      }
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
       const publicCard = ownId && own.visibility==='public';
       heading.textContent = automatic ? '推薦名單' : '分析結果';
-      ranked.replaceChildren();
       const isPlatformAdmin = window.userRole==='admin' || window.currentUser?.role==='admin';
       const canScore = publicCard && (isPlatformAdmin || [true,'true',1,'1'].includes(own.poolEligible ?? own.pool_eligible));
       const brief = automatic && publicCard ? proactiveBrief(own) : null;
@@ -516,6 +540,10 @@ window.openAllianceMarket = function(parent, restored = {}) {
           if (!chat.current()) throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
           return true;
         };
+        if (!publicCard) {
+          await chat.request('/me');
+          if (!checkResponse()) return;
+        }
         let collected = [], rankingNotice = '';
         if (automatic) {
           const [publicRead,collectionRead] = await Promise.allSettled([
@@ -529,7 +557,10 @@ window.openAllianceMarket = function(parent, restored = {}) {
             readCollectionRecommendations()
           ]);
           if (!checkResponse()) return;
-          if (publicRead.status==='rejected') rankingNotice += '公開配對暫時無法讀取。';
+          if (publicRead.status==='rejected') {
+            if (showRequirement(publicRead.reason?.code)) return;
+            rankingNotice += '公開配對暫時無法讀取。';
+          }
           if (collectionRead.status==='fulfilled') collected = collectionRead.value;
           else rankingNotice += '收藏配對暫時無法讀取。';
           const verified = publicRead.value || [];
@@ -557,7 +588,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         if (!checkResponse()) return;
         if (automatic) {
           if (matches.length || collected.length) showRankedRecommendations(matches,collected,rankingNotice);
-          else status.textContent = `${rankingNotice || selection?.notice || ''}目前沒有可顯示的 70 分以上配對。可輸入想找的專業或合作需求再分析。`;
+          else status.textContent = `${rankingNotice || selection?.notice || ''}目前沒有可顯示的 70 分以上配對。可輸入合作需求再分析。${PARTNER_MATCH_REQUIREMENTS}`;
           return;
         }
         if (!matches.length) {
@@ -574,13 +605,13 @@ window.openAllianceMarket = function(parent, restored = {}) {
             return;
           }
           const emptyMessage = fallback.limited ? '本次搜尋範圍內沒有符合需求的公開名片。' : '目前找不到符合這項合作需求的公開名片。';
-          status.textContent = `${selection?.notice || ''}${emptyMessage}`;
+          status.textContent = `${selection?.notice || ''}${emptyMessage}${PARTNER_MATCH_REQUIREMENTS}`;
           return;
         }
         status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
         showStrategyCards(matches,need,recommendation);
       } catch (error) {
-        if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
+        if (current() && !showRequirement(error.code)) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
       } finally {
         if (pending===run) {
           pending = null;
