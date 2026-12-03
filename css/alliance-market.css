@@ -268,14 +268,15 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-detail-body { overflow:auto; padding:16px; overflow-wrap:anywhere; }
 .market-detail-body h4 { margin:0 0 8px; font-size:21px; }
 .market-detail-body p { margin:0 0 12px; white-space:pre-wrap; }
-.market-card-popup {
-  width:min(calc(100% - 24px),376px);
+.market-content-popup {
   border-color:#d9e1eb;
   background:#eef2f7;
 }
-.market-card-popup header { background:#fff; color:#182332; border-color:#d9e1eb; }
-.market-card-popup h3 { font:700 16px/1.4 system-ui,"Noto Sans TC",sans-serif; }
-.market-card-popup header button {
+.market-card-popup { width:min(calc(100% - 24px),376px); }
+.market-store-popup { width:min(calc(100% - 24px),680px); }
+.market-content-popup > header { background:#fff; color:#182332; border-color:#d9e1eb; }
+.market-content-popup > header h3 { font:700 16px/1.4 system-ui,"Noto Sans TC",sans-serif; }
+.market-content-popup > header button {
   width:44px;
   padding:0;
   border:0;
@@ -284,7 +285,8 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
   color:#fff;
   font:700 26px/1 system-ui,sans-serif;
 }
-.market-card-popup .market-detail-body { min-height:0; padding:0; overscroll-behavior:contain; }
+.market-content-popup > .market-detail-body { min-height:0; padding:0; overscroll-behavior:contain; }
+.market-store-popup .store-shop.shop-points-theme { min-height:0; padding:12px; background:#f4f7f6; }
 .market-card-popup main { min-height:0; }
 .market-card-popup main p { margin:6px 0 0; }
 .market-detail-body textarea {

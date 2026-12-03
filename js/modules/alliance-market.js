@@ -264,30 +264,32 @@ window.openAllianceMarket = function(parent, restored = {}) {
     search.value = '';
     $('.market-scroll').scrollTop = 0;
   }
-  function detail(titleText, closeLabel = '關閉', card = false) {
-    const box = element('dialog','',card ? 'market-detail market-card-popup' : 'market-detail');
+  function detail(titleText, closeLabel = '關閉', {kind, opener} = {}) {
+    const box = element('dialog','','market-detail');
+    if (kind) box.classList.add('market-content-popup',`market-${kind}-popup`);
     popups.add(box);
     box.setAttribute('aria-label',titleText);
     const heading = element('header');
     const close = action(closeLabel,() => box.close());
-    if (card) {
-      close.setAttribute('aria-label','關閉電子名片');
+    if (kind) {
+      close.setAttribute('aria-label',`關閉${titleText}`);
       close.setAttribute('autofocus','');
     }
     heading.append(element('h3',titleText),close);
     const body = element('div','','market-detail-body');
     box.append(heading,body);
-    box.addEventListener('close',() => { popups.delete(box); box.remove(); },{once:true});
+    box.addEventListener('close',() => {
+      popups.delete(box);
+      box.remove();
+      if (dialog.open && opener?.isConnected) opener.focus({preventScroll:true});
+    },{once:true});
     document.body.append(box);
     box.showModal();
     return { box,body,header:heading };
   }
   const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
   async function openElectronicCard(person, opener) {
-    const {box,body} = detail('電子名片','×',true);
-    box.addEventListener('close',() => {
-      if (dialog.open && opener.isConnected) opener.focus({preventScroll:true});
-    },{once:true});
+    const {box,body} = detail('電子名片','×',{kind:'card',opener});
     let cardClient;
     const current = () => dialog.open && box.open && (!cardClient || cardClient.current());
     try {
@@ -301,6 +303,19 @@ window.openAllianceMarket = function(parent, restored = {}) {
       },current);
     } finally {
       if (box.open && !current()) box.close();
+    }
+  }
+  async function openStorefront(shopId, opener) {
+    const {box,body} = detail('店面','×',{kind:'store',opener});
+    try {
+      const chat = getClient();
+      await window.mountStorefrontPopup(body,shopId,() => box.open && chat.current());
+    } catch (error) {
+      if (box.open) {
+        const status = element('p',error.message || '店面暫時無法載入。');
+        status.setAttribute('role','status');
+        body.replaceChildren(status);
+      }
     }
   }
   function openLetter(person, draft = '你好，我在商盟集市看到你的名片，想和你聊聊合作。') {
@@ -624,7 +639,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     if (person.summary) card.append(element('p',person.summary,'market-summary'));
     const buttons = element('div','','market-actions');
     buttons.append(action('查看名片',event => openElectronicCard(person,event.currentTarget)),action('遞合作帖',() => openLetter(person),'market-primary'));
-    if (person.shopId) buttons.append(action('看店面',() => external(() => window.openStoreShop?.('','','','store',person.shopId))));
+    if (person.shopId) buttons.append(action('看店面',event => openStorefront(person.shopId,event.currentTarget)));
     card.append(buttons);
     return card;
   }

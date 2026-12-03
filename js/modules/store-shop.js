@@ -73,8 +73,9 @@
     if(result.release_enabled!==true)return '全站網購交易尚未開放，顧客目前無法下單。店家收款設定已完成，請聯絡管理員確認。';
     return '';
   }
-  function mount(root, standalone, productId='', qrToken='', memberProduct='', section='', shopId='', initialPublicProductId='', applicationReview=null,initialCategory='') {
+  function mount(root, standalone, productId='', qrToken='', memberProduct='', section='', shopId='', initialPublicProductId='', applicationReview=null,initialCategory='',storefrontIsCurrent=null) {
     let shop=null, items=[], epoch=0, busy=false, productLimit=1, productCount=0, productNext='',managedShops=[],selectedManagementShop='';
+    const storefrontActive=()=>!storefrontIsCurrent||(root.isConnected&&storefrontIsCurrent());
     const initialProductSession=initialPublicProductId?{owner:window.currentUserProfile?.userId,role:window.userRole,token:window.liff?.getAccessToken?.()}:null;
     // New visit, new shuffle. Keep it for category/search/pagination in this mount.
     const discoverySeed=Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(16).padStart(8,'0')).join('');
@@ -144,18 +145,20 @@
       if(isCurrent())module.openStorePointOperationPopup({standalone,isCurrent,mode});
     }
     root.classList.add('store-shop');
-    root.innerHTML = `<nav class="shop-bar" aria-label="商城導覽"><button type="button" data-do="exit">返回首頁</button><button type="button" data-do="discover">找商品</button><button type="button" data-do="list">店家列表</button>${canManage()?'<button type="button" data-do="manage">商店設定</button>':''}</nav><h1>店家商城</h1><p class="shop-notice">店家可掃商品 QR 進入共用點數扣抵；須登入、確認顧客與折抵點數，才會送出交易。</p><p role="alert" aria-live="polite"></p><section class="shop-content"></section>`;
+    root.innerHTML = (storefrontIsCurrent ? '' : `<nav class="shop-bar" aria-label="商城導覽"><button type="button" data-do="exit">返回首頁</button><button type="button" data-do="discover">找商品</button><button type="button" data-do="list">店家列表</button>${canManage()?'<button type="button" data-do="manage">商店設定</button>':''}</nav><h1>店家商城</h1>`) + `<p class="shop-notice" ${storefrontIsCurrent?'hidden':''}>店家可掃商品 QR 進入共用點數扣抵；須登入、確認顧客與折抵點數，才會送出交易。</p><p role="alert" aria-live="polite"></p><section class="shop-content"></section>`;
     const content=root.querySelector('.shop-content'), alert=root.querySelector('[role=alert]');
     const initialProductCurrent=()=>!initialProductSession||(root.isConnected&&content.isConnected&&root.contains(content)&&window.currentPage==='store-shop'&&initialProductSession.owner===window.currentUserProfile?.userId&&initialProductSession.role===window.userRole&&initialProductSession.token===window.liff?.getAccessToken?.());
     root.classList.add('shop-lifestyle','shop-points-theme');
     for(const [id,file]of [['store-reference-shell-css','store-reference-shell'],['store-explore-view-css','store-explore-view'],['store-merchant-workbench-css','store-merchant-workbench']]){
       if(!document.getElementById(id)){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href='css/'+file+'.css?v='+(file==='store-reference-shell'?'3':'1');document.head.appendChild(link);}
     }
-    root.querySelector('h1').textContent='生活好店';
-    root.insertAdjacentHTML('afterbegin','<nav class="shop-home-return" aria-label="返回主首頁"><button type="button" data-do="exit"><span aria-hidden="true">‹</span>回主首頁</button></nav><header class="shop-brand"><button type="button" class="shop-brand-entry" data-do="point-operation" aria-label="點數通：開啟會員點數操作" aria-haspopup="dialog"><span aria-hidden="true" class="shop-brand-mark"><img src="assets/points-logo-transparent-20260916.png" width="1254" height="1254" alt="" decoding="async"></span><strong>點數通<small>讓點數流動，讓美好持續發生</small></strong></button><button data-do="points-view" class="points-view-switch" hidden></button></header>');
-    if(canMerchantHome())root.querySelector('.shop-brand').insertAdjacentHTML('beforeend',`<div class="shop-shell-tools"><button type="button" data-do="merchant-inbox" aria-label="開啟收件匣">${shellIcon('bell')}</button><button type="button" data-do="${canManage()?'manage':'registration'}" aria-label="${canManage()?'店家設定':'個人設定'}">${shellIcon('settings')}</button></div>`);
-    root.querySelector('.shop-notice').classList.add('shop-safety-note');
-    root.insertAdjacentHTML('beforeend',`<nav class="shop-bottom-nav" aria-label="商城主要導覽"><button data-do="points-home"><span aria-hidden="true">⌂</span>首頁</button><button data-do="find"><span aria-hidden="true">⌕</span>可用店家</button><button data-do="wallet" class="shop-bottom-qr"><span aria-hidden="true">▦</span>點數 QR</button><button data-do="spending-history"><span aria-hidden="true">▤</span>點數紀錄</button><button data-do="mine"><span aria-hidden="true">♙</span>我的</button></nav>`);
+    if(!storefrontIsCurrent){
+      root.querySelector('h1').textContent='生活好店';
+      root.insertAdjacentHTML('afterbegin','<nav class="shop-home-return" aria-label="返回主首頁"><button type="button" data-do="exit"><span aria-hidden="true">‹</span>回主首頁</button></nav><header class="shop-brand"><button type="button" class="shop-brand-entry" data-do="point-operation" aria-label="點數通：開啟會員點數操作" aria-haspopup="dialog"><span aria-hidden="true" class="shop-brand-mark"><img src="assets/points-logo-transparent-20260916.png" width="1254" height="1254" alt="" decoding="async"></span><strong>點數通<small>讓點數流動，讓美好持續發生</small></strong></button><button data-do="points-view" class="points-view-switch" hidden></button></header>');
+      if(canMerchantHome())root.querySelector('.shop-brand').insertAdjacentHTML('beforeend',`<div class="shop-shell-tools"><button type="button" data-do="merchant-inbox" aria-label="開啟收件匣">${shellIcon('bell')}</button><button type="button" data-do="${canManage()?'manage':'registration'}" aria-label="${canManage()?'店家設定':'個人設定'}">${shellIcon('settings')}</button></div>`);
+      root.querySelector('.shop-notice').classList.add('shop-safety-note');
+      root.insertAdjacentHTML('beforeend',`<nav class="shop-bottom-nav" aria-label="商城主要導覽"><button data-do="points-home"><span aria-hidden="true">⌂</span>首頁</button><button data-do="find"><span aria-hidden="true">⌕</span>可用店家</button><button data-do="wallet" class="shop-bottom-qr"><span aria-hidden="true">▦</span>點數 QR</button><button data-do="spending-history"><span aria-hidden="true">▤</span>點數紀錄</button><button data-do="mine"><span aria-hidden="true">♙</span>我的</button></nav>`);
+    }
     function setReferenceNavigation(mode='default'){
       const merchant=mode==='merchant',reference=mode!=='default';
       const entries=[
@@ -170,6 +173,7 @@
     function pageKind(kind) {
       clearHomeWallet?.();clearHomeWallet=null;
       root.dataset.shopView=kind;
+      if(storefrontIsCurrent)return;
       root.classList.toggle('shop-reference-mode',kind==='directory'||kind==='home'&&!!merchantView);
       setReferenceNavigation();
       const notice=root.querySelector?.('.shop-notice');if(notice)notice.hidden=false;
@@ -291,6 +295,7 @@
         }});
     }
     async function api(path='',data,privateRead=false) {
+      if(!storefrontActive())throw new Error('登入或頁面已變更');
       if(!base) throw new Error('商城服務網址尚未設定');
       const headers={};
       if(data || privateRead) {
@@ -305,6 +310,7 @@
       const target=path+(scoped?(path.includes('?')?'&':'?')+'shop='+encodeURIComponent(selectedManagementShop):salesScope?(path.includes('?')?'&':'?')+'managed_shop='+encodeURIComponent(selectedManagementShop):'');
       const response=await fetch(`${base}/v1/store-shop${target}`,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(reviewing?65000:path==='/polish-intro'?30000:15000)});
       const result=await response.json();
+      if(!storefrontActive())throw new Error('登入或頁面已變更');
       if(!response.ok||!result.success){const error=new Error(result.error||'商城操作失敗');error.code=result.code;error.status=response.status;error.review=result.review;throw error;}
       return result;
     }
@@ -726,8 +732,9 @@
       }
     }
     async function run(job) {
+      if(!storefrontActive())return;
       let requestVersion;
-      try { const pending=job();requestVersion=epoch;await pending; } catch(error) { if(initialProductSession&&(!initialProductCurrent()||(requestVersion!==undefined&&requestVersion!==epoch)))return;alert.textContent=error.name==='TimeoutError'?'連線逾時；若剛儲存，請重新載入確認結果，勿連續重送。':error.message; }
+      try { const pending=job();requestVersion=epoch;await pending; } catch(error) { if(!storefrontActive()||(initialProductSession&&(!initialProductCurrent()||(requestVersion!==undefined&&requestVersion!==epoch))))return;alert.textContent=error.name==='TimeoutError'?'連線逾時；若剛儲存，請重新載入確認結果，勿連續重送。':error.message; }
     }
     root.onclick=event=>{
       const button=event.target.closest('[data-do]'); if(!button||!root.contains(button)||busy) return;
@@ -848,7 +855,16 @@
               }else selected=viewedShop?.id===button.dataset.id?{shop:viewedShop,products:viewedProducts}:await api(`?shop=${encodeURIComponent(button.dataset.id)}`);
             }
             const module=await import('./store-commerce.js?v=10&orderDetail=1');
-            if(version===epoch)await module.mountCommerce(content,{base,mode,shop:selected.shop,products:selected.products,selectedProductId:productId,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
+            const isCurrent=()=>version===epoch&&(storefrontIsCurrent?storefrontActive():window.currentPage==='store-shop');
+            if(storefrontIsCurrent&&!isCurrent())break;
+            if(version===epoch){
+              const checkout=module.mountCommerce(content,{base,mode,shop:selected.shop,products:selected.products,selectedProductId:productId,isCurrent});
+              if(storefrontIsCurrent&&mode==='checkout'){
+                const back=content.querySelector('[data-do="list"]');
+                if(back){back.dataset.do='view';back.dataset.id=selected.shop.id;back.textContent='← 返回店面';}
+              }
+              await checkout;
+            }
             break;
           }
           case 'sales': {
@@ -884,7 +900,7 @@
             }else target=button.parentElement;
             const version=epoch;
             const module=await import('./member-product-qr.js?v=2');
-            if(root.contains(target))await module.showMemberProductQr(target,id,()=>root.isConnected&&version===epoch);
+            if(storefrontActive()&&root.contains(target))await module.showMemberProductQr(target,id,()=>storefrontActive()&&root.isConnected&&version===epoch);
             break;
           }
           case 'dm-import': {
@@ -1065,6 +1081,14 @@
       });
     };
     const id=initialShopId;
+    if(storefrontIsCurrent){
+      void run(async()=>{
+        if(!isShopId(id))throw new Error('商城連結格式不正確');
+        try { await view(id); }
+        catch(error) { content.replaceChildren();throw error; }
+      });
+      return;
+    }
     if(!standalone)root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button data-do="online-orders">我的網路訂單</button>');
     if(canAdmin())root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button type="button" data-do="admin-stores">管理員・店家列表</button>');
     void run(async()=>{
