@@ -40,11 +40,7 @@ function kongmingScene() {
     artwork.append(image);
   }
   const caption = element('div','','market-kongming-caption');
-  const toggle = action('暫停動作',() => {
-    const paused = scene.toggleAttribute('data-paused');
-    toggle.textContent = paused ? '繼續動作' : '暫停動作';
-  },'market-kongming-toggle');
-  caption.append(element('strong','諸葛孔明'),element('small','依公開名片分析'),toggle);
+  caption.append(element('strong','諸葛孔明'),element('small','依公開名片分析'));
   scene.append(artwork,caption);
   return scene;
 }
