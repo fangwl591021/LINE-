@@ -89,7 +89,7 @@ function strategistRules() {
   for (const text of [
     '有輸入時依你的需求配對。留空時，主動推薦會參考你的公開名片。',
     '只顯示會員本人公開且開放聯絡的名片。',
-    '有輸入需求時，配對若沒有結果，會接著搜尋相關公開名片。沒有符合的人選就顯示查無結果。'
+    '智慧配對沒有結果或暫時無法完成時，會接著搜尋相關公開名片。沒有符合的人選就顯示查無結果。'
   ]) rules.append(element('li',text));
   section.append(element('h4','配對規則'),rules);
   return section;
@@ -136,7 +136,8 @@ function proactiveBrief(card) {
     try {
       const config = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const intent = config?.businessIntent;
-      const details = [['seek','希望找'],['offer','可提供'],['collaboration','合作方式']]
+      if (!compact(intent?.seek) && !compact(intent?.offer)) continue;
+      const details = [['seek','正在尋找'],['offer','可提供'],['collaboration','合作方式']]
         .map(([key,label]) => [label,compact(intent?.[key])])
         .filter(([,value]) => value)
         .map(([label,value]) => `${label}：${value}`);
@@ -357,7 +358,7 @@ window.openAllianceMarket = function(parent) {
     submit.type = 'submit';
     const recommend = action('主動推薦',() => {
       const need = input.value.trim();
-      void analyze(need,{automatic:!need});
+      void analyze(need,{automatic:!need,recommendation:true});
     });
     submit.setAttribute('aria-label','分析合作對象');
     recommend.setAttribute('aria-label','主動推薦');
@@ -381,41 +382,29 @@ window.openAllianceMarket = function(parent) {
     attachStrategistMusic(box,header);
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     function updateControls(mode = '') {
-      const recommendingFromCard = mode==='automatic' && !input.value.trim();
-      recommend.disabled = recommendingFromCard || mode==='manual';
-      submit.disabled = input.readOnly = mode==='manual';
-      recommend.textContent = recommendingFromCard ? '主動推薦中…' : '主動推薦';
+      const recommending = mode==='recommendation' || (mode==='automatic' && !input.value.trim());
+      const searchingTypedNeed = mode==='manual' || mode==='recommendation';
+      recommend.disabled = recommending || mode==='manual';
+      submit.disabled = input.readOnly = searchingTypedNeed;
+      recommend.textContent = recommending ? '主動推薦中…' : '主動推薦';
       submit.textContent = mode==='manual' ? '分析中…' : '分析合作對象';
-      recommend.setAttribute('aria-busy',String(recommendingFromCard));
+      recommend.setAttribute('aria-busy',String(recommending));
       submit.setAttribute('aria-busy',String(mode==='manual'));
     }
-    async function analyze(need,{automatic = false} = {}) {
+    async function analyze(need,{automatic = false,recommendation = false} = {}) {
       if (automatic ? pending : !need || (pending && !pending.automatic)) return;
       pending?.controller.abort();
       pending = null;
       updateControls();
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
+      const publicCard = ownId && own.visibility==='public';
       heading.textContent = automatic ? '推薦名單' : '分析結果';
       ranked.replaceChildren();
-      if (!ownId) {
-        status.textContent = '目前找不到本人名片，請重新開啟「我的名片」確認。';
-        return;
-      }
-      if (own.visibility!=='public') {
-        status.textContent = '你的名片目前未公開。請在「我的名片」確認公開設定。';
-        return;
-      }
-      // A platform admin can start a query. Candidate eligibility is still enforced by the public pool.
       const isPlatformAdmin = window.userRole==='admin' || window.currentUser?.role==='admin';
-      if (!isPlatformAdmin && ![true,'true'].includes(own.poolEligible)) {
-        const review = own.aiReviewStatus || own.ai_review_status;
-        const reviewMessage = {
-          passed:'你的名片已公開，請在「智能配對」查看還需補齊哪些配對條件。',
-          failed:'你的名片已公開，上次 AI 體檢未通過。請在「智能配對」查看原因。'
-        };
-        status.textContent = Object.hasOwn(reviewMessage,review)
-          ? reviewMessage[review] : '你的名片已公開，AI 體檢尚未完成。請在「智能配對」開啟名片體檢。';
+      const canScore = publicCard && (isPlatformAdmin || [true,'true',1,'1'].includes(own.poolEligible ?? own.pool_eligible));
+      if (automatic && !publicCard) {
+        status.textContent = '請先輸入想找的合作對象，或到「我的名片」確認名片已公開，再依名片推薦。';
         return;
       }
       const brief = automatic ? proactiveBrief(own) : null;
@@ -423,12 +412,13 @@ window.openAllianceMarket = function(parent) {
         status.textContent = '請在「我的名片」補上業務需求或公開服務，或在上方輸入需求開始分析。';
         return;
       }
+      const query = brief?.need || need;
       const controller = new AbortController();
       const run = pending = {controller,automatic};
-      updateControls(automatic ? 'automatic' : 'manual');
-      const timer = setTimeout(() => controller.abort(),25000);
+      updateControls(automatic ? 'automatic' : recommendation ? 'recommendation' : 'manual');
       const current = () => box.open && pending===run;
-      status.textContent = automatic ? `正在依${brief.source}推薦合作對象…` : '正在分析公開名片的合作契合度…';
+      const source = brief ? `依${brief.source}推薦。` : '';
+      status.textContent = brief ? `正在依${brief.source}推薦合作對象…` : '正在搜尋符合需求的合作對象…';
       try {
         const chat = getClient();
         const checkResponse = () => {
@@ -436,12 +426,19 @@ window.openAllianceMarket = function(parent) {
           if (!chat.current()) throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
           return true;
         };
-        const key = automatic ? JSON.stringify([window.currentUserProfile.userId,ownId,brief.need]) : '';
+        const key = automatic && canScore ? JSON.stringify([window.currentUserProfile.userId,ownId,query]) : '';
         let selection = key && proactiveCache?.key===key && proactiveCache.expires>Date.now() ? proactiveCache.selection : null;
-        if (!selection) {
-          selection = scoredMatches(await requestMatches(brief?.need || need,ownId,controller.signal));
+        if (canScore && !selection) {
+          const timer = setTimeout(() => controller.abort(),10000);
+          try {
+            selection = scoredMatches(await requestMatches(query,ownId,controller.signal));
+          } catch {
+            selection = {top:[],notice:'智慧配對暫時無法完成。'};
+          } finally {
+            clearTimeout(timer);
+          }
           if (!checkResponse()) return;
-          if (key) proactiveCache = {key,selection,expires:Date.now()+600000};
+          if (key && selection.top.length) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
         const verifyCards = async entries => (await Promise.all(entries.map(async match => {
           try {
@@ -453,38 +450,30 @@ window.openAllianceMarket = function(parent) {
             throw error;
           }
         }))).filter(Boolean);
-        let matches = await verifyCards(selection.top);
+        let matches = await verifyCards(selection?.top || []);
         if (!checkResponse()) return;
-        if (!matches.length && need) {
+        if (!matches.length) {
           heading.textContent = '公開名片結果';
           status.textContent = '正在搜尋相關的公開名片…';
-          const fallback = await chat.request('/market/partners',{query:need});
+          const fallback = await chat.request('/market/partners',{query});
           if (!checkResponse()) return;
           if (!Array.isArray(fallback.items)) throw Error('暫時無法確認公開名片，請稍後再試。');
           matches = await verifyCards(fallback.items.slice(0,5));
           if (!checkResponse()) return;
           if (matches.length) {
-            status.textContent = `從公開名片找到 ${matches.length} 位符合需求的合作對象。`;
+            status.textContent = `${source}${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
             ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
             return;
           }
-          if (fallback.limited) {
-            status.textContent = '本次搜尋範圍內沒有符合需求的公開名片。';
-            return;
-          }
-        }
-        if (!matches.length) {
-          const source = brief ? `依${brief.source}推薦。` : '';
-          status.textContent = `${source}${selection.notice}目前找不到符合這項合作需求的公開名片。`;
+          const emptyMessage = fallback.limited ? '本次搜尋範圍內沒有符合需求的公開名片。' : '目前找不到符合這項合作需求的公開名片。';
+          status.textContent = `${source}${selection?.notice || ''}${emptyMessage}`;
           return;
         }
-        const source = brief ? `依${brief.source}推薦。` : '';
         status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
         ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
       } catch (error) {
         if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
       } finally {
-        clearTimeout(timer);
         if (pending===run) {
           pending = null;
           updateControls();
