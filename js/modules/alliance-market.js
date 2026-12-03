@@ -260,27 +260,57 @@ window.openAllianceMarket = function(parent) {
     return { box,body,header:heading };
   }
   const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
+  function publicCardUrl(value, protocols) {
+    try {
+      const url = new URL(value);
+      return protocols.includes(url.protocol) && !url.username && !url.password ? url.href : '';
+    } catch { return ''; }
+  }
   async function openCard(person) {
     const {box,body} = detail('公開名片');
-    body.textContent = '讀取公開名片…';
+    body.textContent = '讀取電子名片…';
     try {
       const {card} = await readPublicCard(getClient(),person.handle);
       if (!box.open || !dialog.open) return;
-      body.replaceChildren(element('h4',card.name || person.name),element('p',[card.companyName,card.title].filter(Boolean).join('・')),
-        element('p',card.description || card.services));
-      const links = element('div','','market-actions');
-      for (const button of card.buttons || []) {
-        try {
-          const url = new URL(button.url);
-          if (!['https:','tel:','mailto:'].includes(url.protocol) || url.username || url.password) continue;
-          const link = element('a',button.label);
-          link.href = url.href;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          links.append(link);
-        } catch { /* Skip unavailable public contact links. */ }
+      const name = card.name || person.name;
+      const layout = ['landscape','portrait','square'].includes(card.layout) ? card.layout : 'landscape';
+      const publicCard = element('article','','market-business-card');
+      publicCard.dataset.layout = layout;
+      const imageUrl = publicCardUrl(card.imageUrl,['https:']);
+      if (imageUrl) {
+        const image = element('img','','market-business-card-image');
+        image.alt = name+'的電子名片';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error',() => image.remove(),{once:true});
+        image.src = imageUrl;
+        publicCard.append(image);
       }
-      if (links.children.length) body.append(links);
+      const copy = element('div','','market-business-card-copy');
+      copy.append(element('h4',name));
+      const identity = [card.companyName,card.department,card.title].filter(Boolean).join('・');
+      if (identity) copy.append(element('p',identity));
+      const introduction = card.description || card.services;
+      if (introduction) {
+        const paragraph = element('p',introduction,'market-business-card-description');
+        if (/^#[a-f\d]{6}$/i.test(card.descriptionColor || '')) paragraph.style.color = card.descriptionColor;
+        if (['left','center','right'].includes(card.descriptionAlign)) paragraph.style.textAlign = card.descriptionAlign;
+        copy.append(paragraph);
+      }
+      const links = element('div','','market-actions market-business-card-links');
+      for (const button of card.buttons || []) {
+        const href = publicCardUrl(button.url,['https:','tel:','mailto:']);
+        if (!href) continue;
+        const link = element('a',button.label);
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        if (/^#[a-f\d]{6}$/i.test(button.color || '')) link.style.setProperty('--card-button',button.color);
+        links.append(link);
+      }
+      if (links.children.length) copy.append(links);
+      publicCard.append(copy);
+      body.replaceChildren(publicCard);
     } catch (error) { if (box.open) body.textContent = error.message; }
   }
   function openLetter(person, draft = '你好，我在商盟集市看到你的名片，想和你聊聊合作。') {
