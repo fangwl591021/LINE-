@@ -195,6 +195,7 @@ window.openAllianceMarket = function(parent) {
   dialog.innerHTML = `
     <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2></header>
     <div class="market-scroll">
+      <img class="market-teahouse" width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
         <div class="market-map" aria-label="集市地圖">
@@ -219,7 +220,7 @@ window.openAllianceMarket = function(parent) {
       </section>
     </div>`;
   const $ = selector => dialog.querySelector(selector);
-  const title = $('#market-title'), search = $('.market-search input'), map = $('[data-map]');
+  const title = $('#market-title'), teahouse = $('.market-teahouse'), search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const popups = new Set();
   let client, generation = 0, shops = false, query = '', cursor = '', loading = false;
@@ -239,6 +240,7 @@ window.openAllianceMarket = function(parent) {
   function showMap() {
     generation++;
     title.textContent = '商盟集市';
+    teahouse.hidden = true;
     map.hidden = false;
     results.hidden = true;
     search.value = '';
@@ -597,25 +599,36 @@ window.openAllianceMarket = function(parent) {
       if (ticket===generation) { loading = false; more.disabled = false; }
     }
   }
-  function enter(onlyShops) {
+  function applyFilters(onlyShops) {
     shops = onlyShops;
     query = search.value.trim();
-    title.textContent = shops ? '好店街' : '名片會館';
-    map.hidden = true;
-    results.hidden = false;
     $('[data-all]').setAttribute('aria-pressed',String(!shops));
     $('[data-open]').setAttribute('aria-pressed',String(shops));
-    $('.market-scroll').scrollTop = 0;
     void load(true);
+  }
+  function enter(onlyShops) {
+    title.textContent = onlyShops ? '好店街' : '名片會館';
+    teahouse.hidden = onlyShops;
+    if (!onlyShops && !teahouse.hasAttribute('src')) {
+      teahouse.src = new URL('../../assets/alliance-market-teahouse-v1.webp',import.meta.url).href;
+    }
+    map.hidden = true;
+    results.hidden = false;
+    $('.market-scroll').scrollTop = 0;
+    applyFilters(onlyShops);
   }
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
   $('[data-shops]').onclick = () => enter(true);
   dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = openStrategist; });
-  $('[data-all]').onclick = () => enter(false);
-  $('[data-open]').onclick = () => enter(true);
+  $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters(false);
+  $('[data-open]').onclick = () => applyFilters(true);
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
-  $('.market-search').onsubmit = event => { event.preventDefault(); enter(results.hidden ? false : shops); };
+  $('.market-search').onsubmit = event => {
+    event.preventDefault();
+    if (results.hidden) enter(false);
+    else applyFilters(shops);
+  };
   more.onclick = () => load(false);
   dialog.addEventListener('cancel',event => {
     if (!results.hidden) { event.preventDefault(); showMap(); }
