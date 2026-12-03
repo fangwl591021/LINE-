@@ -692,14 +692,63 @@ function cardButtonUrlForWeb(url) {
 }
 
 async function renderStandaloneWebCardPage(webCardId, refId, netId) {
+  return renderElectronicCardPage(() => loadCardByPublicId(webCardId), refId, netId);
+}
+
+function marketCardMediaUrl(value, protocols) {
+  try {
+    const url = new URL(value);
+    return protocols.includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+
+async function loadMarketElectronicCard(webCardId) {
+  const token = liff.getAccessToken();
+  if (!token) throw new Error('請重新登入 LINE 後再查看名片。');
+  const base = window.Config?.WORKER_URL || WORKER_URL;
+  const url = new URL('/v1/member-chat/market/card',base);
+  url.searchParams.set('handle',webCardId);
+  const response = await fetch(url,{
+    headers:{Authorization:'Bearer '+token},
+    cache:'no-store',
+    signal:AbortSignal.timeout(18000)
+  });
+  const result = await response.json();
+  if (liff.getAccessToken()!==token) throw new Error('LINE 登入身分已變更，請重新開啟名片。');
+  if (!response.ok || !result.success || !result.card) throw new Error(result.error || '目前無法查看這張電子名片。');
+  const card = result.card;
+  const image = marketCardMediaUrl(card.imageUrl,['https:']);
+  return {
+    rowId:webCardId,name:card.name,companyName:card.companyName,title:card.title,services:card.services,
+    customConfig:{
+      layoutStyle:card.layout,imgUrl:image,imgUrlPortrait:image,imgUrlSquare:image,
+      desc:card.description,descColor:card.descriptionColor,descAlign:card.descriptionAlign,
+      buttons:(card.buttons || []).map(button=>({
+        l:button.label,c:button.color,u:marketCardMediaUrl(button.url,['https:','tel:','mailto:'])
+      })).filter(button=>button.u)
+    }
+  };
+}
+
+async function renderElectronicCardPage(loadCard, refId, netId, { market = false } = {}) {
   const app = document.getElementById('app') || document.body;
   const loadingScreen = document.getElementById('loading-screen');
   if (loadingScreen) loadingScreen.classList.add('hidden');
   document.body.classList.remove('home-page');
-  app.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-slate-500 shadow-sm">名片載入中...</div></main>';
+  let content = app;
+  if (market) {
+    app.innerHTML = '<header class="shrink-0 bg-white border-b border-slate-200 px-4 py-2"><a data-market-card-back class="inline-flex min-h-11 items-center rounded-xl px-3 font-bold text-slate-800">‹ 返回</a></header><div data-market-card-page class="min-h-0 flex-1 overflow-y-auto"></div>';
+    content = app.querySelector('[data-market-card-page]');
+    const back = app.querySelector('[data-market-card-back]');
+    back.href = new URL(location.pathname,location.origin).href;
+    if (document.referrer && new URL(document.referrer).origin===location.origin && history.length>1) {
+      back.onclick = event => { event.preventDefault(); history.back(); };
+    }
+  }
+  content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-slate-500 shadow-sm">名片載入中...</div></main>';
 
   try {
-    const card = await loadCardByPublicId(webCardId);
+    const card = await loadCard();
     if (!card) throw new Error('找不到這張名片');
     await window.CardLinksRuntime?.refresh(true);
 
@@ -736,7 +785,7 @@ async function renderStandaloneWebCardPage(webCardId, refId, netId) {
       return '<a href="' + window.escapeHTML(url) + '" target="_blank" rel="noopener" class="block w-full rounded-xl px-3 py-2 text-center text-white text-[14px] font-black shadow-sm" style="background:' + color + '">' + label + '</a>';
     }).join('');
 
-    app.innerHTML =
+    content.innerHTML =
       '<main class="min-h-screen bg-[#eef2f7] px-4 py-4">' +
         '<section class="max-w-[320px] mx-auto overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-md">' +
           '<div class="flex items-center justify-between gap-3 px-4 py-2 border-b border-slate-100 bg-white">' +
@@ -760,7 +809,7 @@ async function renderStandaloneWebCardPage(webCardId, refId, netId) {
     setTimeout(() => window.initSocialLikeWidget?.(cardId, netId || 'admin'), 0);
     return true;
   } catch (e) {
-    app.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-red-500 shadow-sm">' + window.escapeHTML(e.message || '名片載入失敗') + '</div></main>';
+    content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-red-500 shadow-sm">' + window.escapeHTML(e.message || '名片載入失敗') + '</div></main>';
     return false;
   }
 }
@@ -2972,7 +3021,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const webCardId = initialUrlParams.get('webCardId') || (
       initialUrlParams.get('web') === '1' ? initialUrlParams.get('shareCardId') : ''
     );
-    if (webCardId) {
+    const marketWebCard = webCardId && initialUrlParams.get('fromMarket') === '1';
+    if (webCardId && !marketWebCard) {
       await renderStandaloneWebCardPage(
         webCardId,
         initialUrlParams.get('ref') || '',
@@ -2996,6 +3046,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       } else {
         liff.login({ redirectUri: window.location.href });
       }
+      return;
+    }
+
+    if (marketWebCard) {
+      await renderElectronicCardPage(() => loadMarketElectronicCard(webCardId), '', 'admin', {market:true});
       return;
     }
 

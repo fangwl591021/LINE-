@@ -260,58 +260,13 @@ window.openAllianceMarket = function(parent) {
     return { box,body,header:heading };
   }
   const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
-  function publicCardUrl(value, protocols) {
-    try {
-      const url = new URL(value);
-      return protocols.includes(url.protocol) && !url.username && !url.password ? url.href : '';
-    } catch { return ''; }
-  }
-  async function openCard(person) {
-    const {box,body} = detail('公開名片');
-    body.textContent = '讀取電子名片…';
-    try {
-      const {card} = await readPublicCard(getClient(),person.handle);
-      if (!box.open || !dialog.open) return;
-      const name = card.name || person.name;
-      const layout = ['landscape','portrait','square'].includes(card.layout) ? card.layout : 'landscape';
-      const publicCard = element('article','','market-business-card');
-      publicCard.dataset.layout = layout;
-      const imageUrl = publicCardUrl(card.imageUrl,['https:']);
-      if (imageUrl) {
-        const image = element('img','','market-business-card-image');
-        image.alt = name+'的電子名片';
-        image.decoding = 'async';
-        image.referrerPolicy = 'no-referrer';
-        image.addEventListener('error',() => image.remove(),{once:true});
-        image.src = imageUrl;
-        publicCard.append(image);
-      }
-      const copy = element('div','','market-business-card-copy');
-      copy.append(element('h4',name));
-      const identity = [card.companyName,card.department,card.title].filter(Boolean).join('・');
-      if (identity) copy.append(element('p',identity));
-      const introduction = card.description || card.services;
-      if (introduction) {
-        const paragraph = element('p',introduction,'market-business-card-description');
-        if (/^#[a-f\d]{6}$/i.test(card.descriptionColor || '')) paragraph.style.color = card.descriptionColor;
-        if (['left','center','right'].includes(card.descriptionAlign)) paragraph.style.textAlign = card.descriptionAlign;
-        copy.append(paragraph);
-      }
-      const links = element('div','','market-actions market-business-card-links');
-      for (const button of card.buttons || []) {
-        const href = publicCardUrl(button.url,['https:','tel:','mailto:']);
-        if (!href) continue;
-        const link = element('a',button.label);
-        link.href = href;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        if (/^#[a-f\d]{6}$/i.test(button.color || '')) link.style.setProperty('--card-button',button.color);
-        links.append(link);
-      }
-      if (links.children.length) copy.append(links);
-      publicCard.append(copy);
-      body.replaceChildren(publicCard);
-    } catch (error) { if (box.open) body.textContent = error.message; }
+  function cardPageLink(person) {
+    const link = element('a','查看名片');
+    const url = new URL(location.pathname,location.origin);
+    url.searchParams.set('webCardId',person.handle);
+    url.searchParams.set('fromMarket','1');
+    link.href = url.href;
+    return link;
   }
   function openLetter(person, draft = '你好，我在商盟集市看到你的名片，想和你聊聊合作。') {
     const {box,body} = detail('遞合作帖');
@@ -403,7 +358,7 @@ window.openAllianceMarket = function(parent) {
       for (const popup of popups) if (popup.open) popup.close();
       external(()=>window.openCardDetail?.(match.collection));
     }));
-    else buttons.append(action('查看名片',() => openCard(match)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
+    else buttons.append(cardPageLink(match),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
     card.append(analysis,buttons);
     return card;
   }
@@ -596,7 +551,7 @@ window.openAllianceMarket = function(parent) {
     card.append(heading);
     if (person.summary) card.append(element('p',person.summary,'market-summary'));
     const buttons = element('div','','market-actions');
-    buttons.append(action('查看名片',() => openCard(person)),action('遞合作帖',() => openLetter(person),'market-primary'));
+    buttons.append(cardPageLink(person),action('遞合作帖',() => openLetter(person),'market-primary'));
     if (person.shopId) buttons.append(action('看店面',() => external(() => window.openStoreShop?.('','','','store',person.shopId))));
     card.append(buttons);
     return card;
