@@ -88,8 +88,8 @@ function strategistRules() {
   const rules = element('ul');
   for (const text of [
     '有輸入時依你的需求配對。留空時，主動推薦會參考你的公開名片。',
-    '只推薦本人公開、符合配對資格且開放聯絡的名片。',
-    '先核對專業，再按分數排序。沒有符合的人選，就顯示查無結果。'
+    '只顯示會員本人公開且開放聯絡的名片。',
+    '有輸入需求時，配對若沒有結果，會接著搜尋相關公開名片。沒有符合的人選就顯示查無結果。'
   ]) rules.append(element('li',text));
   section.append(element('h4','配對規則'),rules);
   return section;
@@ -317,6 +317,9 @@ window.openAllianceMarket = function(parent) {
     if ([401,403].includes(response.status) || /Access Denied.*(?:LINE|TOKEN|AUTHENTIC)/i.test(result?.error || '')) {
       throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
     }
+    if (response.ok && result?.success===false && result.error==='目前沒有可配對的公開名片') {
+      return {poolScope:'public',data:[]};
+    }
     if (!response.ok || result?.success!==true) throw Error(result?.error || '暫時無法分析，請稍後再試。');
     if (result.poolScope!=='public' || !Array.isArray(result.data)) throw Error('暫時無法確認公開配對名單，請稍後再試。');
     return result;
@@ -324,7 +327,7 @@ window.openAllianceMarket = function(parent) {
   function recommendationCard(match, index, need) {
     const card = element('article','','market-person');
     const heading = element('div','','market-recommend-heading');
-    heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',`${match.score}%`,'market-score'));
+    heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',match.score===undefined?'公開名片':`${match.score}%`,'market-score'));
     card.append(heading);
     const business = [match.company,match.title].filter(Boolean).join('・');
     if (business) card.append(element('p',business));
@@ -440,7 +443,7 @@ window.openAllianceMarket = function(parent) {
           if (!checkResponse()) return;
           if (key) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
-        const checked = await Promise.all(selection.top.map(async match => {
+        const verifyCards = async entries => (await Promise.all(entries.map(async match => {
           try {
             const {card} = await readPublicCard(chat,match.handle);
             if (!card?.name) return null;
@@ -449,9 +452,27 @@ window.openAllianceMarket = function(parent) {
             if (error.status===404) return null;
             throw error;
           }
-        }));
+        }))).filter(Boolean);
+        let matches = await verifyCards(selection.top);
         if (!checkResponse()) return;
-        const matches = checked.filter(Boolean);
+        if (!matches.length && need) {
+          heading.textContent = '公開名片結果';
+          status.textContent = '正在搜尋相關的公開名片…';
+          const fallback = await chat.request('/market/partners',{query:need});
+          if (!checkResponse()) return;
+          if (!Array.isArray(fallback.items)) throw Error('暫時無法確認公開名片，請稍後再試。');
+          matches = await verifyCards(fallback.items.slice(0,5));
+          if (!checkResponse()) return;
+          if (matches.length) {
+            status.textContent = `從公開名片找到 ${matches.length} 位符合需求的合作對象。`;
+            ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
+            return;
+          }
+          if (fallback.limited) {
+            status.textContent = '本次搜尋範圍內沒有符合需求的公開名片。';
+            return;
+          }
+        }
         if (!matches.length) {
           const source = brief ? `依${brief.source}推薦。` : '';
           status.textContent = `${source}${selection.notice}目前找不到符合這項合作需求的公開名片。`;
