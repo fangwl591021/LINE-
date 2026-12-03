@@ -75,12 +75,12 @@ try{
   await page.waitForTimeout(700);
   const registration=page.locator('#details-profile-registration');
   const summary=registration.locator('summary');
-  assert.equal(await registration.getAttribute('open'),null);
-  assert.equal(await registration.locator('#profile-name').isVisible(),false);
-  await summary.click();
+  assert.equal(await registration.getAttribute('open'),'');
   await registration.locator('#profile-name').waitFor();
   await summary.click();
   assert.equal(await registration.getAttribute('open'),null);
+  await summary.click();
+  await registration.locator('#profile-name').waitFor();
   const position=await page.locator('#member-cooperation-entry').evaluate(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right};});
   if(width===390)await page.screenshot({path:join(output,`member-entry-390-${layout}-synthetic.png`)});
   const computed=await page.evaluate(()=>({topDisplay:getComputedStyle(document.querySelector('#top-nav')).display,paddingTop:getComputedStyle(document.querySelector('#main')).paddingTop,shared:document.body.classList.contains('shared-front-banner-page')}));

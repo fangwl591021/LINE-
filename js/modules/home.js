@@ -130,7 +130,7 @@ const HomeModule = (function() {
     };
 
     window.handleHomeAvatarClick = function() {
-        window.openProfileRegistrationPanel?.({ expand: false });
+        window.openProfileRegistrationPanel?.();
     };
 
     function parseHomeBirthday_() {
@@ -416,14 +416,14 @@ const HomeModule = (function() {
         return homeInviteCache.promise;
     };
 
-    window.openProfileRegistrationPanel = function({ expand = true } = {}) {
+    window.openProfileRegistrationPanel = function() {
         if (typeof window.goPage === 'function') window.goPage('admin-settings');
         setTimeout(function() {
             if (window.currentPage !== 'admin-settings') return;
             if (typeof window.prepareRegistrationInputs === 'function') window.prepareRegistrationInputs();
             const details = document.getElementById('details-profile-registration');
             if (details) {
-                details.open = expand;
+                details.open = true;
                 try { details.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { details.scrollIntoView(); }
             }
         }, 80);

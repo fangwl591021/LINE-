@@ -100,15 +100,17 @@ test('profile alias leaves mall and retains original shared-banner state',()=>{
   assert.equal(f.apiCalls(),0);
 });
 
-test('leaving member settings collapses its existing profile details and preserves the input',()=>{
+test('member settings open the registration details on every visit and preserve the input',()=>{
   const f=fixture(),page=f.nodes.get('page-admin-settings');
-  const panel={id:'details-profile-registration',open:true,closest:selector=>selector==='#page-admin-settings'?page:null};
+  const panel={id:'details-profile-registration',open:false,closest:selector=>selector==='#page-admin-settings'?page:null};
   const name={id:'profile-name',value:'保留會員資料'};
   f.nodes.set('details-profile-registration',panel);
   f.nodes.set('profile-name',name);
-  f.go('profile');f.go('admin-settings');assert.equal(panel.open,true);
+  f.go('profile');assert.equal(panel.open,true);
+  f.go('home');assert.equal(panel.open,true);
+  panel.open=false;
   f.go('home');f.go('profile');
-  assert.equal(panel.open,false);
+  assert.equal(panel.open,true);
   assert.equal(name.value,'保留會員資料');
   assert.equal(f.apiCalls(),0);
 });
