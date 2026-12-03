@@ -90,10 +90,10 @@ export async function openRewardApplications({base,admin=false,target='',kind='r
   canvas.onpointermove=e=>{if(pointer!==e.pointerId||!stroke||busy||attempt)return;e.preventDefault();if(strokes.reduce((n,s)=>n+s.length,0)>=2500)return;stroke.push(point(e));ctx.clearRect(0,0,1000,400);drawSignature(ctx,strokes);};
   const end=e=>{if(e.pointerId!==pointer)return;if(stroke?.length<2)strokes.pop();pointer=null;stroke=null;};canvas.onpointerup=end;canvas.onpointercancel=end;
  }
- async function detail(id){const result=await api(adminPath()+'?'+new URLSearchParams({id,...(admin&&target?{target}:{})}));showRecord(result.application);}
- function showRecord(value){
+ async function detail(id){const result=await api(adminPath()+'?'+new URLSearchParams({id,...(admin&&target?{target}:{})}));showRecord(result.application,result.mailReady);}
+ function showRecord(value,mailReady=false){
   record=value;const s=record.snapshot;
-  shell('申請紀錄',`<p class="ra-note">${status(record.status)}。申請簽署完成不代表權限已開通。</p><button data-action="refresh">← 返回申請清單</button><button data-action="pdf" class="primary">下載已簽申請書 PDF</button><div data-download></div><small class="ra-copy">申請編號：${esc(record.id)}</small>${snapshotHtml(s)}<h3>簽署確認</h3>${Object.values(s.confirmations).map(v=>`<p>${esc(v)}</p>`).join('')}<canvas width="1000" height="400" aria-label="已保存的手寫簽名"></canvas><p>簽署時間：${esc(new Date(record.signed_at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))}</p><small class="ra-copy">內容校驗碼：${esc(record.content_sha256)}</small><p>${esc(s.assurance)}</p>${record.review_note?`<h3>審核說明</h3><p class="ra-copy">${esc(record.review_note)}</p>`:''}${admin&&record.status==='pending'?'<form data-form="review"><h3>平台審核</h3><label>審核說明（通過選填，不通過必填）<textarea name="note" maxlength="1000" rows="3"></textarea></label><button type="submit" name="decision" value="accepted">確認審核通過</button><button type="submit" name="decision" value="rejected">審核不通過</button><p>只記錄審核結果，不自動改角色、開通贈點或折抵權限，也不修改商品設定。審核後不可覆寫此筆結果。</p></form>':''}`);
+  shell('申請紀錄',`<p class="ra-note">${status(record.status)}。申請簽署完成不代表權限已開通。</p>${kind==='full'&&!admin?`<p class="ra-note">手機可直接瀏覽下方簽署紀錄。${mailReady?'已留 Email 的申請人可從通知連結回來查看。':'Email 通知尚未啟用。'}</p>`:''}<button data-action="refresh">← 返回申請清單</button><button data-action="pdf" class="primary">下載已簽申請書 PDF</button><div data-download></div><small class="ra-copy">申請編號：${esc(record.id)}</small>${snapshotHtml(s)}<h3>簽署確認</h3>${Object.values(s.confirmations).map(v=>`<p>${esc(v)}</p>`).join('')}<canvas width="1000" height="400" aria-label="已保存的手寫簽名"></canvas><p>簽署時間：${esc(new Date(record.signed_at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))}</p><small class="ra-copy">內容校驗碼：${esc(record.content_sha256)}</small><p>${esc(s.assurance)}</p>${record.review_note?`<h3>審核說明</h3><p class="ra-copy">${esc(record.review_note)}</p>`:''}${admin&&record.status==='pending'?'<form data-form="review"><h3>平台審核</h3><label>審核說明（通過選填，不通過必填）<textarea name="note" maxlength="1000" rows="3"></textarea></label><button type="submit" name="decision" value="accepted">確認審核通過</button><button type="submit" name="decision" value="rejected">審核不通過</button><p>只記錄審核結果，不自動改角色、開通贈點或折抵權限，也不修改商品設定。審核後不可覆寫此筆結果。</p></form>':''}`);
   drawSignature(dialog.querySelector('canvas').getContext('2d'),s.signing.strokes);
  }
  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
@@ -122,7 +122,7 @@ export async function openRewardApplications({base,admin=false,target='',kind='r
    }else if(formEl.dataset.form==='sign'){
     if(!attempt){const values=submittedValues;if(pointer!==null)throw Error('請完成簽名後再送出');const distance=strokes.reduce((sum,s)=>sum+s.slice(1).reduce((n,p,i)=>n+Math.hypot(p[0]-s[i][0],p[1]-s[i][1]),0),0);if(distance<80||strokes.reduce((n,s)=>n+s.length,0)<8)throw Error('請完整手寫簽名，不可空白或只點一下');attempt={preview_id:preview.preview_id,strokes:JSON.parse(JSON.stringify(strokes)),...Object.fromEntries(Object.keys(preview.snapshot.confirmations).map(k=>[k,values.get(k)==='on']))};}
     if(attempt.strokes.reduce((n,s)=>n+s.length,0)<8){attempt=null;throw Error('請完整手寫簽名');}
-    const result=await api('/submit',attempt);showRecord(result.application);
+    const result=await api('/submit',attempt);showRecord(result.application,result.mailReady);
    }else if(formEl.dataset.form==='review'){
     const note=String(submittedValues.get('note')||'').trim(),decision=submittedDecision;
     if(decision==='rejected'&&!note){formEl.elements.note.focus();throw Error('審核不通過時，請填寫原因');}

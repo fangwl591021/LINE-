@@ -43,6 +43,12 @@
 ## List navigation stability
 - During category/refresh/pagination reads, retain four category buttons and current selected kind; update only results. Keep the list dialog anchored, including empty/error states. Failed reads retain refresh and category navigation; account changes invalidate the dialog. CRM target UID remains attached to each category request.
 
+## 雙向完整版申請 Email
+
+- 會員註冊及資料維護可選填 Email。僅本人經當次 LINE 驗證後可讀寫，使用專用聯絡資料表。Email 不寫入簽署快照、公開名片、前端會員快取或推播內容。
+- 新簽署及其實際審核結果在原資料寫入時排入通知，每份申請、每類事件最多一次。未設定發信時保留待寄；寄出前重讀本人與信箱，信箱變更或身分失效會取消舊待寄。發信結果不明時以待查狀態保留，由服務紀錄確認後處理。
+- 寄件需要有權寄送給一般申請人信箱的 Cloudflare Email Sending、`FULL_APPLICATION_EMAIL` 綁定及 `FULL_APPLICATION_EMAIL_FROM`。寄件地址採 `no-reply@notify.smartmenu.tw`。通知信只含狀態與本人驗證連結。用提交申請的 LINE 帳號開啟後，手機可直接閱讀完整簽署紀錄。
+
 ## Explicit CRM plan action (2026-11-06)
 - The targeted CRM application dialog exposes a separate member plan selector/save action to authorized CRM administrators. It delegates to the existing CRM updateUserRole handler and role API; store is labeled 雙向完整版. Reward/redeem/user preserve their capabilities. Protected/noneditable accounts and untargeted/member signing dialogs do not offer this action.
 - Category navigation, signature submission and review still never change roles. Only explicit plan save may change the selected member role. Show success only after the existing handler updates the saved CRM state; failures/cancel retain the prior saved state. Reopening reads CRM state, not last selected application kind. Payments, qualification evidence, contract enrollment, settlement and signed snapshots stay separate.

@@ -27,6 +27,7 @@ import { handleCheckinChatDashboard } from './worker/checkin-chat-dashboard.mjs'
 import { handleRewardUnits } from './worker/reward-unit-directory.mjs';
 import { handleRewardApplications } from './worker/reward-applications.mjs';
 import { processApplicationAdminNotifications } from './worker/application-admin-notifications.mjs';
+import { deliverFullApplicationMail } from './worker/full-application-email.mjs';
 import { handlePartnerContracts } from './worker/partner-bonus-v2.mjs';
 import { handleIslandEntry } from './worker/island-entry.mjs';
 import { handleIslandVideoCard } from './worker/island-video-card.mjs';
@@ -599,6 +600,9 @@ export default {
         .catch(() => console.error('application_admin_notification_cron_failed'));
       if (ctx?.waitUntil) ctx.waitUntil(applications);
       else await applications;
+      const applicationMail = deliverFullApplicationMail(env).catch(() => console.error('full_application_mail_cron_failed'));
+      if (ctx?.waitUntil) ctx.waitUntil(applicationMail);
+      else await applicationMail;
       return;
     }
     if (controller?.cron === '*/15 18-20 * * *') {
