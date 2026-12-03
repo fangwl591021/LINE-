@@ -390,14 +390,23 @@ window.openAllianceMarket = function(parent, restored = {}) {
     if (result.poolScope!=='public' || !Array.isArray(result.data)) throw Error('暫時無法確認公開配對名單，請稍後再試。');
     return result;
   }
-  function recommendationCard(match, index, need) {
-    const card = element('article','','market-person');
-    const heading = element('div','','market-recommend-heading');
-    heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',match.score===undefined?'公開名片':`${match.score}%`,'market-score'));
-    card.append(heading);
-    if (match.collection || match.score!==undefined) card.append(element('p',match.collection?'我的收藏 · 僅自己可見':'公開名片'));
+  function recommendationCard(match, index, need, collapsible) {
+    const card = element(collapsible?'details':'article','','market-person');
+    const heading = element(collapsible?'summary':'div','','market-recommend-heading');
+    const name = `${index+1}. ${match.name}`;
     const business = [match.company,match.title].filter(Boolean).join('・');
-    if (business) card.append(element('p',business));
+    const body = collapsible ? element('div','','market-recommend-body') : card;
+    if (collapsible) {
+      card.classList.add('market-recommend-collapsible');
+      const identity = element('span','','market-recommend-identity');
+      identity.append(element('strong',name,'market-recommend-name'));
+      if (business) identity.append(element('small',business,'market-recommend-business'));
+      heading.append(identity);
+    } else heading.append(element('h4',name));
+    heading.append(element('strong',match.score===undefined?'公開名片':`${match.score}%`,'market-score'));
+    card.append(heading);
+    if (match.collection || match.score!==undefined) body.append(element('p',match.collection?'我的收藏 · 僅自己可見':'公開名片'));
+    if (business && !collapsible) body.append(element('p',business));
     const analysis = element('div','','market-recommend-analysis');
     analysis.append(element('h5','合作分析'),element('p',match.reason || '可查看名片上的服務資料，再確認合作意願。'));
     if (match.offer) analysis.append(element('h5','對方公開服務'),element('p',match.offer));
@@ -409,7 +418,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
       external(()=>window.openCardDetail?.(match.collection));
     }));
     else buttons.append(action('查看名片',event => openElectronicCard(match,event.currentTarget)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
-    card.append(analysis,buttons);
+    body.append(analysis,buttons);
+    if (collapsible) card.append(body);
     return card;
   }
   async function verifyCards(chat, entries) {
@@ -476,8 +486,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
       recommend.setAttribute('aria-busy',String(recommending));
       submit.setAttribute('aria-busy',String(mode==='manual'));
     }
-    function showStrategyCards(matches,need) {
-      ranked.replaceChildren(...matches.map((match,index) => recommendationCard(match,index,need)));
+    function showStrategyCards(matches,need,collapsible = false) {
+      ranked.replaceChildren(...matches.map((match,index) => recommendationCard(match,index,need,collapsible)));
     }
     async function analyze(need,{automatic = false,recommendation = false} = {}) {
       if (automatic ? pending : !need || (pending && !pending.automatic)) return;
@@ -560,7 +570,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
           if (!checkResponse()) return;
           if (matches.length) {
             status.textContent = `${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
-            showStrategyCards(matches,need);
+            showStrategyCards(matches,need,recommendation);
             return;
           }
           const emptyMessage = fallback.limited ? '本次搜尋範圍內沒有符合需求的公開名片。' : '目前找不到符合這項合作需求的公開名片。';
@@ -568,7 +578,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
           return;
         }
         status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
-        showStrategyCards(matches,need);
+        showStrategyCards(matches,need,recommendation);
       } catch (error) {
         if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
       } finally {
@@ -581,7 +591,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     function showRankedRecommendations(publicMatches,collected,notice) {
       const matches = [...publicMatches,...collected].sort((a,b)=>b.score-a.score);
       status.textContent = `${notice}${matches.length} 位高分推薦，依匹配分數排序。`;
-      showStrategyCards(matches,'');
+      showStrategyCards(matches,'',true);
     }
     async function restoreRecommendations(snapshot) {
       if (!Array.isArray(snapshot?.items)) {
@@ -605,7 +615,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         if (!need) matches.sort((a,b)=>b.score-a.score);
         heading.textContent = need ? '分析結果' : '推薦名單';
         status.textContent = matches.length ? `已恢復 ${matches.length} 位可查看的合作對象。` : '原名單目前沒有可查看的名片，可重新推薦。';
-        showStrategyCards(matches,need);
+        showStrategyCards(matches,need,!need);
       } catch (error) {
         if (current()) status.textContent = error.message || '暫時無法恢復推薦名單。';
       } finally {

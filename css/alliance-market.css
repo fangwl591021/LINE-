@@ -405,6 +405,39 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-recommend-heading { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
 .market-recommend-heading h4 { margin:0; font-size:19px; }
 .market-score { flex:none; color:#21523e; font-size:22px; }
+.market-recommend-collapsible { display:block; min-width:0; padding:0; }
+.market-recommend-collapsible > summary {
+  min-height:48px;
+  padding:8px 12px;
+  align-items:center;
+  border-radius:14px;
+  cursor:pointer;
+  list-style:none;
+}
+.market-recommend-collapsible > summary::-webkit-details-marker { display:none; }
+.market-recommend-collapsible > summary::after {
+  content:'';
+  flex:none;
+  width:8px;
+  height:8px;
+  margin-inline-end:2px;
+  border-inline-end:2px solid #38614d;
+  border-block-end:2px solid #38614d;
+  transform:rotate(45deg);
+}
+.market-recommend-collapsible[open] > summary::after { transform:rotate(225deg); }
+.market-recommend-identity { flex:1; min-width:0; }
+.market-recommend-name,.market-recommend-business {
+  display:block;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.market-recommend-name { color:#174131; font-size:16px; }
+.market-recommend-business { color:#4b6355; font-size:13px; }
+.market-recommend-collapsible[open] .market-recommend-identity > * { white-space:normal; overflow-wrap:anywhere; }
+.market-recommend-collapsible .market-score { font-size:16px; }
+.market-recommend-body { display:grid; gap:8px; padding:0 12px 12px; }
 .market-recommend-analysis { padding-top:8px; border-top:1px solid #d9c299; }
 .market-recommend-analysis h5 { margin:0; font-size:14px; font-weight:800; }
 .market-recommend-analysis p + h5 { margin-top:6px; }
