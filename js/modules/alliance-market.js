@@ -36,7 +36,7 @@ function kongmingScene() {
     const image = element('img','','market-kongming-'+part);
     image.alt = '';
     image.decoding = 'async';
-    image.src = new URL('../../assets/alliance-kongming-'+part+'.webp',import.meta.url).href;
+    image.src = new URL('../../assets/alliance-kongming-'+part+'-v2.webp',import.meta.url).href;
     artwork.append(image);
   }
   const caption = element('div','','market-kongming-caption');
