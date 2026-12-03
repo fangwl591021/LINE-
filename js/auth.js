@@ -730,7 +730,7 @@ async function loadMarketElectronicCard(webCardId) {
   };
 }
 
-async function renderElectronicCardPage(loadCard, refId, netId, { market = false } = {}) {
+async function renderElectronicCardPage(loadCard, refId, netId, { market = '' } = {}) {
   const app = document.getElementById('app') || document.body;
   const loadingScreen = document.getElementById('loading-screen');
   if (loadingScreen) loadingScreen.classList.add('hidden');
@@ -740,10 +740,9 @@ async function renderElectronicCardPage(loadCard, refId, netId, { market = false
     app.innerHTML = '<header class="shrink-0 bg-white border-b border-slate-200 px-4 py-2"><a data-market-card-back class="inline-flex min-h-11 items-center rounded-xl px-3 font-bold text-slate-800">‹ 返回</a></header><div data-market-card-page class="min-h-0 flex-1 overflow-y-auto"></div>';
     content = app.querySelector('[data-market-card-page]');
     const back = app.querySelector('[data-market-card-back]');
-    back.href = new URL(location.pathname,location.origin).href;
-    if (document.referrer && new URL(document.referrer).origin===location.origin && history.length>1) {
-      back.onclick = event => { event.preventDefault(); history.back(); };
-    }
+    const backUrl = new URL(location.pathname, location.origin);
+    backUrl.searchParams.set('marketReturn', market);
+    back.href = backUrl.href;
   }
   content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-slate-500 shadow-sm">名片載入中...</div></main>';
 
@@ -3050,7 +3049,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (marketWebCard) {
-      await renderElectronicCardPage(() => loadMarketElectronicCard(webCardId), '', 'admin', {market:true});
+      const view = initialUrlParams.get('marketView');
+      const market = ['hall', 'shops', 'strategist', 'strategist-hall', 'strategist-shops'].includes(view) ? view : 'hall';
+      await renderElectronicCardPage(() => loadMarketElectronicCard(webCardId), '', 'admin', { market });
       return;
     }
 
@@ -3505,6 +3506,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ✅ 先顯示首頁，不等資料載入
     if (!shareCardId && !claimCardId && !usedCachedUser) {
       window.goPage(wantsCardCoolList ? 'card' : 'home', true);
+    }
+    if (urlParams.has('marketReturn') && window.restoreAllianceMarket?.(urlParams.get('marketReturn'))) {
+      const clean = new URL(location.href);
+      clean.searchParams.delete('marketReturn');
+      history.replaceState(history.state, '', clean.href);
     }
 
     // ✅ 背景非同步載入，不阻塞首頁第一幀；一般首頁只載活動，不碰名片庫圖片。
