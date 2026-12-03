@@ -99,7 +99,7 @@ function attachStrategistMusic(box,header) {
   const audio = new Audio();
   audio.preload = 'none';
   audio.loop = true;
-  audio.src = new URL('../../assets/alliance-drums-at-dawn.mp3',import.meta.url).href;
+  audio.src = new URL('../../assets/alliance-market-walk.mp3',import.meta.url).href;
 
   function updateLabel() {
     toggle.textContent = audio.paused ? '播放配樂' : '關閉配樂';
