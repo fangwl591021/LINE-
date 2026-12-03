@@ -184,6 +184,7 @@
 .market-strategist form { padding-bottom:12px; border-bottom:1px solid #d9c299; }
 .market-strategist label { display:block; font-weight:800; }
 .market-strategist textarea { font-weight:400; }
+.market-strategist form .market-actions button:disabled { opacity:.65; }
 .market-strategist .market-strategist-results-title { margin:12px 0 4px; color:#174131; font-size:18px; }
 .market-strategist .market-strategist-status { margin:0 0 12px; color:#3e5548; }
 .market-strategist .market-strategist-status:empty { margin:0; }

@@ -250,21 +250,25 @@ window.openAllianceMarket = function(parent) {
     label.append(input);
     const submit = element('button','分析合作對象','market-primary');
     submit.type = 'submit';
-    const heading = element('h4','主動推薦','market-strategist-results-title');
+    const recommend = action('主動推薦',() => { void analyze('',{automatic:true}); });
+    const buttons = element('div','','market-actions');
+    buttons.append(recommend,submit);
+    const heading = element('h4','推薦名單','market-strategist-results-title');
     const status = element('p','','market-strategist-status');
     status.setAttribute('role','status');
     const ranked = element('div','','market-results');
-    form.append(label,submit);
+    form.append(label,buttons);
     body.append(kongmingScene(),form,heading,status,ranked);
     let pending;
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     async function analyze(need,{automatic = false} = {}) {
-      if (!automatic && (!need || (pending && !pending.automatic))) return;
+      if (automatic ? pending : !need || (pending && !pending.automatic)) return;
       pending?.controller.abort();
       pending = null;
+      recommend.disabled = false;
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
-      heading.textContent = automatic ? '主動推薦' : '分析結果';
+      heading.textContent = automatic ? '推薦名單' : '分析結果';
       ranked.replaceChildren();
       if (!ownId || own.visibility!=='public' || ![true,'true'].includes(own.poolEligible)) {
         status.textContent = '請先在「我的名片」完成公開與安全審核，再使用公開智慧配對。';
@@ -277,6 +281,7 @@ window.openAllianceMarket = function(parent) {
       }
       const controller = new AbortController();
       const run = pending = {controller,automatic};
+      recommend.disabled = true;
       submit.disabled = !automatic;
       input.readOnly = !automatic;
       const timer = setTimeout(() => controller.abort(),25000);
@@ -317,6 +322,7 @@ window.openAllianceMarket = function(parent) {
         clearTimeout(timer);
         if (pending===run) {
           pending = null;
+          recommend.disabled = false;
           submit.disabled = false;
           input.readOnly = false;
         }
