@@ -210,7 +210,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
   dialog.innerHTML = `
     <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2></header>
     <div class="market-scroll">
-      <img class="market-teahouse" width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
+      <img class="market-scene" data-teahouse width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
+      <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。" hidden>
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
         <div class="market-map" aria-label="集市地圖">
@@ -235,7 +236,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
       </section>
     </div>`;
   const $ = selector => dialog.querySelector(selector);
-  const title = $('#market-title'), teahouse = $('.market-teahouse'), search = $('.market-search input'), map = $('[data-map]');
+  const title = $('#market-title'), teahouse = $('[data-teahouse]'), shopStreet = $('[data-shop-street]');
+  const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const popups = new Set();
   let client, generation = 0, shops = false, query = '', cursor = '', loading = false;
@@ -256,6 +258,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     generation++;
     title.textContent = '商盟集市';
     teahouse.hidden = true;
+    shopStreet.hidden = true;
     map.hidden = false;
     results.hidden = true;
     search.value = '';
@@ -663,8 +666,11 @@ window.openAllianceMarket = function(parent, restored = {}) {
   function enter(onlyShops, filterShops = onlyShops) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
-    if (!onlyShops && !teahouse.hasAttribute('src')) {
-      teahouse.src = new URL('../../assets/alliance-market-teahouse-v1.webp',import.meta.url).href;
+    shopStreet.hidden = !onlyShops;
+    const scene = onlyShops ? shopStreet : teahouse;
+    if (!scene.hasAttribute('src')) {
+      const asset = onlyShops ? '../../assets/alliance-market-shop-street-v1.webp' : '../../assets/alliance-market-teahouse-v1.webp';
+      scene.src = new URL(asset,import.meta.url).href;
     }
     map.hidden = true;
     results.hidden = false;
