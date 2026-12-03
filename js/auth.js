@@ -813,9 +813,26 @@ function registrationBirthdayFromISO(value) {
   return String(rocYear).padStart(2, '0') + parts[2] + parts[3];
 }
 
+async function registrationEmailRequest(token, email) {
+  if (!token || window.liff?.getAccessToken?.()!==token) throw Error('請重新登入後儲存 Email');
+  const base = window.Config?.WORKER_URL || window.WORKER_URL;
+  const response = await fetch(new URL('/v1/full-applications/notification-email',base),{
+    method:email===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(email===undefined?{}:{'Content-Type':'application/json'})},
+    body:email===undefined?undefined:JSON.stringify({email}), cache:'no-store',signal:AbortSignal.timeout(12000)
+  });
+  const result = await response.json();
+  if (window.liff?.getAccessToken?.()!==token) throw Error('登入狀態已變更，請重新登入');
+  if (!response.ok || !result.success) throw Error(result.error || 'Email 資料暫時無法儲存');
+  return result.email;
+}
+
 window.submitRegistration = async function() {
   const name = document.getElementById('reg-name').value.trim();
   const phone = document.getElementById('reg-phone').value.trim();
+  const emailInput = document.getElementById('reg-email');
+  const email = emailInput?.value?.trim() || '';
+  if (email && !emailInput.reportValidity()) return;
+  const emailToken = email ? window.liff?.getAccessToken?.() : '';
   if (!name || !phone) return window.showToast('姓名與手機為必填', true);
   let birthday;
   try {
@@ -859,6 +876,10 @@ window.submitRegistration = async function() {
       try {
         localStorage.setItem('ACTMASTER_USER_' + payload.userId, JSON.stringify({ info: nextInfo, savedAt: Date.now() }));
       } catch (e) {}
+      if (email) {
+        try { await registrationEmailRequest(emailToken,email); }
+        catch (error) { throw Error('會員已建立，Email 尚未儲存。'+error.message); }
+      }
       window.showToast('會員資料已建立');
       setTimeout(() => window.location.reload(), 800);
       return;
@@ -881,6 +902,11 @@ window.saveProfileRegistration = async function(event, options = {}) {
   const userId = window.getSocialLikeActorId();
   const name = (document.getElementById('profile-name')?.value || '').trim();
   const phone = (document.getElementById('profile-phone')?.value || '').trim();
+  const emailInput = document.getElementById('profile-email');
+  const email = emailInput?.value?.trim() || '';
+  const saveEmail = Boolean(email || emailInput?.dataset?.emailEdited);
+  if (email && !emailInput.reportValidity()) return false;
+  const emailToken = saveEmail ? window.liff?.getAccessToken?.() : '';
   const industry = (document.getElementById('profile-industry')?.value || '').trim();
 
   if (!userId) { window.showToast('請先重新登入後再補完資料', true); return false; }
@@ -943,6 +969,17 @@ window.saveProfileRegistration = async function(event, options = {}) {
     try {
       localStorage.setItem('ACTMASTER_USER_' + userId, JSON.stringify({ info, savedAt: Date.now() }));
     } catch (e) {}
+    if (saveEmail) {
+      try {
+        const address = await registrationEmailRequest(emailToken,email);
+        if (!isCurrent()) return false;
+        if (emailInput.value.trim()===email) {
+          emailInput.value=address;
+          delete emailInput.dataset.emailEdited;
+          emailInput.dataset.loadedFor=window.currentUserProfile?.userId || '';
+        }
+      } catch (error) { throw Error('會員資料已更新，Email 尚未儲存。'+error.message); }
+    }
     window.showToast(action === 'registerUser' ? '會員資料已建立' : '會員資料已更新');
     return confirmed;
   } catch (e) {
@@ -954,6 +991,19 @@ window.saveProfileRegistration = async function(event, options = {}) {
       btn.innerHTML = originalHtml || '<span class="material-symbols-outlined text-[18px]">save</span> 建立 / 儲存會員資料';
     }
   }
+};
+
+window.loadMemberApplicationEmail = async function(input) {
+  const token = window.liff?.getAccessToken?.();
+  const owner = window.currentUserProfile?.userId;
+  if (!token || !owner || (input.dataset.loadedFor===owner)) return;
+  if (input.dataset.loadedFor) { input.value=''; delete input.dataset.emailEdited; }
+  try {
+    const email = await registrationEmailRequest(token);
+    if (owner!==window.currentUserProfile?.userId || input.dataset.emailEdited) return;
+    input.value = email;
+    input.dataset.loadedFor = owner;
+  } catch { /* Email may be filled or retried independently of profile loading. */ }
 };
 
 window.submitClaimRegistration = async function() {

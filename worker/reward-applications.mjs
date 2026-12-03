@@ -4,6 +4,7 @@ import {exactHardAdminWriteGate} from './store-admin-identity-proof.mjs';
 import {readJson, ShopError} from './store-shop.mjs';
 import {discountTerms,discountOptions,discountConfirmations,normalizeDiscountApplication} from './discount-application-definition.mjs';
 import {readHandSignTemplate,normalizeHandSignApplication,handSignConfirmations,handSignTemplateGate} from './hand-sign-application-definition.mjs';
+import {applicationEmailAddress,fullApplicationMailReady} from './full-application-email.mjs';
 const PATH='/v1/reward-applications';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UID=/^U[0-9a-f]{32}$/i;
@@ -97,6 +98,23 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  try{
   const route=url.pathname.slice(path.length);
+  if(kind==='full'&&route==='/notification-email'){
+   if(!['GET','POST'].includes(request.method))fail('不支援此操作',405);
+   if(url.search)fail('查詢條件不正確');
+   const {uid,db}=await member(request,env,fetcher);
+   if(request.method==='GET'){
+    const row=await db.prepare('SELECT email FROM member_application_emails WHERE owner_uid=?').bind(uid).first();
+    return reply({success:true,email:row?.email||''});
+   }
+   if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))fail('請使用 JSON 資料',415);
+   const data=await readJson(request,2048);keys(data,['email']);
+   const address=applicationEmailAddress(data.email);
+   if(typeof data.email!=='string'||(!address&&data.email!==''))fail('請填寫有效的 Email 地址');
+   if(address) await db.prepare(`INSERT INTO member_application_emails(owner_uid,email) VALUES(?,?)
+      ON CONFLICT(owner_uid) DO UPDATE SET email=excluded.email,updated_at=CURRENT_TIMESTAMP`).bind(uid,address).run();
+   else await db.prepare('DELETE FROM member_application_emails WHERE owner_uid=?').bind(uid).run();
+   return reply({success:true,email:address});
+  }
   if(kind==='partner' && ['/organization','/admin/organization'].includes(route)){
    if(request.method!=='GET') fail('僅提供組織查詢',405);
    const isAdminRoute=route==='/admin/organization';
@@ -126,7 +144,10 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
    if(!['','/admin'].includes(route))fail('不支援此操作',405);
    const id=url.searchParams.get('id'),target=url.searchParams.get('target')||'',after=url.searchParams.get('after')||'';
    if((id&&!UUID.test(id))||(after&&!UUID.test(after))||(target&&!UID.test(target)))fail('查詢編號不正確');
-   if(id){const row=await record(db,id);if(!row||(!admin&&row.owner_uid!==uid)||(target&&row.owner_uid!==target))fail('查無可讀取的申請',404);return reply({success:true,application:view(row)});}
+   if(id){
+    const row=await record(db,id);if(!row||(!admin&&row.owner_uid!==uid)||(target&&row.owner_uid!==target))fail('查無可讀取的申請',404);
+    return reply({success:true,application:view(row),...(kind==='full'&&!admin?{mailReady:fullApplicationMailReady(env)}:{})});
+   }
    const owner=admin?target:uid;
    const rows=(await db.prepare("SELECT a.id,a.unit_name,a.applicant_name,a.signed_at,COALESCE(r.decision,'pending') AS status FROM reward_applications a LEFT JOIN reward_application_reviews r ON r.application_id=a.id WHERE (?='' OR a.owner_uid=?) AND a.id>? ORDER BY a.id LIMIT 21").bind(owner,owner,after).all()).results;
    return reply({success:true,applications:rows.slice(0,20),next:rows.length>20?rows[19].id:''});
@@ -154,7 +175,7 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
   }
   if(route==='/submit'){
    const signing=normalizeSigning(data,consent),serialized=JSON.stringify(signing),old=await record(db,signing.preview_id);
-   if(old){if(old.owner_uid!==uid||old.request_json!==serialized)fail('此編號已送出不同內容，請重新開啟申請',409);return reply({success:true,application:view(old),replayed:true});}
+   if(old){if(old.owner_uid!==uid||old.request_json!==serialized)fail('此編號已送出不同內容，請重新開啟申請',409);return reply({success:true,application:view(old),replayed:true,...(kind==='full'?{mailReady:fullApplicationMailReady(env)}:{})});}
    const draft=await db.prepare('SELECT * FROM reward_application_previews WHERE owner_uid=? AND id=? AND expires_at>?').bind(uid,signing.preview_id,now).first();
    if(!draft)fail('預覽已失效或資料已變更，請重新預覽並簽名',409);
    const originalSnapshot=JSON.parse(draft.snapshot_json);
@@ -177,7 +198,7 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
     SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM reward_application_previews WHERE owner_uid=? AND id=? AND expires_at>?)${extraSql} ON CONFLICT(id) DO NOTHING`).bind(signing.preview_id,uid,snapshot.fields.unit_name,snapshot.fields.applicant_name,json,serialized,hash,now,uid,signing.preview_id,now,...extraArgs).run();
    if(result.success===false)throw Error('write unavailable');
    const saved=await record(db,signing.preview_id);if(!saved||saved.owner_uid!==uid||saved.request_json!==serialized)fail('申請內容已變更，請重新核對',409);
-   return reply({success:true,application:view(saved),replayed:!(result.meta?.changes>0)});
+   return reply({success:true,application:view(saved),replayed:!(result.meta?.changes>0),...(kind==='full'?{mailReady:fullApplicationMailReady(env)}:{})});
   }
   keys(data,['id','decision','note']);
   if(!UUID.test(data.id||'')||!['accepted','rejected'].includes(data.decision))fail('請選擇有效的審核結果');

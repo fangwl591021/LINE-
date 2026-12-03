@@ -426,6 +426,7 @@
 
         <div><label class="text-xs text-slate-500 font-bold ml-1">真實姓名</label><input id="reg-name" name="name" class="custom-input mt-1" type="text" autocomplete="name" autocapitalize="off" enterkeyhint="next" placeholder="例:王大明"></div>
         <div><label class="text-xs text-slate-500 font-bold ml-1">手機號碼</label><input id="reg-phone" name="tel" class="custom-input mt-1 font-mono" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" placeholder="09xxxxxxxx"></div>
+        <div><label for="reg-email" class="text-xs text-slate-500 font-bold ml-1">Email（選填）</label><input id="reg-email" name="email" class="custom-input mt-1" type="email" inputmode="email" maxlength="254" autocomplete="email" aria-describedby="reg-email-hint"><p id="reg-email-hint" class="text-xs text-slate-500 mt-1 ml-1">用於接收雙向完整版的簽署及審核通知。</p></div>
         <div><label class="text-xs text-slate-500 font-bold ml-1">主要業種</label><input id="reg-industry" name="organization-title" class="custom-input mt-1" type="text" autocomplete="organization-title" enterkeyhint="next" value="服務業" placeholder="例:保險、房仲、設計"></div>
         <div><label for="reg-birthday" class="text-xs text-slate-500 font-bold ml-1">出生年月日（民國）</label><input id="reg-birthday" name="birthday_roc" class="custom-input mt-1 font-mono text-slate-500" type="text" inputmode="numeric" maxlength="7" autocomplete="off" enterkeyhint="next" placeholder="例：591021、390305" aria-describedby="reg-birthday-hint"><p id="reg-birthday-hint" class="text-xs text-slate-500 mt-1 ml-1">直接填數字，例如 591021＝民國59年10月21日；100年起填7位數。</p></div>
         <label class="flex items-start gap-2 rounded-2xl bg-slate-50 border border-slate-100 px-3 py-3 text-[12px] font-bold text-slate-600 leading-relaxed">
@@ -589,6 +590,7 @@
           <div class="space-y-3 mt-3">
             <div><label class="text-xs text-slate-500 font-bold ml-1">真實姓名</label><input id="profile-name" class="custom-input mt-1" type="text"></div>
             <div><label class="text-xs text-slate-500 font-bold ml-1">手機號碼</label><input id="profile-phone" class="custom-input mt-1 font-mono" type="tel"></div>
+            <div><label for="profile-email" class="text-xs text-slate-500 font-bold ml-1">Email（選填）</label><input id="profile-email" name="email" class="custom-input mt-1" type="email" inputmode="email" maxlength="254" autocomplete="email" aria-describedby="profile-email-hint" onfocus="window.loadMemberApplicationEmail?.(this)" oninput="this.dataset.emailEdited='1'"><p id="profile-email-hint" class="text-xs text-slate-500 mt-1 ml-1">用於接收雙向完整版的簽署及審核通知。</p></div>
             <div><label class="text-xs text-slate-500 font-bold ml-1">主要業種</label><input id="profile-industry" class="custom-input mt-1" type="text"></div>
             <div><label for="profile-birthday" class="text-xs text-slate-500 font-bold ml-1">出生年月日（民國）</label><input id="profile-birthday" class="custom-input mt-1 font-mono text-slate-500" type="text" inputmode="numeric" maxlength="7" autocomplete="off" enterkeyhint="next" placeholder="例：591021、390305" aria-describedby="profile-birthday-hint"><p id="profile-birthday-hint" class="text-xs text-slate-500 mt-1 ml-1">直接填數字，例如 591021＝民國59年10月21日；100年起填7位數。</p></div>
             <label class="flex items-start gap-2 rounded-2xl bg-slate-50 border border-slate-100 px-3 py-3 text-[12px] font-bold text-slate-600 leading-relaxed">
@@ -3037,9 +3039,9 @@
 <script src="js/modules/store-richman.js?v=1"></script>
 <script src="js/modules/business-island.js?v=14"></script>
 <script src="js/modules/store-invite-route.js?v=1"></script>
-<script src="js/modules/store-shop-entry.js?v=80&org=1&publish=2&game=2&manage=1&richman=1&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&chat888=1&chat777=1&buyerOrders=1&orderFlex=1"></script>
+<script src="js/modules/store-shop-entry.js?v=80&org=1&publish=2&game=2&manage=1&richman=1&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&chat888=1&chat777=1&buyerOrders=1&orderFlex=1&applicationEmail=1"></script>
 <script src="js/modules/reward-applications-entry.js?v=6&contract=11511&tabs=2&reviewNote=2"></script>
-<script src="js/modules/member-cooperation-entry.js?v=4&contract=11511&tabs=2&reviewNote=2"></script>
+<script src="js/modules/member-cooperation-entry.js?v=4&contract=11511&tabs=2&reviewNote=2&applicationEmail=1"></script>
 <script src="js/modules/partner-contracts-entry.js?v=11510-3&signed=1&contract=11511r2&review=2&adminGrant=1"></script>
 <script src="js/shared/card-links.js?v=4"></script>
 <script src="js/modules/card-links-runtime.js?v=1"></script>
@@ -3096,7 +3098,7 @@
     </div>
   </dialog>
   <script src="js/modules/home-registration-guide.js?v=1"></script>
-  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=2&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1"></script>
+  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=2&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1&applicationEmail=1"></script>
 
     <script src="js/modules/card-page-banner-shortcuts.js?v=1.4&order=2"></script>
 </body>

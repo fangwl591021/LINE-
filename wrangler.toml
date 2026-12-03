@@ -18,7 +18,12 @@ database_id = "8a0107f9-000d-4810-b6bf-5d599b699195"
 binding = "IMG_BUCKET"
 bucket_name = "linengine"
 
+[[send_email]]
+name = "FULL_APPLICATION_EMAIL"
+allowed_sender_addresses = ["no-reply@notify.smartmenu.tw"]
+
 [vars]
+FULL_APPLICATION_EMAIL_FROM = "no-reply@notify.smartmenu.tw"
 CHECKIN_MALL_CARD_ENABLED = "true"
 # Online-only orders: durable at-most-once writes and exact mother ledger checks.
 # Rollback: set false to stop new redemptions; existing order returns remain usable.
