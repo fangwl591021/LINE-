@@ -2,6 +2,7 @@ import { createChatClient } from './member-chat.js?v=17';
 
 let proactiveCache;
 let strategistMusicEnabled = false;
+const HIGH_MATCH_SCORE = 70;
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -87,9 +88,9 @@ function strategistRules() {
   section.setAttribute('aria-label','配對規則');
   const rules = element('ul');
   for (const text of [
-    '有輸入時依你的需求配對。留空時，主動推薦會參考你的公開名片。',
+    '留空時，主動推薦優先顯示 70 分以上的合作對象，按匹配分數排列。',
     '只顯示會員本人公開且開放聯絡的名片。',
-    '智慧配對沒有結果或暫時無法完成時，會接著搜尋相關公開名片。沒有符合的人選就顯示查無結果。'
+    '有輸入時依你的需求配對。智慧配對沒有結果時，會接著搜尋相關公開名片。'
   ]) rules.append(element('li',text));
   section.append(element('h4','配對規則'),rules);
   return section;
@@ -408,17 +409,13 @@ window.openAllianceMarket = function(parent) {
         return;
       }
       const brief = automatic ? proactiveBrief(own) : null;
-      if (automatic && !brief) {
-        status.textContent = '請在「我的名片」補上業務需求或公開服務，或在上方輸入需求開始分析。';
-        return;
-      }
       const query = brief?.need || need;
       const controller = new AbortController();
       const run = pending = {controller,automatic};
       updateControls(automatic ? 'automatic' : recommendation ? 'recommendation' : 'manual');
       const current = () => box.open && pending===run;
       const source = brief ? `依${brief.source}推薦。` : '';
-      status.textContent = brief ? `正在依${brief.source}推薦合作對象…` : '正在搜尋符合需求的合作對象…';
+      status.textContent = automatic ? '正在找高分合作對象…' : '正在搜尋符合需求的合作對象…';
       try {
         const chat = getClient();
         const checkResponse = () => {
@@ -426,20 +423,6 @@ window.openAllianceMarket = function(parent) {
           if (!chat.current()) throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
           return true;
         };
-        const key = automatic && canScore ? JSON.stringify([window.currentUserProfile.userId,ownId,query]) : '';
-        let selection = key && proactiveCache?.key===key && proactiveCache.expires>Date.now() ? proactiveCache.selection : null;
-        if (canScore && !selection) {
-          const timer = setTimeout(() => controller.abort(),10000);
-          try {
-            selection = scoredMatches(await requestMatches(query,ownId,controller.signal));
-          } catch {
-            selection = {top:[],notice:'智慧配對暫時無法完成。'};
-          } finally {
-            clearTimeout(timer);
-          }
-          if (!checkResponse()) return;
-          if (key && selection.top.length) proactiveCache = {key,selection,expires:Date.now()+600000};
-        }
         const verifyCards = async entries => (await Promise.all(entries.map(async match => {
           try {
             const {card} = await readPublicCard(chat,match.handle);
@@ -450,8 +433,41 @@ window.openAllianceMarket = function(parent) {
             throw error;
           }
         }))).filter(Boolean);
-        let matches = await verifyCards(selection?.top || []);
+        if (automatic) {
+          const result = await chat.request('/market/recommendations');
+          if (!checkResponse()) return;
+          if (!Array.isArray(result.items)) throw Error('暫時無法取得高分推薦，請稍後再試。');
+          const highScores = result.items.filter(match=>match?.handle && Number.isFinite(match.score) && match.score>=HIGH_MATCH_SCORE && match.score<=100)
+            .sort((a,b)=>b.score-a.score).slice(0,5);
+          const verified = await verifyCards(highScores);
+          if (!checkResponse()) return;
+          if (verified.length) {
+            status.textContent = `${verified.length} 位高分推薦，依匹配分數排序。`;
+            ranked.append(...verified.map((match,index)=>recommendationCard(match,index,need)));
+            return;
+          }
+        }
+        const key = automatic && canScore && query ? JSON.stringify([window.currentUserProfile.userId,ownId,query]) : '';
+        let selection = key && proactiveCache?.key===key && proactiveCache.expires>Date.now() ? proactiveCache.selection : null;
+        if (canScore && query && !selection) {
+          const timer = setTimeout(() => controller.abort(),10000);
+          try {
+            selection = scoredMatches(await requestMatches(query,ownId,controller.signal));
+          } catch {
+            selection = {top:[],notice:'智慧配對暫時無法完成。'};
+          } finally {
+            clearTimeout(timer);
+          }
+          if (!checkResponse()) return;
+          if (key && selection.top.some(match=>match.score>=HIGH_MATCH_SCORE)) proactiveCache = {key,selection,expires:Date.now()+600000};
+        }
+        const scored = selection?.top || [];
+        let matches = await verifyCards(automatic ? scored.filter(match=>match.score>=HIGH_MATCH_SCORE) : scored);
         if (!checkResponse()) return;
+        if (automatic && !matches.length) {
+          status.textContent = `${selection?.notice || ''}目前沒有 70 分以上的公開配對。可輸入想找的專業或合作需求再分析。`;
+          return;
+        }
         if (!matches.length) {
           heading.textContent = '公開名片結果';
           status.textContent = '正在搜尋相關的公開名片…';
@@ -461,12 +477,12 @@ window.openAllianceMarket = function(parent) {
           matches = await verifyCards(fallback.items.slice(0,5));
           if (!checkResponse()) return;
           if (matches.length) {
-            status.textContent = `${source}${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
+            status.textContent = `${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
             ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
             return;
           }
           const emptyMessage = fallback.limited ? '本次搜尋範圍內沒有符合需求的公開名片。' : '目前找不到符合這項合作需求的公開名片。';
-          status.textContent = `${source}${selection?.notice || ''}${emptyMessage}`;
+          status.textContent = `${selection?.notice || ''}${emptyMessage}`;
           return;
         }
         status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
