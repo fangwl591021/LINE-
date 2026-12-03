@@ -6,7 +6,7 @@ const source=readFileSync(new URL('../js/modules/store-shop.js',import.meta.url)
 test('top navigation highlights the current destination only and clears previous selection',()=>{
  const buttons=['list','discover','manage','admin-stores','online-orders'].map(action=>({dataset:{do:action},attributes:{},classList:{toggle(key,active){this[key]=active;}},setAttribute(key,value){this.attributes[key]=value;}}));
  const bottom=['points-home','find','mine'].map(action=>({dataset:{do:action},attributes:{},setAttribute(key,value){this.attributes[key]=value;}})),notice={},root={dataset:{},classList:{toggle(key,active){this[key]=active;}},querySelector:()=>notice,querySelectorAll:selector=>selector.startsWith('.shop-bar')?buttons:bottom};
- let closed=0,navigationResets=0;const context={root,merchantView:false,setReferenceNavigation:()=>{navigationResets++;},clearHomeWallet:()=>{closed++;}};
+ let closed=0,navigationResets=0;const context={root,merchantView:false,storefrontIsCurrent:null,setReferenceNavigation:()=>{navigationResets++;},clearHomeWallet:()=>{closed++;}};
  const code=source.slice(source.indexOf('    function pageKind(kind)'),source.indexOf('    async function pointsHome('));
  vm.runInNewContext(code+';globalThis.choose=pageKind;',context);
  for(const [view,selected]of [['directory','list'],['discovery','discover'],['product',''],['manage','manage'],['home',''],['mine',''],['admin-stores','admin-stores'],['store',''],['directory','list']]){
@@ -16,6 +16,8 @@ test('top navigation highlights the current destination only and clears previous
  }assert.equal(closed,1);assert.equal(navigationResets,9);
  context.merchantView=true;context.choose('home');assert.equal(root.classList['shop-reference-mode'],true,'merchant home uses the reference shell');
  context.merchantView=false;context.choose('home');assert.equal(root.classList['shop-reference-mode'],false,'other home layouts do not inherit the merchant shell');
+ context.storefrontIsCurrent=()=>true;
+ context.choose('store');assert.equal(root.dataset.shopView,'store');assert.equal(navigationResets,11,'the storefront popup has no page navigation to reset');
 });
 
 test('visible discovery navigation offers settings only with the existing management gate',()=>{
