@@ -15,8 +15,8 @@ const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)
 test('member-area entry loads the alliance scene scripts', () => {
   assert.ok(entry?.includes('商盟征途'));
   assert.match(index,/details-profile-registration[\s\S]+?<button id="alliance-quest-entry"/);
-  assert.match(index,/src="js\/modules\/alliance-quest\.js\?v=2"/);
-  assert.match(index,/href="css\/alliance-quest\.css\?v=1"/);
+  assert.match(index,/src="js\/modules\/alliance-quest\.js\?v=3"/);
+  assert.match(index,/href="css\/alliance-quest\.css\?v=2"/);
 });
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
@@ -25,6 +25,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const page = await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true});
   const basePerson = { industry:'餐飲',joinedAt:'2026-12-01',full:false,referrals:0,fullReferrals:0,creditedDeals:0 };
   const payload = {
+    self:{...basePerson,name:'我的測試帳號',memberNumber:'20261202001',referrals:3,fullReferrals:2,creditedDeals:1},
     items:[{...basePerson,name:'若琳',shop:'青禾茶坊',full:true,referrals:12,fullReferrals:4,creditedDeals:3,publicCardId:'card-1',
       avatarUrl:'https://profile.line-scdn.net/avatar'}, {...basePerson,name:'志明'}, {...basePerson,name:'家豪',full:true}],
     nextPage:1
@@ -40,16 +41,37 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     window.token = 'token-1';
     window.Config = {WORKER_URL:'https://worker.fixture.test/'};
     window.liff = {isLoggedIn:() => Boolean(window.token),getAccessToken:() => window.token};
+    window.openExchangeZone = options => { window.exchangeOptions = options; };
     window.fetch = async (url, options) => {
       if (window.token !== options.headers.Authorization.slice(7)) throw Error('Wrong account');
+      if (url.pathname === '/v1/partner-applications/organization') {
+        window.organizationPath = url.pathname+url.search;
+        return Response.json({success:true,organization:{root:{name:data.self.name,number:data.self.memberNumber,children:[{name:'正式推薦人選',credited:true,children:[]}],hasChildren:true}}});
+      }
+      if (window.emptyInvites) return Response.json({...data,self:{...data.self,referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null});
       return Response.json(url.searchParams.has('page') ? {items:[{...data.items[1],name:'新夥伴'}],nextPage:null} : data);
     };
   },payload);
+  await page.addScriptTag({content:read('js/modules/contract-organization.js')});
   await page.addScriptTag({content:read('js/modules/alliance-quest.js')});
   const opener = page.locator('#alliance-quest-entry');
   await opener.tap();
+  await page.getByRole('heading',{name:'我的測試帳號'}).waitFor();
+  const mine = page.getByRole('button',{name:'我的征途'});
+  assert.equal(await mine.getAttribute('aria-pressed'),'true');
+  assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
+  assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','未完成','已完成']);
+  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['3','2','1']);
+  await page.getByRole('button',{name:'我的組織圖'}).tap();
+  const org = page.getByRole('dialog',{name:'我的組織圖'});
+  await org.getByText('正式推薦人選').waitFor();
+  assert.equal(await page.evaluate(()=>window.organizationPath),'/v1/partner-applications/organization?depth=3');
+  await org.getByRole('button',{name:'關閉 ×'}).tap();
+  await org.waitFor({state:'detached'});
+  assert.equal(await mine.getAttribute('aria-pressed'),'true');
+  await page.getByRole('button',{name:'若琳',exact:true}).tap();
   await page.getByText('青禾茶坊',{exact:true}).waitFor();
-  assert.deepEqual(await page.locator('.alliance-member-name').allTextContents(),['若琳','家豪','志明']);
+  assert.deepEqual(await page.locator('.alliance-member-name').allTextContents(),['我的征途','若琳','家豪','志明']);
   assert.match(await page.locator('[aria-current=step]').innerText(),/拓商/);
   for (const button of [page.getByRole('button',{name:'返回',exact:true}),page.getByRole('button',{name:'志明',exact:true})]) {
     assert.equal(await button.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
@@ -69,10 +91,13 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.match(await page.locator('.alliance-profile').innerText(),/志明/);
   assert.match(await page.locator('[aria-current=step]').innerText(),/結識/);
   assert.equal(await page.getByRole('link',{name:'查看會員名片',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'我的組織圖'}).count(),0);
   await page.getByRole('button',{name:'更多',exact:true}).tap();
   await page.getByRole('button',{name:'新夥伴',exact:true}).waitFor();
   await page.getByRole('button',{name:'家豪',exact:true}).tap();
   assert.match(await page.locator('[aria-current=step]').innerText(),/會盟/);
+  await mine.tap();
+  assert.equal(await mine.getAttribute('aria-pressed'),'true');
   await page.getByRole('button',{name:'返回',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
   assert.equal(await page.evaluate(() => document.activeElement.id),'alliance-quest-entry');
@@ -81,4 +106,11 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.evaluate(() => { window.token = 'token-2'; });
   await page.getByRole('button',{name:'志明',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
+  await page.evaluate(()=>{window.emptyInvites=true;});
+  await opener.tap();
+  await page.getByText('暫無邀約').waitFor();
+  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['0','0','0']);
+  await page.getByRole('button',{name:'我的訊息',exact:true}).tap();
+  await page.locator('dialog').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>window.exchangeOptions),{tab:'threads'});
 });

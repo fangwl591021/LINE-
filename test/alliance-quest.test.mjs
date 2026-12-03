@@ -10,7 +10,7 @@ function fixture(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec(`
-    CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT,role TEXT,industry TEXT,referrer_id TEXT,member_joined_at TEXT);
+    CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT,role TEXT,industry TEXT,referrer_id TEXT,member_joined_at TEXT,member_number TEXT);
     CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
     CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
     CREATE TABLE card_contacts(row_id TEXT,line_id TEXT,profile_user_id TEXT,owner_user_id TEXT,
@@ -21,7 +21,7 @@ function fixture(t) {
     CREATE TABLE line_oa_threads(thread_id TEXT,user_id TEXT,source_type TEXT,picture_url TEXT,updated_at TEXT);
   `);
   const add = (id,name,role='user',ref=1,date='2026-12-02') =>
-    sql.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?)').run('row-'+id,uid(id),name,role,'餐飲',uid(ref),date);
+    sql.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?,?)').run('row-'+id,uid(id),name,role,'餐飲',uid(ref),date,'20261202'+String(id).padStart(3,'0'));
   add(1,'邀約者','user',0);
   add(2,'開通夥伴','store',1,'2026-11-01');
   add(3,'已加入夥伴');
@@ -52,7 +52,9 @@ function fixture(t) {
   const env={ ACTMASTER_DB:{ prepare } };
   const fetcher = async (_,options) => {
     const token = options.headers.Authorization.split(' ')[1];
-    return token === 'expired' ? new Response(null,{status:401}) : Response.json({ userId:uid(Number(token)) });
+    return token === 'expired' ? new Response(null,{status:401}) : Response.json({
+      userId:uid(Number(token)),pictureUrl:'https://profile.line-scdn.net/own-avatar'
+    });
   };
   const api = (query='',token='1',method='GET') => handleAllianceQuest(new Request(path+query,{
     method, headers:token ? { Authorization:'Bearer '+token } : {}
@@ -93,5 +95,30 @@ test('requires a fresh LINE profile, disallows subject overrides, and preserves 
   assert.ok(first.items.every(item=>item.full));
   const next = await (await api('?page=1')).json();
   assert.deepEqual(next.items.map(item=>item.full),[true,true,true,true,true,true,false,false,false]);
+  assert.equal('self' in next,false);
   assert.equal(next.nextPage,null);
+});
+
+test('own stats follow verified aliases while empty invite lists still have a personal overview', async t => {
+  const {sql,api} = fixture(t);
+  sql.prepare("UPDATE users SET role='總管' WHERE line_id=?").run(uid(1));
+  sql.exec("INSERT INTO orders VALUES ('renewed','2026-12-02T05:00:00Z','paid','tenant_renewal_fee'), ('store','2026-12-03T05:00:00Z','paid','store')");
+  const confirm = sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES (?,?)');
+  for (const id of ['renewed','cancelled','store']) confirm.run(id,uid(11));
+  confirm.run('renewed',uid(1));
+  const before = sql.prepare('SELECT total_changes() n').get().n;
+  for (const token of ['1','11']) {
+    const {self} = await (await api('',token)).json();
+    assert.deepEqual(self,{
+      name:'邀約者',memberNumber:'20261202001',industry:'餐飲',shop:'',avatarUrl:'https://profile.line-scdn.net/own-avatar',
+      admin:true,full:false,joinedAt:'2026-12-02',referrals:4,fullReferrals:1,creditedDeals:1,lastPaidAt:'2026-12-02T05:00:00Z'
+    });
+  }
+  const other = await (await api('','10')).json();
+  assert.deepEqual(other.items,[]);
+  assert.equal(other.self.name,'另一組邀約者');
+  assert.equal(other.self.referrals,0);
+  assert.equal(other.self.creditedDeals,0);
+  assert.equal(other.self.lastPaidAt,'');
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
 });
