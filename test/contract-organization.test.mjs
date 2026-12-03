@@ -36,3 +36,17 @@ test('本人及管理員可依審核通過的簽署關係逐代讀取，排除�
  assert.equal((await self()).organization.root.children.length,0);
 });
 
+test('confirmed roster lines remain visible only in their roster and do not become credited deals', async t => {
+ const f=await handSignFixture(t);
+ f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
+ f.sql.exec("ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT; CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid); CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid)");
+ f.sql.prepare('INSERT INTO partner_org_roster VALUES(?,?,?,?,?)').run(REWARD,OTHER,REWARD,'合成','匯入；名冊推薦關係已確認：2026-12-03');
+ f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES(?,?)').run(OTHER,REWARD);
+ const view=()=>f.call('partner','/organization',undefined,'reward');
+ const first=(await view()).organization.root.children[0];
+ assert.equal(first.status,'roster_confirmed');assert.equal(first.credited,false);
+ assert.equal((await f.call('partner','/organization',undefined,'admin')).organization.root.children.length,0);
+ f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)').run(OTHER,ADMIN);
+ assert.equal((await view()).organization.root.children.length,0);
+});
+

@@ -1,5 +1,6 @@
 // Loaded only after an explicit click in Exchange Zone. No startup requests/storage.
 import { createChatPopups } from './member-chat-popups.js?v=3';
+import { createIslandPresence } from './business-island-presence.mjs?v=2';
 let active, closeActive;
 export function closeMemberChat(options) { return closeActive ? closeActive(options) : true; }
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -74,7 +75,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   if (container) modal.classList.add('mc-embedded');
   const client = createChatClient({ base, isCurrent: () => active === modal });
   if (!document.querySelector('link[data-member-chat]')) {
-    const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = new URL('../../css/member-chat.css?v=12', import.meta.url).href; style.dataset.memberChat = ''; document.head.append(style);
+    const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = new URL('../../css/member-chat.css?v=13', import.meta.url).href; style.dataset.memberChat = ''; document.head.append(style);
   }
   modal.setAttribute('aria-labelledby', 'mc-title');
   modal.innerHTML = `<header><button type="button" data-action="back">‹ 返回</button><h2 id="mc-title">會員私訊</h2><button type="button" data-action="close" aria-label="關閉會員私訊">×</button></header>
@@ -99,6 +100,16 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   let readFlight = null, receiveFailures = 0, opening = null;
   const seen = new Set();
   const valid = ticket => client.current() && ticket === generation && modal.open;
+  const badges = () => list.querySelectorAll('[data-mc-online]');
+  const presence = createIslandPresence({
+    client, endpoint:'/directory-presence',
+    isCurrent:()=>modal.open && alive(), isVisible:()=>ready,
+    getMembers:()=>view==='members' ? Array.from(badges(),badge=>({handle:badge.dataset.mcOnline})) : [],
+    onUpdate:rows=>{
+      const online = new Set(rows.filter(row=>row.onlineKnown && row.online).map(row=>row.handle));
+      for (const badge of badges()) badge.hidden = !online.has(badge.dataset.mcOnline);
+    }
+  });
   let selectedCoupon = null;
   const popups = createChatPopups({ client, getGuard: () => { const ticket = generation; return () => valid(ticket); } });
   function attachmentControls() {
@@ -126,7 +137,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   }
   function close() {
     if (active !== modal) return;
-    stop(); generation++; popups.close(); client.close(); active = null; closeActive = null;
+    stop(); generation++; presence.destroy(); popups.close(); client.close(); active = null; closeActive = null;
     document.removeEventListener('visibilitychange', visibility);
     window.removeEventListener('pagehide', close);
     modal.close(); modal.remove(); list.replaceChildren(); pending = null;
@@ -153,6 +164,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   }
   function visibility() {
     stop();
+    for (const badge of badges()) badge.hidden = true;
     if (!document.hidden && alive()) { const ticket = generation; void refresh(true).then(() => schedule(ticket)); }
   }
   function renderRows(items, append = false) {
@@ -163,7 +175,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
         return `<article class="mc-member-row">
           <div class="mc-member-summary">${chatAvatarHtml(row)}
             <span class="mc-contact-text"><strong>${name}</strong><span>${esc([row.company, row.title].filter(Boolean).join(' · '))}</span>${row.memberNumber ? `<small class="mc-member-number" title="會員識別編號；舊會員補編日期不一定為最初加入日">加入編號：${esc(row.memberNumber)}</small>` : ''}</span>
-            <span class="mc-contact-meta">${chatMatchHtml(row.match)}</span>
+            <span class="mc-contact-meta">${chatMatchHtml(row.match)}<small class="mc-online-badge" data-mc-online="${handle}" title="近期在點數通交流專區或人脈島活動" hidden>在線</small></span>
           </div>
           <div class="mc-member-actions">
             <button type="button" class="mc-contact" data-action="open" data-handle="${handle}" aria-label="站內私訊：${name}">站內私訊</button>
@@ -176,7 +188,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     }).join('');
     if (append) list.insertAdjacentHTML('beforeend', html);
     else list.innerHTML = html || `<p class="mc-empty">${view === 'members' ? '沒有符合的會員。已建立本人名片並接受新聯絡者即可被找到；不含自己或已封鎖的會員。' : '還沒有聊天，點「找會員」開始交流。'}</p>`;
-    if (view === 'members') bindChatAvatarImages(list);
+    if (view === 'members') { bindChatAvatarImages(list); presence.refresh(); }
   }
   function markRead(ticket) {
     if (document.hidden || !valid(ticket) || !newest || newest <= readThrough) return;
@@ -406,6 +418,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     try {
       const me = await client.request('/me'); if (!client.current() || !modal.open) return;
       ready = true; $('[data-accepting]').checked = me.accepting; $('[data-accepting]').disabled = false;
+      if (view !== 'members') presence.refresh();
       $('[data-notifications]').checked = me.notifications === true; $('[data-notifications]').disabled = false;
       $('[data-action="edit-line-contact"]').disabled = false;
       if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(threadId)) {

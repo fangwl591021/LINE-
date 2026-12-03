@@ -7,7 +7,7 @@ import { peerCard, ownCoupons, chatCoupon, SENDABLE_COUPON } from './member-chat
 import { directoryScoresSql, registerDirectoryMatching, directoryMatchState, runDirectoryMatchJobs } from './member-chat-matching.mjs';
 import {isMemberNumber} from './member-number.mjs';
 import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
-import { readIslandPresence, recordIslandPresence } from './member-chat-presence.mjs';
+import { readDirectoryPresence, readIslandPresence, recordDirectoryPresence, recordIslandPresence } from './member-chat-presence.mjs';
 import { IslandAccessError, requireIslandInteraction } from './island-interaction-access.mjs';
 import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
 const BASE = '/v1/member-chat';
@@ -279,14 +279,20 @@ async function marketLetter(db, actor, body) {
   const sent = await send(db,actor,room,{body:body.body,clientId:body.clientId},member.handle);
   return { ...sent, id:room.id };
 }
-async function memberPresence(db, actor, params, env) {
+async function memberPresence(db, actor, params, env, directory = false) {
   const raw = params.get('handles');
   if (typeof raw !== 'string' || raw.length > 20000) fail('INVALID_QUERY', '請重新載入島上狀態');
   let handles;
   try { handles = JSON.parse(raw); } catch { fail('INVALID_QUERY', '請重新選擇公開會員'); }
   if (!Array.isArray(handles) || !handles.length || handles.length > 100 || handles.some(handle => typeof handle !== 'string' || !handle || handle.length > 180 || /[/\\\u0000-\u001f\u007f]/.test(handle)) || new Set(handles).size !== handles.length) fail('INVALID_QUERY', '請選擇1至100位公開會員');
-  const eligible = await rows(db, `SELECT handle,peer FROM (${publicDirectorySql()}) WHERE handle IN (SELECT value FROM json_each(?7))`, ...directoryArgs(actor), JSON.stringify(handles));
-  const presence = await readIslandPresence(env, eligible), found = new Map(eligible.map(row => [text(row.handle), row]));
+  const source = directory ? `SELECT d.handle,d.peer FROM (${directorySql()}) d
+    JOIN card_contacts c ON c.row_id=d.handle WHERE ${uniqueCardMember('c')}
+      AND (SELECT count(*) FROM users WHERE line_id=d.avatar_line_id)=1
+      AND (SELECT count(*) FROM user_identity_links l WHERE l.status='active'
+        AND d.avatar_line_id IN (l.old_line_id,l.new_line_id))<=1` : publicDirectorySql();
+  const eligible = await rows(db, `SELECT handle,peer FROM (${source}) WHERE handle IN (SELECT value FROM json_each(?7))`, ...directoryArgs(actor), JSON.stringify(handles));
+  const presence = await (directory ? readDirectoryPresence : readIslandPresence)(env,eligible);
+  const found = new Map(eligible.map(row => [text(row.handle), row]));
   return { items: handles.filter(handle => found.has(handle)).map(handle => ({ handle, ...(presence.states.get(text(found.get(handle).peer)) || { online: false, onlineKnown: false }) })), presenceAvailable: presence.available };
 }
 async function directoryCard(db, actor, encodedHandle) {
@@ -417,23 +423,28 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const path = url.pathname.slice(BASE.length), params = url.searchParams;
     if (path === '/unread' && request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '未讀數量僅提供查詢', 405);
     const allowedParams = path === '/market' ? ['q','shops','after'] : path === '/market/card' ? ['handle'] :
-      path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : path === '/presence' && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
+      path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : ['/presence','/directory-presence'].includes(path) && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
     for (const key of params.keys()) if (!allowedParams.includes(key) || params.getAll(key).length !== 1) fail('INVALID_QUERY', '查詢條件不正確');
     const body = request.method === 'POST' ? await jsonBody(request) : {};
     let data;
     if (path === '/market' && request.method === 'GET') data = await listMarket(db, actor, params, env, fetcher);
     else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'));
     else if (path === '/market/letters' && request.method === 'POST') data = await marketLetter(db, actor, body);
-    else if (path === '/presence') {
+    else if (path === '/presence' || path === '/directory-presence') {
+      const directory = path === '/directory-presence';
       if (request.method === 'POST') {
         keys(body, []);
-        await requireIslandInteraction(db, actor);
-        const presence = await recordIslandPresence(env, actor);
-        if (!presence.available) fail('PRESENCE_UNAVAILABLE', '島上狀態暫時無法更新，仍可繼續交流', 503);
-        data = { heartbeat: true, retryAfterSeconds: presence.retryAfterSeconds };
+        if (!directory) await requireIslandInteraction(db, actor);
+        const optedOut = directory && (await statement(db,'SELECT accepting FROM member_chat_preferences WHERE member_id=?',actor.memberId).first())?.accepting === 0;
+        if (optedOut) data = { heartbeat:false, retryAfterSeconds:60 };
+        else {
+          const presence = await (directory ? recordDirectoryPresence : recordIslandPresence)(env,actor);
+          if (!presence.available) fail('PRESENCE_UNAVAILABLE', '在線狀態暫時無法更新，仍可繼續交流', 503);
+          data = { heartbeat: true, retryAfterSeconds: presence.retryAfterSeconds };
+        }
       } else {
         if (request.body !== null) fail('INVALID_BODY', '島上狀態查詢不接受資料內容');
-        data = await memberPresence(db, actor, params, env);
+        data = await memberPresence(db, actor, params, env,directory);
       }
     } else if (path === '/unread' && request.method === 'GET') {
       if (request.body !== null) fail('INVALID_BODY', '未讀數量查詢不接受資料內容');

@@ -17,7 +17,8 @@
       if(node.status==='reported') {
         card.classList.add('org-reported');
         card.append(label('small',node.number?'名冊推薦・待核對':'圖上稱呼・身分待核'));
-      } else card.append(label('small',node.credited ? '推薦成交已認列' : '契約推薦已確認'));
+      } else if(node.status==='roster_confirmed') card.append(label('small','名冊推薦已確認'));
+      else card.append(label('small',node.credited ? '推薦成交已認列' : '契約推薦已確認'));
     }
     li.append(card);
     if (node.children.length) {

@@ -739,6 +739,33 @@ function presenceStore() {
 }
 const presencePath = handles => '/presence?'+new URLSearchParams({handles:JSON.stringify(handles)});
 
+test('directory presence accepts visible chat members and respects opt-out, blocks, expiry and island scope', async t => {
+  const f = fixture(t), store = presenceStore();
+  f.env.ACTMASTER_KV = store.kv;
+  const endpoint = '/directory-presence';
+  const lookup = handles => endpoint+'?'+new URLSearchParams({handles:JSON.stringify(handles)});
+  f.sql.exec("UPDATE card_contacts SET visibility='private' WHERE row_id='card-b'");
+  assert.equal((await f.api(endpoint,{token:'b',data:{uid:B}})).code,'INVALID_FIELDS');
+  assert.equal((await f.api(endpoint,{token:'b',data:{}})).heartbeat,true);
+  assert.equal(store.puts[0].options.expirationTtl,180);
+  await f.api('/presence',{token:'c',data:{}});
+  assert.deepEqual((await f.api(lookup(['card-a','card-b','card-c','unknown']))).items,[
+    {handle:'card-b',online:true,onlineKnown:true},{handle:'card-c',online:true,onlineKnown:true}
+  ]);
+  assert.deepEqual((await f.api(presencePath(['card-b']))).items,[]);
+  assert.equal((await f.api(lookup(['card-b']),{token:''})).status,401);
+  f.sql.exec("INSERT INTO member_chat_blocks VALUES('b','a',CURRENT_TIMESTAMP)");
+  assert.deepEqual((await f.api(lookup(['card-b']))).items,[]);
+  f.sql.exec("DELETE FROM member_chat_blocks; INSERT INTO member_chat_preferences(member_id,accepting) VALUES('b',0)");
+  assert.equal((await f.api(endpoint,{token:'b',data:{}})).heartbeat,false);
+  assert.deepEqual((await f.api(lookup(['card-b']))).items,[]);
+  f.sql.exec("UPDATE member_chat_preferences SET accepting=1 WHERE member_id='b'");
+  store.values.set(store.puts[0].key,{v:1,seenAt:Date.now()-181000});
+  assert.deepEqual((await f.api(lookup(['card-b']))).items,[{handle:'card-b',online:false,onlineKnown:true}]);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.pushes.length,0);
+});
+
 test('island heartbeat only records the authenticated canonical actor and public presence never reorders keyset pages', async t => {
   const f=fixture(t),store=presenceStore();f.env.ACTMASTER_KV=store.kv;
   assert.deepEqual(await f.api('/presence',{token:'b',data:{}}),{status:200,success:true,heartbeat:true,retryAfterSeconds:60});
