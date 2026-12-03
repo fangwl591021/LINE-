@@ -1,6 +1,7 @@
 import { createChatClient } from './member-chat.js?v=17';
 
 let proactiveCache;
+let strategistMusicEnabled = true;
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -30,7 +31,41 @@ function avatar(person) {
   return span;
 }
 
-function kongmingScene() {
+function strategistSpeech(box) {
+  const profileName = window.currentUserProfile?.displayName;
+  const name = Array.from(typeof profileName==='string' ? profileName.trim().replace(/\s+/g,' ') : '').slice(0,24).join('');
+  const greeting = name ? `${name}，你好！` : '你好！';
+  const message = `${greeting}告訴我你想找哪一類合作對象，我會先核對專業，再依分數推薦。`;
+  const speech = element('p','','market-kongming-speech');
+  const spoken = element('span',message,'market-kongming-spoken');
+  const reserve = element('span',message,'market-kongming-reserve');
+  const visible = element('span','','market-kongming-typed');
+  reserve.setAttribute('aria-hidden','true');
+  visible.setAttribute('aria-hidden','true');
+  speech.append(spoken,reserve,visible);
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  if (reduceMotion.matches) {
+    visible.textContent = message;
+    return speech;
+  }
+  const letters = Array.from(message);
+  let frame,start;
+  function type(timestamp) {
+    if (!box.open) return;
+    start ??= timestamp;
+    const count = reduceMotion.matches ? letters.length : Math.min(letters.length,1+Math.floor((timestamp-start)/33));
+    visible.textContent = letters.slice(0,count).join('');
+    if (count<letters.length) frame = requestAnimationFrame(type);
+    else speech.removeAttribute('data-typing');
+  }
+  speech.setAttribute('data-typing','');
+  frame = requestAnimationFrame(type);
+  box.addEventListener('close',() => cancelAnimationFrame(frame),{once:true});
+  return speech;
+}
+
+function kongmingScene(box) {
   const scene = element('div','','market-kongming');
   const artwork = element('div','','market-kongming-art');
   artwork.setAttribute('aria-hidden','true');
@@ -42,9 +77,57 @@ function kongmingScene() {
     artwork.append(image);
   }
   const caption = element('div','','market-kongming-caption');
-  caption.append(element('strong','諸葛孔明'),element('small','依公開名片分析'));
+  caption.append(element('strong','諸葛神算'),strategistSpeech(box));
   scene.append(artwork,caption);
   return scene;
+}
+
+function strategistRules() {
+  const section = element('section','','market-strategist-rules');
+  section.setAttribute('aria-label','配對規則');
+  const rules = element('ul');
+  for (const text of [
+    '主動推薦參考你的公開名片，手動分析以你輸入的需求為準。',
+    '只推薦本人公開、符合配對資格且開放聯絡的名片。',
+    '先核對專業，再按分數排序。沒有符合的人選，就顯示查無結果。'
+  ]) rules.append(element('li',text));
+  section.append(element('h4','配對規則'),rules);
+  return section;
+}
+
+function attachStrategistMusic(box,header) {
+  const audio = new Audio();
+  audio.preload = 'none';
+  audio.loop = true;
+  audio.src = new URL('../../assets/alliance-drums-at-dawn.mp3',import.meta.url).href;
+
+  function updateLabel() {
+    toggle.textContent = audio.paused ? '播放配樂' : '關閉配樂';
+  }
+  function start() {
+    if (box.open && !document.hidden && strategistMusicEnabled) void audio.play().catch(updateLabel);
+  }
+  const toggle = action('播放配樂',() => {
+    strategistMusicEnabled = audio.paused;
+    if (strategistMusicEnabled) start();
+    else audio.pause();
+  },'market-strategist-music');
+  const onVisibility = () => {
+    if (document.hidden) audio.pause();
+    else start();
+  };
+  audio.addEventListener('play',updateLabel);
+  audio.addEventListener('pause',updateLabel);
+  document.addEventListener('visibilitychange',onVisibility);
+  header.classList.add('market-strategist-header');
+  header.insertBefore(toggle,header.querySelector('button'));
+  box.addEventListener('close',() => {
+    document.removeEventListener('visibilitychange',onVisibility);
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  },{once:true});
+  start();
 }
 
 function proactiveBrief(card) {
@@ -143,7 +226,7 @@ window.openAllianceMarket = function(parent) {
     box.addEventListener('close',() => { popups.delete(box); box.remove(); },{once:true});
     document.body.append(box);
     box.showModal();
-    return { box,body };
+    return { box,body,header:heading };
   }
   const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
   async function openCard(person) {
@@ -255,7 +338,7 @@ window.openAllianceMarket = function(parent) {
     return card;
   }
   function openStrategist() {
-    const {box,body} = detail('諸葛神算','‹ 返回');
+    const {box,body,header} = detail('諸葛神算','‹ 返回');
     body.classList.add('market-strategist');
     const form = element('form');
     form.noValidate = true;
@@ -286,7 +369,8 @@ window.openAllianceMarket = function(parent) {
     });
     const ranked = element('div','','market-results');
     form.append(label,inputError,buttons,status);
-    body.append(kongmingScene(),form,heading,ranked);
+    body.append(kongmingScene(box),form,strategistRules(),heading,ranked);
+    attachStrategistMusic(box,header);
     let pending;
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     function updateControls(mode = '') {
