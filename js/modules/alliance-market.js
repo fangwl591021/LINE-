@@ -270,8 +270,24 @@ window.openAllianceMarket = function(parent) {
       const ownId = own?.rowId || own?.row_id || own?.id;
       heading.textContent = automatic ? '推薦名單' : '分析結果';
       ranked.replaceChildren();
-      if (!ownId || own.visibility!=='public' || ![true,'true'].includes(own.poolEligible)) {
-        status.textContent = '請先在「我的名片」完成公開與安全審核，再使用公開智慧配對。';
+      if (!ownId) {
+        status.textContent = '目前找不到本人名片，請重新開啟「我的名片」確認。';
+        return;
+      }
+      if (own.visibility!=='public') {
+        status.textContent = '你的名片目前未公開。請在「我的名片」確認公開設定。';
+        return;
+      }
+      // A platform admin can start a query. Candidate eligibility is still enforced by the public pool.
+      const isPlatformAdmin = window.userRole==='admin' || window.currentUser?.role==='admin';
+      if (!isPlatformAdmin && ![true,'true'].includes(own.poolEligible)) {
+        const review = own.aiReviewStatus || own.ai_review_status;
+        const reviewMessage = {
+          passed:'你的名片已公開，請在「智能配對」查看還需補齊哪些配對條件。',
+          failed:'你的名片已公開，上次 AI 體檢未通過。請在「智能配對」查看原因。'
+        };
+        status.textContent = Object.hasOwn(reviewMessage,review)
+          ? reviewMessage[review] : '你的名片已公開，AI 體檢尚未完成。請在「智能配對」開啟名片體檢。';
         return;
       }
       const brief = automatic ? proactiveBrief(own) : null;
