@@ -716,7 +716,10 @@ async function loadMarketElectronicCard(webCardId) {
   const result = await response.json();
   if (liff.getAccessToken()!==token) throw new Error('LINE 登入身分已變更，請重新開啟名片。');
   if (!response.ok || !result.success || !result.card) throw new Error(result.error || '目前無法查看這張電子名片。');
-  const card = result.card;
+  return marketElectronicCard(webCardId, result.card);
+}
+
+function marketElectronicCard(webCardId, card) {
   const image = marketCardMediaUrl(card.imageUrl,['https:']);
   return {
     rowId:webCardId,name:card.name,companyName:card.companyName,title:card.title,services:card.services,
@@ -729,6 +732,10 @@ async function loadMarketElectronicCard(webCardId) {
     }
   };
 }
+
+window.renderMarketElectronicCard = function(content, handle, loadCard, isCurrent) {
+  return renderElectronicCard(content, async () => marketElectronicCard(handle, await loadCard()), '', 'admin', isCurrent);
+};
 
 async function renderElectronicCardPage(loadCard, refId, netId, { market = '' } = {}) {
   const app = document.getElementById('app') || document.body;
@@ -744,12 +751,18 @@ async function renderElectronicCardPage(loadCard, refId, netId, { market = '' } 
     backUrl.searchParams.set('marketReturn', market);
     back.href = backUrl.href;
   }
-  content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-slate-500 shadow-sm">名片載入中...</div></main>';
+  return renderElectronicCard(content, loadCard, refId, netId);
+}
+
+async function renderElectronicCard(content, loadCard, refId, netId, isCurrent = () => true) {
+  content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div role="status" class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-slate-500 shadow-sm">名片載入中...</div></main>';
 
   try {
     const card = await loadCard();
     if (!card) throw new Error('找不到這張名片');
+    if (!isCurrent()) return false;
     await window.CardLinksRuntime?.refresh(true);
+    if (!isCurrent()) return false;
 
     const cfg = buildCardShareConfig(card);
     const videoUrl = String(cfg.videoUrl || cfg.video_url || cfg.heroVideoUrl || '').trim();
@@ -805,10 +818,12 @@ async function renderElectronicCardPage(loadCard, refId, netId, { market = '' } 
           '</div>' +
         '</section>' +
       '</main>';
-    setTimeout(() => window.initSocialLikeWidget?.(cardId, netId || 'admin'), 0);
+    setTimeout(() => {
+      if (isCurrent()) window.initSocialLikeWidget?.(cardId, netId || 'admin', content);
+    }, 0);
     return true;
   } catch (e) {
-    content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-red-500 shadow-sm">' + window.escapeHTML(e.message || '名片載入失敗') + '</div></main>';
+    if (isCurrent()) content.innerHTML = '<main class="min-h-screen bg-[#eef2f7] px-4 py-4"><div role="status" class="max-w-[320px] mx-auto rounded-3xl bg-white p-5 text-center font-black text-red-500 shadow-sm">' + window.escapeHTML(e.message || '名片載入失敗') + '</div></main>';
     return false;
   }
 }
@@ -1410,10 +1425,10 @@ window.recordSocialLike = async function(cardId, networkId) {
   }
 };
 
-window.initSocialLikeWidget = function(cardId, networkId) {
+window.initSocialLikeWidget = function(cardId, networkId, root = document) {
   if (!cardId) return;
   const bindCardId = String(cardId || '').trim();
-  document.querySelectorAll('[data-social-like-button]').forEach(btn => {
+  root.querySelectorAll('[data-social-like-button]').forEach(btn => {
     if (btn.dataset.socialLikeCardId && btn.dataset.socialLikeCardId !== bindCardId) return;
     btn.dataset.cardId = bindCardId;
     btn.dataset.socialLikeCardId = bindCardId;
@@ -1423,7 +1438,7 @@ window.initSocialLikeWidget = function(cardId, networkId) {
       window.recordSocialLike(bindCardId, networkId || 'admin');
     };
   });
-  document.querySelectorAll('[data-social-like-count]').forEach(el => {
+  root.querySelectorAll('[data-social-like-count]').forEach(el => {
     if (!el.dataset.socialLikeCardId) el.dataset.socialLikeCardId = bindCardId;
   });
   window.loadSocialLikeStats(bindCardId, networkId || 'admin');
