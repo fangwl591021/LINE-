@@ -175,23 +175,11 @@
   from { transform:rotate(-7deg); }
   to { transform:rotate(7deg); }
 }
-.market-kongming[data-paused] .market-kongming-fan { animation-play-state:paused; }
 .market-kongming-caption { position:relative; justify-self:center; display:grid; gap:4px; padding:6px 0; }
 .market-kongming-caption strong { font:800 clamp(17px,5vw,24px) "Noto Serif TC","PMingLiU",serif; }
 .market-kongming-caption small { color:#4b5845; }
-.market-kongming-toggle {
-  justify-self:start;
-  min-height:44px;
-  padding:0 8px;
-  border:1px solid #ad8b53;
-  border-radius:8px;
-  background:#fff7df;
-  color:#254538;
-  font:700 13px/1.2 system-ui,sans-serif;
-}
 @media(prefers-reduced-motion:reduce) {
   .market-kongming-fan { animation:none; }
-  .market-kongming-toggle { display:none; }
 }
 .market-strategist form { padding-bottom:12px; border-bottom:1px solid #d9c299; }
 .market-strategist label { display:block; font-weight:800; }
