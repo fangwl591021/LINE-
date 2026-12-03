@@ -33,6 +33,18 @@
   color:inherit;
 }
 .market-scroll { overflow:auto; padding:12px 12px calc(20px + env(safe-area-inset-bottom)); }
+.market-teahouse {
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  height:auto;
+  aspect-ratio:11/5;
+  margin-bottom:12px;
+  border:1px solid #c5a76e;
+  border-radius:14px;
+  background:#233d31;
+  color:#fce9bb;
+}
 .market-search { display:flex; gap:8px; margin:0 0 12px; }
 .market-search input {
   width:100%;
