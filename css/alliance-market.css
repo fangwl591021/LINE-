@@ -64,8 +64,131 @@
   border-radius:14px;
   background:#245143 url("../assets/alliance-market-map.webp") center/cover;
 }
+.market-street {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  border-radius:inherit;
+  pointer-events:none;
+}
+.market-route {
+  --frame-y:0%;
+  position:absolute;
+  inset:0;
+  transform-origin:0 0;
+  animation-iteration-count:infinite;
+  animation-timing-function:linear;
+}
+.market-route::after {
+  position:absolute;
+  top:0;
+  left:0;
+  width:var(--figure-width);
+  aspect-ratio:1;
+  background:url("../assets/alliance-market-figures-v1.webp") var(--frame-x,0%) var(--frame-y,0%) / 400% 300% no-repeat;
+  transform:translate(-50%,-100%) scaleX(var(--facing,1));
+  animation-iteration-count:infinite;
+  animation-timing-function:step-end;
+  content:"";
+}
+.market-traveler {
+  --figure-width:5.1%;
+  --facing:-1;
+  animation-name:market-walk-to-hall;
+  animation-duration:17s;
+  animation-delay:-3s;
+}
+.market-shopper {
+  --figure-width:4.8%;
+  --frame-y:50%;
+  animation-name:market-walk-to-gate;
+  animation-duration:19s;
+  animation-delay:-12s;
+}
+.market-bridge {
+  --figure-width:3.2%;
+  --frame-y:50%;
+  --facing:-1;
+  animation-name:market-cross-bridge;
+  animation-duration:18s;
+  animation-delay:-5s;
+}
+.market-traveler::after,.market-shopper::after,.market-bridge::after {
+  animation-name:market-walk-poses;
+  animation-duration:.82s;
+}
+.market-cart {
+  --figure-width:9.8%;
+  --frame-y:100%;
+  animation-name:market-cart-to-stalls;
+  animation-duration:22s;
+  animation-delay:-9s;
+}
+.market-cart::after { animation-name:market-cart-poses; animation-duration:.72s; }
+.market-stallkeeper {
+  --figure-width:4.4%;
+  --frame-x:66.6667%;
+  --frame-y:100%;
+  transform:translate(71.2%,58%);
+}
+.market-stallkeeper::after {
+  animation-name:market-merchant-poses;
+  animation-duration:4.5s;
+  animation-delay:-.8s;
+}
+.market-stallkeeper-east {
+  --figure-width:3.8%;
+  --facing:-1;
+  transform:translate(90.3%,61.2%);
+}
+.market-stallkeeper-east::after { animation-delay:-2.6s; }
+@keyframes market-walk-poses {
+  0% { background-position:0% var(--frame-y); }
+  25% { background-position:33.3333% var(--frame-y); }
+  50% { background-position:66.6667% var(--frame-y); }
+  75% { background-position:100% var(--frame-y); }
+}
+@keyframes market-cart-poses { 50% { background-position:33.3333% 100%; } }
+@keyframes market-merchant-poses { 55%,82% { background-position:100% 100%; } }
+@keyframes market-walk-to-hall {
+  0% { opacity:0; transform:translate(46.8%,71.4%); }
+  8%,90% { opacity:1; }
+  23% { transform:translate(45.8%,66.8%); }
+  43% { transform:translate(42.6%,63.0%); }
+  65% { transform:translate(37.2%,58.3%); }
+  83% { transform:translate(34.1%,54.7%); }
+  100% { opacity:0; transform:translate(35.1%,49%); }
+}
+@keyframes market-walk-to-gate {
+  0% { opacity:0; transform:translate(36%,49.7%); }
+  10%,88% { opacity:1; }
+  27% { transform:translate(35.0%,56.0%); }
+  52% { transform:translate(39.4%,60.9%); }
+  75% { transform:translate(44.1%,65.1%); }
+  100% { opacity:0; transform:translate(46.3%,71.4%); }
+}
+@keyframes market-cross-bridge {
+  0% { opacity:0; transform:translate(94.4%,25.8%); }
+  12%,85% { opacity:1; }
+  30% { transform:translate(89.7%,22.6%); }
+  53% { transform:translate(85.8%,23.1%); }
+  76% { transform:translate(81.3%,24.7%); }
+  100% { opacity:0; transform:translate(77.4%,26.7%); }
+}
+@keyframes market-cart-to-stalls {
+  0% { opacity:0; transform:translate(47.3%,73.4%); }
+  14%,82% { opacity:1; }
+  24% { transform:translate(49.2%,69.5%); }
+  46% { transform:translate(52.5%,65.2%); }
+  69% { transform:translate(57.6%,61.7%); }
+  100% { opacity:0; transform:translate(65.7%,58.7%); }
+}
+body:has(.market-detail[open]) .market-route,
+body:has(.market-detail[open]) .market-route::after { animation-play-state:paused; }
+@media(prefers-reduced-motion:reduce) { .market-street { display:none; } }
 .market-map button {
   position:absolute;
+  z-index:1;
   transform:translate(-50%,-50%);
   min-height:44px;
   padding:6px 12px;

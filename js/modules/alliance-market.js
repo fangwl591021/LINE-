@@ -197,7 +197,17 @@ window.openAllianceMarket = function(parent) {
     <div class="market-scroll">
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
-        <div class="market-map" aria-label="集市地圖"><button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button><button type="button" data-strategist>諸葛神算</button></div>
+        <div class="market-map" aria-label="集市地圖">
+          <div class="market-street" aria-hidden="true">
+            <span class="market-route market-traveler"></span>
+            <span class="market-route market-shopper"></span>
+            <span class="market-route market-bridge"></span>
+            <span class="market-route market-cart"></span>
+            <span class="market-route market-stallkeeper"></span>
+            <span class="market-route market-stallkeeper market-stallkeeper-east"></span>
+          </div>
+          <button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button><button type="button" data-strategist>諸葛神算</button>
+        </div>
         <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
       </section>
       <section data-results hidden>
