@@ -1,7 +1,7 @@
 import { createChatClient } from './member-chat.js?v=17';
 
 let proactiveCache;
-let strategistMusicEnabled = true;
+let strategistMusicEnabled = false;
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -87,7 +87,7 @@ function strategistRules() {
   section.setAttribute('aria-label','配對規則');
   const rules = element('ul');
   for (const text of [
-    '主動推薦參考你的公開名片，手動分析以你輸入的需求為準。',
+    '有輸入時依你的需求配對。留空時，主動推薦會參考你的公開名片。',
     '只推薦本人公開、符合配對資格且開放聯絡的名片。',
     '先核對專業，再按分數排序。沒有符合的人選，就顯示查無結果。'
   ]) rules.append(element('li',text));
@@ -99,7 +99,7 @@ function attachStrategistMusic(box,header) {
   const audio = new Audio();
   audio.preload = 'none';
   audio.loop = true;
-  audio.src = new URL('../../assets/alliance-market-walk.mp3',import.meta.url).href;
+  audio.src = new URL('../../assets/alliance-market-acoustic.mp3',import.meta.url).href;
 
   function updateLabel() {
     toggle.textContent = audio.paused ? '播放配樂' : '關閉配樂';
@@ -349,9 +349,13 @@ window.openAllianceMarket = function(parent) {
     input.required = true;
     input.placeholder = '例如：我是民宿，想找附近的餐廳一起推出住宿餐飲套票';
     label.append(input);
+    let pending;
     const submit = element('button','分析合作對象','market-primary');
     submit.type = 'submit';
-    const recommend = action('主動推薦',() => { void analyze('',{automatic:true}); });
+    const recommend = action('主動推薦',() => {
+      const need = input.value.trim();
+      void analyze(need,{automatic:!need});
+    });
     submit.setAttribute('aria-label','分析合作對象');
     recommend.setAttribute('aria-label','主動推薦');
     const buttons = element('div','','market-actions');
@@ -366,19 +370,20 @@ window.openAllianceMarket = function(parent) {
     input.addEventListener('input',() => {
       inputError.textContent = '';
       input.removeAttribute('aria-invalid');
+      if (pending?.automatic) updateControls('automatic');
     });
     const ranked = element('div','','market-results');
     form.append(label,inputError,buttons,status);
     body.append(kongmingScene(box),form,strategistRules(),heading,ranked);
     attachStrategistMusic(box,header);
-    let pending;
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     function updateControls(mode = '') {
-      recommend.disabled = Boolean(mode);
+      const recommendingFromCard = mode==='automatic' && !input.value.trim();
+      recommend.disabled = recommendingFromCard || mode==='manual';
       submit.disabled = input.readOnly = mode==='manual';
-      recommend.textContent = mode==='automatic' ? '主動推薦中…' : '主動推薦';
+      recommend.textContent = recommendingFromCard ? '主動推薦中…' : '主動推薦';
       submit.textContent = mode==='manual' ? '分析中…' : '分析合作對象';
-      recommend.setAttribute('aria-busy',String(mode==='automatic'));
+      recommend.setAttribute('aria-busy',String(recommendingFromCard));
       submit.setAttribute('aria-busy',String(mode==='manual'));
     }
     async function analyze(need,{automatic = false} = {}) {
@@ -448,7 +453,8 @@ window.openAllianceMarket = function(parent) {
         if (!checkResponse()) return;
         const matches = checked.filter(Boolean);
         if (!matches.length) {
-          status.textContent = `${selection.notice}目前找不到符合這項合作需求的公開名片。`;
+          const source = brief ? `依${brief.source}推薦。` : '';
+          status.textContent = `${source}${selection.notice}目前找不到符合這項合作需求的公開名片。`;
           return;
         }
         const source = brief ? `依${brief.source}推薦。` : '';
