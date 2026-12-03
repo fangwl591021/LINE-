@@ -34,6 +34,39 @@ test('market searches only the public self-profile, and opening a shop is an opt
   assert.equal(f.writes.length,0);
 });
 
+test('market recommendations rank verified current public scores and exclude other sources', async t => {
+  const f = fixture(t);
+  const seed = f.sql.prepare(`INSERT INTO ai_match_pair_cache(requester_user_id,pool_scope,intent_hash,candidate_card_row_id,candidate_version,score,reason,result_source)
+    VALUES(?,?,'member-directory-v1',?,?,?,'公開職稱有具體合作機會',?)`);
+  seed.run(A,'public','member:b','card-b',92,'ai');
+  seed.run(A,'public','member:c','card-c',96,'ai');
+  seed.run(A,'own','member:c','card-c',100,'ai');
+  seed.run(B,'public','member:b','card-b',100,'ai');
+  f.sql.exec(`INSERT INTO ai_match_pair_cache(requester_user_id,pool_scope,intent_hash,candidate_card_row_id,candidate_version,score,reason,result_source)
+    VALUES('${A}','public','public-ai-fixture','card-b','opaque-snapshot-hash',97,'依公開服務的原配對理由','ai'),
+          ('${A}','own','private-ai-fixture','card-c','opaque-snapshot-hash',100,'本人的收藏歷史評分','ai')`);
+  const read = () => f.api('/market/recommendations');
+  const result = await read();
+  assert.equal(result.status,200,JSON.stringify(result));
+  assert.deepEqual(result.items.map(({handle,score})=>[handle,score]),[['card-b',97],['card-c',96]]);
+  assert.deepEqual(Object.keys(result.items[0]).sort(),['handle','reason','score']);
+  f.sql.exec("UPDATE ai_match_pair_cache SET score=69 WHERE pool_scope='public' AND candidate_card_row_id='member:c'");
+  assert.deepEqual((await read()).items.map(x=>x.handle),['card-b']);
+  f.sql.exec("UPDATE card_contacts SET updated_at='2099-01-01' WHERE row_id='card-b'");
+  assert.deepEqual((await read()).items,[]);
+  f.sql.exec("UPDATE ai_match_pair_cache SET result_source='rules',score=100 WHERE pool_scope='public' AND candidate_card_row_id='member:c'");
+  assert.deepEqual((await read()).items,[]);
+  f.sql.exec(`UPDATE ai_match_pair_cache SET result_source='ai' WHERE pool_scope='public' AND candidate_card_row_id='member:c';
+    UPDATE card_contacts SET visibility='private' WHERE row_id='card-c';`);
+  assert.deepEqual((await read()).items,[]);
+  f.sql.exec(`UPDATE card_contacts SET visibility='public' WHERE row_id='card-c';
+    INSERT INTO member_chat_blocks VALUES('c','a',CURRENT_TIMESTAMP);`);
+  assert.deepEqual((await read()).items,[]);
+  assert.equal((await f.api('/market/recommendations',{token:''})).status,401);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.pushes.length,0);
+});
+
 test('market partner search finds relevant public self-cards outside the AI pool', async t => {
   const f = fixture(t);
   f.sql.exec(`UPDATE card_contacts SET ai_review_status='pending',pool_eligible=0,title='數位行銷顧問',services='社群代操' WHERE row_id='card-b';

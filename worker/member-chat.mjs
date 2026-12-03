@@ -4,7 +4,7 @@ import { normalizeLineContact } from '../js/modules/member-chat-line-contact.js'
 import { notificationPreference, saveNotificationPreference, deliverChatNotifications } from './member-chat-notifications.mjs';
 import { CHAT_INDUSTRIES, CHAT_INDUSTRY_FILTER, memberIndustryLabel } from './member-chat-industry.mjs';
 import { peerCard, ownCoupons, chatCoupon, SENDABLE_COUPON } from './member-chat-extras.mjs';
-import { directoryScoresSql, registerDirectoryMatching, directoryMatchState, runDirectoryMatchJobs } from './member-chat-matching.mjs';
+import { DIRECTORY_MATCH_KEY, directoryScoresSql, registerDirectoryMatching, directoryMatchState, runDirectoryMatchJobs } from './member-chat-matching.mjs';
 import {isMemberNumber} from './member-number.mjs';
 import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
 import { readDirectoryPresence, readIslandPresence, recordDirectoryPresence, recordIslandPresence } from './member-chat-presence.mjs';
@@ -275,6 +275,22 @@ async function listMarketPartners(db, actor, body) {
     .map(([handle,{reason}])=>({handle,reason}));
   return {items,limited:candidates.length>limit};
 }
+async function listMarketRecommendations(db, actor) {
+  const matches = await rows(db, `SELECT handle,score,reason FROM (
+    SELECT p.public_handle AS handle,h.score,h.reason,
+      ROW_NUMBER() OVER(PARTITION BY p.public_handle ORDER BY h.score DESC,h.updated_at DESC,h.intent_hash) AS rank
+    FROM (${publicDirectorySql()}) p
+    JOIN card_contacts c ON c.row_id=p.public_handle
+    JOIN ai_match_pair_cache h ON h.requester_user_id=?6 AND h.pool_scope='public' AND h.result_source='ai'
+      AND ((h.intent_hash=?7 AND h.candidate_card_row_id='member:'||p.peer AND h.candidate_version=p.public_handle)
+        OR (h.intent_hash<>?7 AND h.candidate_card_row_id=p.public_handle))
+    WHERE typeof(h.score) IN ('integer','real') AND h.score BETWEEN 70 AND 100
+      AND LENGTH(TRIM(h.reason))>=8 AND datetime(h.updated_at)>=datetime(c.updated_at)
+      AND NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
+        AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
+  ) WHERE rank=1 ORDER BY score DESC,handle LIMIT 5`, ...directoryArgs(actor), DIRECTORY_MATCH_KEY);
+  return {items:matches.map(row=>({handle:row.handle,score:row.score,reason:text(row.reason).slice(0,500)}))};
+}
 async function marketPeer(db, actor, value) {
   const handle = marketHandle(value);
   const row = await statement(db, `SELECT peer FROM (${publicDirectorySql()}) WHERE public_handle=?7 LIMIT 1`, ...directoryArgs(actor),handle).first();
@@ -448,6 +464,7 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const body = request.method === 'POST' ? await jsonBody(request) : {};
     let data;
     if (path === '/market' && request.method === 'GET') data = await listMarket(db, actor, params, env, fetcher);
+    else if (path === '/market/recommendations' && request.method === 'GET') data = await listMarketRecommendations(db, actor);
     else if (path === '/market/partners' && request.method === 'POST') data = await listMarketPartners(db, actor, body);
     else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'));
     else if (path === '/market/letters' && request.method === 'POST') data = await marketLetter(db, actor, body);
