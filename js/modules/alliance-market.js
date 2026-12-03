@@ -219,7 +219,7 @@ window.openAllianceMarket = function(parent) {
         method:'POST', cache:'no-store', credentials:'omit', signal,
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({action:'matchmakeContacts',payload:{
-          lineAccessToken:window.liff.getAccessToken(), poolScope:'public', query, currentCardRowId:ownId
+          lineAccessToken:window.liff.getAccessToken(), poolScope:'public', relevanceMode:'alliance-public-v1', query, currentCardRowId:ownId
         }})
       });
     } catch (error) {
@@ -364,7 +364,7 @@ window.openAllianceMarket = function(parent) {
         if (!checkResponse()) return;
         const matches = checked.filter(Boolean);
         if (!matches.length) {
-          status.textContent = `${selection.notice}目前沒有符合公開與聯絡條件的推薦對象，可以換個合作需求再試。`;
+          status.textContent = `${selection.notice}目前找不到符合這項合作需求的公開名片。`;
           return;
         }
         const source = brief ? `依${brief.source}推薦。` : '';

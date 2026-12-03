@@ -1,4 +1,5 @@
 import { CustomerImportModule } from './worker/customer-import.mjs';
+import { findAlliancePartnerEvidence } from './worker/alliance-match-relevance.mjs';
 import { dealerCrmFollowups } from './worker/dealer-crm-followups.mjs';
 import { deliverMemberCredits, verifyRegistrationActor, writeRegistrationWithCredits } from './worker/member-shopping-credit.mjs';
 import { findMemberReferrer } from './worker/member-number.mjs';
@@ -8351,7 +8352,7 @@ const AIModule = {
       const { currentUser, query, businessIntent = {} } = payload || {};
       const requesterUserId = String(payload?.authenticatedUserId || '').trim();
       const pool = await this.loadMatchmakingPool(payload || {}, env);
-      const safeContacts = pool.contacts.filter(c => {
+      let safeContacts = pool.contacts.filter(c => {
         const visibility = String(c.visibility || '').toLowerCase();
         const sourceType = String(c.sourceType || '').toLowerCase();
         const poolEligible = c.poolEligible === true || c.poolEligible === 1 || c.poolEligible === '1' || c.poolEligible === 'true';
@@ -8384,6 +8385,12 @@ const AIModule = {
         businessIntent.seek ? '我正在尋找：' + businessIntent.seek : '',
         businessIntent.collaboration ? '我希望合作：' + businessIntent.collaboration : ''
       ].filter(Boolean).join('；');
+      const allianceEvidence = pool.scope==='public' && payload?.relevanceMode==='alliance-public-v1'
+        ? findAlliancePartnerEvidence(effectiveQuery,safeContacts) : null;
+      if (allianceEvidence) {
+        if (!allianceEvidence.size) return {success:true,data:[],poolScope:pool.scope,aiUsed:false};
+        safeContacts = safeContacts.filter(contact => allianceEvidence.has(contact.rowId));
+      }
       const currentIntentText = [
         businessIntent.offer ? '我可以提供：' + businessIntent.offer : '',
         businessIntent.seek ? '我正在尋找：' + businessIntent.seek : '',
@@ -8392,6 +8399,7 @@ const AIModule = {
       const normalizeIntent = value => String(value || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
       const intentHash = requesterUserId ? await this.matchmakingDigest({
         version: 'incremental-v1',
+        ...(allianceEvidence ? { relevance:'alliance-public-v1' } : {}),
         query: normalizeIntent(effectiveQuery),
         offer: normalizeIntent(businessIntent.offer),
         seek: normalizeIntent(businessIntent.seek),
@@ -8465,7 +8473,7 @@ ${contactsList}\
       ].join('\n');
 
       const localRows = pending.map(item => {
-        const evidence = this.recommendationEvidenceReason(effectiveQuery, item.contact, businessIntent);
+        const evidence = allianceEvidence?.get(item.contact.rowId) || this.recommendationEvidenceReason(effectiveQuery, item.contact, businessIntent);
         return {
           rowId: item.contact.rowId,
           candidateVersion: item.candidateVersion,
@@ -8504,7 +8512,7 @@ ${contactsList}\
         const contact = pendingContacts[zeroBased] || pendingContacts[index];
         if (!contact || used.has(contact.rowId)) return;
         used.add(contact.rowId);
-        const evidence = this.recommendationEvidenceReason(effectiveQuery, contact, businessIntent);
+        const evidence = allianceEvidence?.get(contact.rowId) || this.recommendationEvidenceReason(effectiveQuery, contact, businessIntent);
         const existing = freshByCard.get(String(contact.rowId));
         if (!existing) return;
         freshByCard.set(String(contact.rowId), {
