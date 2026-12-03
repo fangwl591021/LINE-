@@ -10,6 +10,7 @@ import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
 import { readDirectoryPresence, readIslandPresence, recordDirectoryPresence, recordIslandPresence } from './member-chat-presence.mjs';
 import { IslandAccessError, requireIslandInteraction } from './island-interaction-access.mjs';
 import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
+import { findAlliancePartnerEvidence } from './alliance-match-relevance.mjs';
 const BASE = '/v1/member-chat';
 // Shared verified membership only; AI navigation does not inherit private-chat feature/card gates.
 export { identity as resolveMemberIdentity, jsonBody as boundedJson };
@@ -255,6 +256,25 @@ async function listMarket(db, actor, params, env, fetcher) {
     avatarUrl:avatars.get(text(row.avatar_line_id))||''
   })), next:result.length > PAGE ? text(page.at(-1).public_handle) : '' };
 }
+async function listMarketPartners(db, actor, body) {
+  keys(body,['query']);
+  if (typeof body.query!=='string' || !body.query.trim() || body.query.length>300) {
+    fail('INVALID_QUERY','請輸入想找的合作對象');
+  }
+  const limit = 500;
+  const candidates = await rows(db, `SELECT p.public_handle,p.company_name,p.title,p.services,p.custom_config,
+    ${marketSummary} AS summary FROM (${publicDirectorySql()}) p
+    WHERE NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
+      AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
+    ORDER BY CAST(p.public_handle AS TEXT) LIMIT ${limit+1}`, ...directoryArgs(actor));
+  const evidence = findAlliancePartnerEvidence(body.query,candidates.slice(0,limit).map(row => ({
+    rowId:row.public_handle,Company:row.company_name,Title:row.title,Services:row.services?.trim() || row.summary,
+    card:{customConfig:row.custom_config}
+  })));
+  const items = [...evidence].sort((a,b)=>b[1].hitCount-a[1].hitCount).slice(0,5)
+    .map(([handle,{reason}])=>({handle,reason}));
+  return {items,limited:candidates.length>limit};
+}
 async function marketPeer(db, actor, value) {
   const handle = marketHandle(value);
   const row = await statement(db, `SELECT peer FROM (${publicDirectorySql()}) WHERE public_handle=?7 LIMIT 1`, ...directoryArgs(actor),handle).first();
@@ -428,6 +448,7 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const body = request.method === 'POST' ? await jsonBody(request) : {};
     let data;
     if (path === '/market' && request.method === 'GET') data = await listMarket(db, actor, params, env, fetcher);
+    else if (path === '/market/partners' && request.method === 'POST') data = await listMarketPartners(db, actor, body);
     else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'));
     else if (path === '/market/letters' && request.method === 'POST') data = await marketLetter(db, actor, body);
     else if (path === '/presence' || path === '/directory-presence') {

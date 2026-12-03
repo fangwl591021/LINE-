@@ -34,6 +34,29 @@ test('market searches only the public self-profile, and opening a shop is an opt
   assert.equal(f.writes.length,0);
 });
 
+test('market partner search finds relevant public self-cards outside the AI pool', async t => {
+  const f = fixture(t);
+  f.sql.exec(`UPDATE card_contacts SET ai_review_status='pending',pool_eligible=0,title='數位行銷顧問',services='社群代操' WHERE row_id='card-b';
+    UPDATE card_contacts SET title='商業攝影',services='活動攝影。希望找行銷夥伴' WHERE row_id='card-c';`);
+  f.sql.prepare(`INSERT INTO card_contacts(row_id,line_id,profile_user_id,source_type,visibility,name,title,updated_at)
+    VALUES('private-b',?,?,'self_profile','private','私人資料','網路行銷','2099-01-01'),
+    ('collected-b',?,?,'contact','public','收藏名片','廣告代理','2099-01-02')`).run(B,B,B,B);
+  const search = (query, options) => f.api('/market/partners', { data:{query}, ...options });
+  const result = await search('找行銷夥伴');
+  assert.equal(result.status,200,JSON.stringify(result));
+  assert.deepEqual(result.items.map(({handle})=>handle),['card-b']);
+  assert.deepEqual(Object.keys(result.items[0]).sort(),['handle','reason']);
+  assert.match(result.items[0].reason,/行銷|社群代操/);
+  assert.equal(result.limited,false);
+  assert.deepEqual((await search('尋找美髮合作夥伴')).items,[]);
+  assert.equal((await search('找行銷夥伴',{token:''})).status,401);
+  assert.equal((await search('',{data:{query:'找行銷夥伴',uid:B}})).status,400);
+  f.sql.exec("INSERT INTO member_chat_blocks VALUES('b','a',CURRENT_TIMESTAMP)");
+  assert.deepEqual((await search('找行銷夥伴')).items,[]);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.pushes.length,0);
+});
+
 test('a collaboration letter uses existing private chat, is idempotent, and rechecks visibility on insert', async t => {
   const f=fixture(t);
   const input={cardHandle:'card-b',body:'想跟你聊聊合作。',clientId:crypto.randomUUID()};
