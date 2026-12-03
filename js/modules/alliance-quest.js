@@ -36,11 +36,13 @@
 
   function renderPerson(target, person, ownActions) {
     const isSelf = Boolean(ownActions);
+    const joinDate = formatDate(person.joinedAt);
     const profile = node('section','','alliance-card alliance-profile');
     const header = node('div','','alliance-profile-copy');
     const role = person.admin ? '總管' : person.full ? '雙向店家' : isSelf ? '已加入會員' : '已加入・尚未開通';
     header.append(node('h3',person.name),node('span',role,'alliance-badge'+(person.full||person.admin?'':' alliance-badge-muted')));
     if (isSelf && person.memberNumber) header.append(node('p','會員編號 '+person.memberNumber,'alliance-muted'));
+    if (isSelf && joinDate) header.append(node('p','加入日期 '+joinDate,'alliance-muted'));
     if (person.shop) header.append(node('p',person.shop,'alliance-shop'));
     if (person.industry) header.append(node('p',person.industry,'alliance-muted'));
     profile.append(avatar(person),header);
@@ -73,14 +75,10 @@
     performance.append(node('h3',isSelf?'我的合作戰績':'合作戰績'),counters);
 
     const records = node('section','','alliance-card');
-    records.append(node('h3','近期戰績'));
+    records.append(node('h3','近期成交'));
     const timeline = node('ul','','alliance-timeline');
     const paidDate = formatDate(person.lastPaidAt);
-    const joinDate = formatDate(person.joinedAt);
-    if (paidDate) timeline.append(node('li','最近一筆認列成交的收款日 '+paidDate));
-    if (person.full) timeline.append(node('li','已開通雙向店家'));
-    if (joinDate) timeline.append(node('li','加入點數通 '+joinDate));
-    if (!timeline.children.length) timeline.append(node('li','目前沒有戰績紀錄'));
+    timeline.append(node('li',paidDate?'最近一筆認列成交的收款日 '+paidDate:'目前沒有已認列的成交紀錄'));
     records.append(timeline);
 
     const city = node('div','',isSelf?'alliance-city alliance-city-own':'alliance-city');
