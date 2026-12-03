@@ -28,6 +28,27 @@ function avatar(person) {
   return span;
 }
 
+function kongmingScene() {
+  const scene = element('div','','market-kongming');
+  const artwork = element('div','','market-kongming-art');
+  artwork.setAttribute('aria-hidden','true');
+  for (const part of ['portrait','fan']) {
+    const image = element('img','','market-kongming-'+part);
+    image.alt = '';
+    image.decoding = 'async';
+    image.src = new URL('../../assets/alliance-kongming-'+part+'.webp',import.meta.url).href;
+    artwork.append(image);
+  }
+  const caption = element('div','','market-kongming-caption');
+  const toggle = action('暫停動作',() => {
+    const paused = scene.toggleAttribute('data-paused');
+    toggle.textContent = paused ? '繼續動作' : '暫停動作';
+  },'market-kongming-toggle');
+  caption.append(element('strong','諸葛孔明'),element('small','依公開名片分析'),toggle);
+  scene.append(artwork,caption);
+  return scene;
+}
+
 window.openAllianceMarket = function(parent) {
   if (document.querySelector('.market-dialog[open]')) return;
   const opener = document.activeElement;
@@ -200,7 +221,7 @@ window.openAllianceMarket = function(parent) {
     status.setAttribute('role','status');
     const ranked = element('div','','market-results');
     form.append(label,submit);
-    body.append(form,status,ranked);
+    body.append(kongmingScene(),form,status,ranked);
     let pending;
     box.addEventListener('close',() => pending?.abort(),{once:true});
     form.onsubmit = async event => {
