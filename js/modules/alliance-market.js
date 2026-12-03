@@ -1,5 +1,7 @@
 import { createChatClient } from './member-chat.js?v=17';
 
+let proactiveCache;
+
 function element(tag, value, className) {
   const node = document.createElement(tag);
   if (value) node.textContent = value;
@@ -43,6 +45,41 @@ function kongmingScene() {
   caption.append(element('strong','諸葛孔明'),element('small','依公開名片分析'));
   scene.append(artwork,caption);
   return scene;
+}
+
+function proactiveBrief(card) {
+  const compact = value => typeof value === 'string' ? value.trim().replace(/\s+/g,' ').slice(0,84) : '';
+  for (const raw of [card['自訂名片設定'],card.customConfig,card.custom_config]) {
+    try {
+      const config = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const intent = config?.businessIntent;
+      const details = [['seek','希望找'],['offer','可提供'],['collaboration','合作方式']]
+        .map(([key,label]) => [label,compact(intent?.[key])])
+        .filter(([,value]) => value)
+        .map(([label,value]) => `${label}：${value}`);
+      if (details.length) return {need:details.join('；'),source:'公開名片的業務需求'};
+    } catch { /* A legacy alias may still contain the saved intent. */ }
+  }
+  const services = [card['主要業種'] || card.industry,card['職稱'] || card.title,card['服務項目'] || card.services]
+    .map(compact).filter(value => value && !['-','無','未填寫','未設定'].includes(value));
+  if (!services.length) return null;
+  return {
+    need:`我的行業與服務：${[...new Set(services)].join('、')}。尋找服務互補、能共享客群或共同推廣的合作對象。`,
+    source:'公開名片的業種與服務'
+  };
+}
+
+function scoredMatches(result) {
+  const scores = result.data.filter(match => match?.rowId && Number.isFinite(match.score) && match.score>=0 && match.score<=100);
+  const distinct = new Map();
+  for (const match of scores.sort((a,b) => b.score-a.score)) {
+    const handle = String(match.rowId);
+    if (!distinct.has(handle)) distinct.set(handle,{
+      handle,score:match.score,reason:typeof match.reason==='string' ? match.reason.trim() : ''
+    });
+    if (distinct.size===5) break;
+  }
+  return {top:[...distinct.values()],fallback:result.fallback || result.quotaDeferred || result.aiFailed};
 }
 
 window.openAllianceMarket = function(parent) {
@@ -195,7 +232,7 @@ window.openAllianceMarket = function(parent) {
     analysis.append(element('h5','合作分析'),element('p',match.reason || '這張公開名片的資料有限，可以先確認對方的服務範圍與合作意願。'));
     if (match.offer) analysis.append(element('h5','對方公開服務'),element('p',match.offer));
     const buttons = element('div','','market-actions');
-    const draft = `你好，我在商盟集市看到你的名片。我正在找這方面的合作：${need}。想了解你的服務是否適合，方便聊聊嗎？`;
+    const draft = need ? `你好，我在商盟集市看到你的名片。我正在找這方面的合作：${need}。想了解你的服務是否適合，方便聊聊嗎？` : undefined;
     buttons.append(action('查看名片',() => openCard(match)),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
     card.append(analysis,buttons);
     return card;
@@ -213,72 +250,83 @@ window.openAllianceMarket = function(parent) {
     label.append(input);
     const submit = element('button','分析合作對象','market-primary');
     submit.type = 'submit';
+    const heading = element('h4','主動推薦','market-strategist-results-title');
     const status = element('p','','market-strategist-status');
     status.setAttribute('role','status');
     const ranked = element('div','','market-results');
     form.append(label,submit);
-    body.append(kongmingScene(),form,status,ranked);
+    body.append(kongmingScene(),form,heading,status,ranked);
     let pending;
-    box.addEventListener('close',() => pending?.abort(),{once:true});
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const need = input.value.trim();
-      if (!need || pending) return;
-      ranked.replaceChildren();
+    box.addEventListener('close',() => pending?.controller.abort(),{once:true});
+    async function analyze(need,{automatic = false} = {}) {
+      if (!automatic && (!need || (pending && !pending.automatic))) return;
+      pending?.controller.abort();
+      pending = null;
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
+      heading.textContent = automatic ? '主動推薦' : '分析結果';
+      ranked.replaceChildren();
       if (!ownId || own.visibility!=='public' || ![true,'true'].includes(own.poolEligible)) {
         status.textContent = '請先在「我的名片」完成公開與安全審核，再使用公開智慧配對。';
         return;
       }
-      submit.disabled = true;
-      input.readOnly = true;
-      pending = new AbortController();
-      const timer = setTimeout(() => pending.abort(),25000);
-      status.textContent = '正在分析公開名片的合作契合度…';
+      const brief = automatic ? proactiveBrief(own) : null;
+      if (automatic && !brief) {
+        status.textContent = '請在「我的名片」補上業務需求或公開服務，或在上方輸入需求開始分析。';
+        return;
+      }
+      const controller = new AbortController();
+      const run = pending = {controller,automatic};
+      submit.disabled = !automatic;
+      input.readOnly = !automatic;
+      const timer = setTimeout(() => controller.abort(),25000);
+      const current = () => box.open && pending===run;
+      status.textContent = automatic ? `正在依${brief.source}推薦合作對象…` : '正在分析公開名片的合作契合度…';
       try {
         const chat = getClient();
-        const result = await requestMatches(need,ownId,pending.signal);
-        if (!box.open || !chat.current()) return;
-        const scores = result.data.filter(match => match?.rowId && Number.isFinite(match.score) && match.score>=0 && match.score<=100);
-        const handles = new Set();
-        const top = scores.sort((a,b) => b.score-a.score).filter(match => {
-          const handle = String(match.rowId);
-          if (handles.has(handle)) return false;
-          handles.add(handle);
-          return true;
-        }).slice(0,5);
-        const checked = await Promise.all(top.map(async match => {
-          const handle = String(match.rowId);
+        const key = automatic ? JSON.stringify([window.currentUserProfile.userId,ownId,brief.need]) : '';
+        let selection = key && proactiveCache?.key===key && proactiveCache.expires>Date.now() ? proactiveCache.selection : null;
+        if (!selection) {
+          selection = scoredMatches(await requestMatches(brief?.need || need,ownId,controller.signal));
+          if (!current() || !chat.current()) return;
+          if (key) proactiveCache = {key,selection,expires:Date.now()+600000};
+        }
+        const checked = await Promise.all(selection.top.map(async match => {
           try {
-            const {card} = await readPublicCard(chat,handle);
+            const {card} = await readPublicCard(chat,match.handle);
             if (!card?.name) return null;
-            return {handle,name:card.name,company:card.companyName,title:card.title,
-              offer:card.services || card.description,score:match.score,
-              reason:typeof match.reason==='string' ? match.reason.trim() : ''};
+            return {...match,name:card.name,company:card.companyName,title:card.title,offer:card.services || card.description};
           } catch (error) {
             if (error.status===404) return null;
             throw error;
           }
         }));
-        if (!box.open || !chat.current()) return;
+        if (!current() || !chat.current()) return;
         const matches = checked.filter(Boolean);
         if (!matches.length) {
           status.textContent = '目前沒有符合公開與聯絡條件的推薦對象，可以換個合作需求再試。';
           return;
         }
-        const note = result.fallback || result.quotaDeferred || result.aiFailed ? '顯示既有與規則配對結果。' : '';
-        status.textContent = `${note}${matches.length} 位推薦，依匹配分數排序。`;
+        const note = selection.fallback ? '顯示既有與規則配對結果。' : '';
+        const source = brief ? `依${brief.source}推薦。` : '';
+        status.textContent = `${source}${note}${matches.length} 位推薦，依匹配分數排序。`;
         ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
       } catch (error) {
-        if (box.open) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
+        if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
       } finally {
         clearTimeout(timer);
-        pending = null;
-        submit.disabled = false;
-        input.readOnly = false;
+        if (pending===run) {
+          pending = null;
+          submit.disabled = false;
+          input.readOnly = false;
+        }
       }
+    }
+    form.onsubmit = event => {
+      event.preventDefault();
+      void analyze(input.value.trim());
     };
+    void analyze('',{automatic:true});
   }
   function personCard(person) {
     const card = element('article','','market-person');
