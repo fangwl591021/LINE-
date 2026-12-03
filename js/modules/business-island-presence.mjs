@@ -1,5 +1,5 @@
 // Presence describes recent activity in this page, never LINE-wide availability.
-export function createIslandPresence({client,getMembers,isCurrent,isVisible,onUpdate,onState=()=>{},heartbeatClock={at:-Infinity},doc=document,view=window,now=()=>Date.now()}={}) {
+export function createIslandPresence({client,getMembers,isCurrent,isVisible,onUpdate,onState=()=>{},heartbeatClock={at:-Infinity},endpoint='/presence',doc=document,view=window,now=()=>Date.now()}={}) {
   const INTERVAL=70000;
   let destroyed=false,epoch=0,timer=null,running=null,queued=false,halted=false;
   const current=()=>!destroyed&&!halted&&isCurrent()&&client.current();
@@ -23,7 +23,7 @@ export function createIslandPresence({client,getMembers,isCurrent,isVisible,onUp
       let unavailable=false;
       if(now()-heartbeatClock.at>=INTERVAL){
         heartbeatClock.at=now();
-        try{await client.request('/presence',{});}
+        try{await client.request(endpoint,{});}
         catch(error){
           unavailable=true;
           if([401,403].includes(error.status)){rejectIdentity();return;}
@@ -36,7 +36,7 @@ export function createIslandPresence({client,getMembers,isCurrent,isVisible,onUp
         if(!valid())return;
         const batch=handles.slice(offset,offset+100),allowed=new Set(batch);
         try{
-          const result=await client.request('/presence?'+new URLSearchParams({handles:JSON.stringify(batch)}));
+          const result=await client.request(endpoint+'?'+new URLSearchParams({handles:JSON.stringify(batch)}));
           if(!valid())return;
           if(result.presenceAvailable!==true){unavailable=true;continue;}
           for(const row of Array.isArray(result.items)?result.items:[]){

@@ -35,6 +35,7 @@ export async function contractOrganization(db, memberId, depth) {
       ORDER BY 3,1 LIMIT ?
     )
     SELECT b.uid,b.parent,b.level,b.verified,
+      (u.line_id IS NOT NULL AND r.parent_key=b.parent AND instr(r.source_ref,'；名冊推薦關係已確認：')>0) AS roster_confirmed,
       CASE WHEN b.level=0 THEN (SELECT CASE WHEN count(*)=1 THEN max(coalesce(p.name,r.alias)) END
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
@@ -49,7 +50,8 @@ export async function contractOrganization(db, memberId, depth) {
   const byId = new Map();
   for (const row of rows.slice(0,MAX_NODES)) {
     const node = {name:row.name || '會員',number:row.member_number || '',independent:Boolean(row.crm_project_independent_at),
-      status:row.verified ? 'verified' : 'reported',credited:Boolean(row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[]};
+      status:row.verified ? 'verified' : row.roster_confirmed ? 'roster_confirmed' : 'reported',
+      credited:Boolean(row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[]};
     byId.set(row.uid,node);
     if (row.parent) byId.get(row.parent)?.children.push(node);
   }
