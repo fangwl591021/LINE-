@@ -14,7 +14,7 @@
 - 顯示網頁版名片。
 - 顯示列表。
 
-商盟集市的 `webCardId` 加上 `fromMarket=1` 屬檢視路由。此入口先完成 LIFF 登入，再用 `/v1/member-chat/market/card` 驗證該張本人公開名片，最後共用現有電子名片網頁樣式。
+商盟集市的 `webCardId` 加上 `fromMarket=1` 屬檢視路由。此入口先完成 LIFF 登入，再用 `/v1/member-chat/market/card` 驗證該張本人公開名片，最後共用現有電子名片網頁樣式。`marketView` 指定返回的集市畫面。按下「返回」進入 `marketReturn` 路由，完成會員驗證後重新開啟來源畫面。
 
 禁止：
 

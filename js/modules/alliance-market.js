@@ -4,6 +4,8 @@ let proactiveCache;
 let strategistMusicEnabled = false;
 const HIGH_MATCH_SCORE = 70;
 const isHighScore = score => Number.isFinite(score) && score>=HIGH_MATCH_SCORE && score<=100;
+const MARKET_RETURN_KEY = 'points-pass-alliance-market-return';
+const MARKET_RETURN_VIEWS = ['hall','shops','strategist','strategist-hall','strategist-shops'];
 
 function element(tag, value, className) {
   const node = document.createElement(tag);
@@ -187,7 +189,20 @@ async function readCollectionRecommendations() {
   }).sort((a,b)=>b.score-a.score).slice(0,5);
 }
 
-window.openAllianceMarket = function(parent) {
+window.restoreAllianceMarket = function(destination) {
+  if (!MARKET_RETURN_VIEWS.includes(destination)) return false;
+  const uid = window.currentUserProfile?.userId;
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(MARKET_RETURN_KEY) || 'null');
+    sessionStorage.removeItem(MARKET_RETURN_KEY);
+  } catch { /* The destination still works when storage is unavailable. */ }
+  const state = uid && saved?.uid===uid && saved.view===destination && saved.until>Date.now() ? saved : {};
+  window.openAllianceMarket(undefined,{...state,view:destination});
+  return true;
+};
+
+window.openAllianceMarket = function(parent, restored = {}) {
   if (document.querySelector('.market-dialog[open]')) return;
   const opener = document.activeElement;
   const dialog = element('dialog','','market-dialog');
@@ -260,12 +275,23 @@ window.openAllianceMarket = function(parent) {
     return { box,body,header:heading };
   }
   const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
-  function cardPageLink(person) {
+  function cardPageLink(person, strategy = null) {
     const link = element('a','查看名片');
     const url = new URL(location.pathname,location.origin);
     url.searchParams.set('webCardId',person.handle);
     url.searchParams.set('fromMarket','1');
+    const section = results.hidden ? '' : teahouse.hidden ? 'shops' : 'hall';
+    const view = strategy ? ['strategist',section].filter(Boolean).join('-') : section || 'hall';
+    url.searchParams.set('marketView',view);
     link.href = url.href;
+    link.addEventListener('click',() => {
+      try {
+        sessionStorage.setItem(MARKET_RETURN_KEY,JSON.stringify({
+          uid:window.currentUserProfile?.userId,
+          until:Date.now()+3600000,view,query,shops,scroll:$('.market-scroll').scrollTop,strategy
+        }));
+      } catch { /* The card page can still return to its view. */ }
+    });
     return link;
   }
   function openLetter(person, draft = '你好，我在商盟集市看到你的名片，想和你聊聊合作。') {
@@ -340,7 +366,7 @@ window.openAllianceMarket = function(parent) {
     if (result.poolScope!=='public' || !Array.isArray(result.data)) throw Error('暫時無法確認公開配對名單，請稍後再試。');
     return result;
   }
-  function recommendationCard(match, index, need) {
+  function recommendationCard(match, index, need, strategy) {
     const card = element('article','','market-person');
     const heading = element('div','','market-recommend-heading');
     heading.append(element('h4',`${index+1}. ${match.name}`),element('strong',match.score===undefined?'公開名片':`${match.score}%`,'market-score'));
@@ -358,11 +384,24 @@ window.openAllianceMarket = function(parent) {
       for (const popup of popups) if (popup.open) popup.close();
       external(()=>window.openCardDetail?.(match.collection));
     }));
-    else buttons.append(cardPageLink(match),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
+    else buttons.append(cardPageLink(match,strategy),action('遞合作帖',() => openLetter(match,draft),'market-primary'));
     card.append(analysis,buttons);
     return card;
   }
-  function openStrategist() {
+  async function verifyCards(chat, entries) {
+    const cards = await Promise.all(entries.map(async match => {
+      try {
+        const {card} = await readPublicCard(chat,match.handle);
+        if (!card?.name) return null;
+        return {...match,name:card.name,company:card.companyName,title:card.title,offer:card.services || card.description};
+      } catch (error) {
+        if (error.status===404) return null;
+        throw error;
+      }
+    }));
+    return cards.filter(Boolean);
+  }
+  function openStrategist(restoredStrategy = undefined) {
     const {box,body,header} = detail('諸葛神算','‹ 返回');
     body.classList.add('market-strategist');
     const form = element('form');
@@ -373,6 +412,7 @@ window.openAllianceMarket = function(parent) {
     input.maxLength = 300;
     input.required = true;
     input.placeholder = '例如：我是民宿，想找附近的餐廳一起推出住宿餐飲套票';
+    if (typeof restoredStrategy?.need==='string') input.value = restoredStrategy.need.slice(0,300);
     label.append(input);
     let pending;
     const submit = element('button','分析合作對象','market-primary');
@@ -412,6 +452,10 @@ window.openAllianceMarket = function(parent) {
       recommend.setAttribute('aria-busy',String(recommending));
       submit.setAttribute('aria-busy',String(mode==='manual'));
     }
+    function showStrategyCards(matches,need) {
+      const snapshot = {need,items:matches.filter(match=>!match.collection).map(({handle,score,reason})=>({handle,score,reason}))};
+      ranked.replaceChildren(...matches.map((match,index) => recommendationCard(match,index,need,snapshot)));
+    }
     async function analyze(need,{automatic = false,recommendation = false} = {}) {
       if (automatic ? pending : !need || (pending && !pending.automatic)) return;
       pending?.controller.abort();
@@ -439,16 +483,6 @@ window.openAllianceMarket = function(parent) {
           if (!chat.current()) throw Error('LINE 登入狀態已變更，請重新開啟點數通再試。');
           return true;
         };
-        const verifyCards = async entries => (await Promise.all(entries.map(async match => {
-          try {
-            const {card} = await readPublicCard(chat,match.handle);
-            if (!card?.name) return null;
-            return {...match,name:card.name,company:card.companyName,title:card.title,offer:card.services || card.description};
-          } catch (error) {
-            if (error.status===404) return null;
-            throw error;
-          }
-        }))).filter(Boolean);
         let collected = [], rankingNotice = '';
         if (automatic) {
           const [publicRead,collectionRead] = await Promise.allSettled([
@@ -457,7 +491,7 @@ window.openAllianceMarket = function(parent) {
               if (!Array.isArray(result.items)) throw Error('公開配對暫時無法讀取。');
               const highScores = result.items.filter(match=>match?.handle && isHighScore(match.score))
                 .sort((a,b)=>b.score-a.score).slice(0,5);
-              return verifyCards(highScores);
+              return verifyCards(chat,highScores);
             }) : Promise.resolve([]),
             readCollectionRecommendations()
           ]);
@@ -486,7 +520,7 @@ window.openAllianceMarket = function(parent) {
           if (key && selection.top.some(match=>isHighScore(match.score))) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
         const scored = selection?.top || [];
-        let matches = await verifyCards(automatic ? scored.filter(match=>isHighScore(match.score)) : scored);
+        let matches = await verifyCards(chat,automatic ? scored.filter(match=>isHighScore(match.score)) : scored);
         if (!checkResponse()) return;
         if (automatic) {
           if (matches.length || collected.length) showRankedRecommendations(matches,collected,rankingNotice);
@@ -499,11 +533,11 @@ window.openAllianceMarket = function(parent) {
           const fallback = await chat.request('/market/partners',{query});
           if (!checkResponse()) return;
           if (!Array.isArray(fallback.items)) throw Error('暫時無法確認公開名片，請稍後再試。');
-          matches = await verifyCards(fallback.items.slice(0,5));
+          matches = await verifyCards(chat,fallback.items.slice(0,5));
           if (!checkResponse()) return;
           if (matches.length) {
             status.textContent = `${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
-            ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
+            showStrategyCards(matches,need);
             return;
           }
           const emptyMessage = fallback.limited ? '本次搜尋範圍內沒有符合需求的公開名片。' : '目前找不到符合這項合作需求的公開名片。';
@@ -511,7 +545,7 @@ window.openAllianceMarket = function(parent) {
           return;
         }
         status.textContent = `${source}${selection.notice}${matches.length} 位推薦，依匹配分數排序。`;
-        ranked.append(...matches.map((match,index) => recommendationCard(match,index,need)));
+        showStrategyCards(matches,need);
       } catch (error) {
         if (current()) status.textContent = error.name==='AbortError' ? '分析逾時，請稍後再試。' : (error.message || '暫時無法分析，請稍後再試。');
       } finally {
@@ -524,7 +558,36 @@ window.openAllianceMarket = function(parent) {
     function showRankedRecommendations(publicMatches,collected,notice) {
       const matches = [...publicMatches,...collected].sort((a,b)=>b.score-a.score);
       status.textContent = `${notice}${matches.length} 位高分推薦，依匹配分數排序。`;
-      ranked.append(...matches.map((match,index)=>recommendationCard(match,index,'')));
+      showStrategyCards(matches,'');
+    }
+    async function restoreRecommendations(snapshot) {
+      if (!Array.isArray(snapshot?.items)) {
+        status.textContent = '請選擇主動推薦或分析合作對象。';
+        return;
+      }
+      const need = input.value.trim();
+      const run = pending = {controller:new AbortController(),automatic:true};
+      updateControls('automatic');
+      status.textContent = '正在恢復原本的推薦名單…';
+      const current = () => box.open && pending===run;
+      try {
+        const chat = getClient();
+        const entries = snapshot.items.slice(0,5).filter(item=>typeof item?.handle==='string');
+        const [publicRead,collectionRead] = await Promise.allSettled([
+          verifyCards(chat,entries),
+          need ? Promise.resolve([]) : readCollectionRecommendations()
+        ]);
+        if (!current() || !chat.current()) return;
+        const matches = [...(publicRead.value || []),...(collectionRead.value || [])];
+        if (!need) matches.sort((a,b)=>b.score-a.score);
+        heading.textContent = need ? '分析結果' : '推薦名單';
+        status.textContent = matches.length ? `已恢復 ${matches.length} 位可查看的合作對象。` : '原名單目前沒有可查看的名片，可重新推薦。';
+        showStrategyCards(matches,need);
+      } catch (error) {
+        if (current()) status.textContent = error.message || '暫時無法恢復推薦名單。';
+      } finally {
+        if (pending===run) { pending = null; updateControls(); }
+      }
     }
     form.onsubmit = event => {
       event.preventDefault();
@@ -537,7 +600,8 @@ window.openAllianceMarket = function(parent) {
       }
       void analyze(need);
     };
-    void analyze('',{automatic:true});
+    if (restoredStrategy===undefined) void analyze('',{automatic:true});
+    else void restoreRecommendations(restoredStrategy);
   }
   function personCard(person) {
     const card = element('article','','market-person');
@@ -589,9 +653,9 @@ window.openAllianceMarket = function(parent) {
     query = search.value.trim();
     $('[data-all]').setAttribute('aria-pressed',String(!shops));
     $('[data-open]').setAttribute('aria-pressed',String(shops));
-    void load(true);
+    return load(true);
   }
-  function enter(onlyShops) {
+  function enter(onlyShops, filterShops = onlyShops) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
     if (!onlyShops && !teahouse.hasAttribute('src')) {
@@ -600,12 +664,12 @@ window.openAllianceMarket = function(parent) {
     map.hidden = true;
     results.hidden = false;
     $('.market-scroll').scrollTop = 0;
-    applyFilters(onlyShops);
+    return applyFilters(filterShops);
   }
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
   $('[data-shops]').onclick = () => enter(true);
-  dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = openStrategist; });
+  dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = () => openStrategist(); });
   $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters(false);
   $('[data-open]').onclick = () => applyFilters(true);
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
@@ -629,4 +693,12 @@ window.openAllianceMarket = function(parent) {
   },{once:true});
   document.body.append(dialog);
   dialog.showModal();
+  const fromShops = restored.view==='shops' || restored.view==='strategist-shops';
+  if (fromShops || restored.view==='hall' || restored.view==='strategist-hall') {
+    if (typeof restored.query==='string') search.value = restored.query.slice(0,60);
+    void enter(fromShops,fromShops || restored.shops===true).then(() => {
+      if (dialog.open && !results.hidden && Number.isFinite(restored.scroll)) $('.market-scroll').scrollTop = restored.scroll;
+    });
+  }
+  if (restored.view?.startsWith('strategist')) openStrategist(restored.strategy || null);
 };
