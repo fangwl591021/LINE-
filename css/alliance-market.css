@@ -33,7 +33,7 @@
   color:inherit;
 }
 .market-scroll { overflow:auto; padding:12px 12px calc(20px + env(safe-area-inset-bottom)); }
-.market-teahouse {
+.market-scene {
   display:block;
   box-sizing:border-box;
   width:100%;
