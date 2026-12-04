@@ -37,21 +37,22 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 14px;
+  gap: clamp(6px,2vw,14px);
   padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
   border-bottom: 1px solid #b59351;
   background: linear-gradient(105deg,#071e18,#144b3c);
   color: #ffedbf;
 }
-.alliance-header h2 { margin:0; font: 800 24px/1.1 "Noto Serif TC","PMingLiU",serif; letter-spacing:.08em; }
+.alliance-header h2 { margin:0; font:800 clamp(16px,5vw,24px)/1.1 "Noto Serif TC","PMingLiU",serif; letter-spacing:.08em; white-space:nowrap; }
 .alliance-header button {
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 clamp(6px,2vw,10px);
   border: 1px solid #ac915c;
   border-radius: 9px;
   background: transparent;
   color: inherit;
   font-weight: 700;
+  white-space: nowrap;
 }
 .alliance-layout {
   display: grid;

@@ -1,7 +1,7 @@
 import { createChatClient } from './member-chat.js?v=19';
+import { attachAllianceMusic } from './alliance-music.mjs?v=1';
 
 let proactiveCache;
-let strategistMusicEnabled = false;
 const HIGH_MATCH_SCORE = 70;
 const isHighScore = score => Number.isFinite(score) && score>=HIGH_MATCH_SCORE && score<=100;
 const MARKET_RETURN_KEY = 'points-pass-alliance-market-return';
@@ -101,41 +101,6 @@ function strategistRules() {
   return section;
 }
 
-function attachStrategistMusic(box,header) {
-  const audio = new Audio();
-  audio.preload = 'none';
-  audio.loop = true;
-  audio.src = new URL('../../assets/alliance-market-city-gates-v1.mp3',import.meta.url).href;
-
-  function updateLabel() {
-    toggle.textContent = audio.paused ? '播放配樂' : '關閉配樂';
-  }
-  function start() {
-    if (box.open && !document.hidden && strategistMusicEnabled) void audio.play().catch(updateLabel);
-  }
-  const toggle = action('播放配樂',() => {
-    strategistMusicEnabled = audio.paused;
-    if (strategistMusicEnabled) start();
-    else audio.pause();
-  },'market-strategist-music');
-  const onVisibility = () => {
-    if (document.hidden) audio.pause();
-    else start();
-  };
-  audio.addEventListener('play',updateLabel);
-  audio.addEventListener('pause',updateLabel);
-  document.addEventListener('visibilitychange',onVisibility);
-  header.classList.add('market-strategist-header');
-  header.insertBefore(toggle,header.querySelector('button'));
-  box.addEventListener('close',() => {
-    document.removeEventListener('visibilitychange',onVisibility);
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
-  },{once:true});
-  start();
-}
-
 function proactiveBrief(card) {
   const compact = value => typeof value === 'string' ? value.trim().replace(/\s+/g,' ').slice(0,84) : '';
   for (const raw of [card['自訂名片設定'],card.customConfig,card.custom_config]) {
@@ -210,7 +175,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const dialog = element('dialog','','market-dialog');
   dialog.setAttribute('aria-labelledby','market-title');
   dialog.innerHTML = `
-    <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2></header>
+    <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2><button type="button" data-music>播放配樂</button></header>
     <div class="market-scroll">
       <img class="market-scene" data-teahouse width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
       <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。" hidden>
@@ -478,7 +443,12 @@ window.openAllianceMarket = function(parent, restored = {}) {
     const ranked = element('div','','market-results');
     form.append(label,inputError,buttons,status,nextStep);
     body.append(kongmingScene(box),form,strategistRules(),heading,ranked);
-    attachStrategistMusic(box,header);
+    const music = element('button','播放配樂');
+    music.type = 'button';
+    music.dataset.music = '';
+    header.classList.add('market-strategist-header');
+    header.insertBefore(music,header.querySelector('button'));
+    attachAllianceMusic(box,music);
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     function showRequirement(code) {
       const registration = code==='MEMBER_REQUIRED' || code==='REGISTRATION_REQUIRED';
@@ -760,6 +730,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   },{once:true});
   document.body.append(dialog);
   dialog.showModal();
+  attachAllianceMusic(dialog,$('[data-music]'));
   const fromShops = restored.view==='shops' || restored.view==='strategist-shops';
   if (fromShops || restored.view==='hall' || restored.view==='strategist-hall') {
     if (typeof restored.query==='string') search.value = restored.query.slice(0,60);
