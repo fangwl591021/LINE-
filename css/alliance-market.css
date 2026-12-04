@@ -32,6 +32,7 @@
   background:transparent;
   color:inherit;
 }
+.market-header [data-music],.market-strategist-header [data-music] { margin-inline-start:auto; white-space:nowrap; font-weight:700; }
 .market-scroll { overflow:auto; padding:12px 12px calc(20px + env(safe-area-inset-bottom)); }
 .market-scene {
   display:block;
@@ -380,7 +381,6 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-detail .market-strategist-header { gap:8px; }
 .market-strategist-header h3 { font-size:clamp(17px,5vw,23px); }
 .market-strategist-header button { white-space:nowrap; }
-.market-strategist-header .market-strategist-music { margin-inline-start:auto; font-weight:700; }
 .market-strategist form { padding-bottom:12px; border-bottom:1px solid #d9c299; }
 .market-strategist label { display:block; font-weight:800; }
 .market-strategist textarea { font-weight:400; }

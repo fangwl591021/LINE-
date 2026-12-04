@@ -15,9 +15,20 @@ const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)
 test('member-area entry loads the alliance scene scripts', () => {
   assert.ok(entry?.includes('商盟征途'));
   assert.match(index,/details-profile-registration[\s\S]+?<button id="alliance-quest-entry"/);
-  assert.match(index,/src="js\/modules\/alliance-quest\.js\?v=3"/);
-  assert.match(index,/href="css\/alliance-quest\.css\?v=2"/);
+  assert.match(index,/<script type="module" src="js\/modules\/alliance-quest\.js\?v=\d+"/);
+  assert.match(index,/href="css\/alliance-quest\.css\?v=\d+"/);
 });
+
+async function serveMusicFiles(page) {
+  await page.route('https://fixture.test/js/modules/**', route => {
+    const path = new URL(route.request().url()).pathname.slice(1);
+    return route.fulfill({contentType:'text/javascript',body:read(path)});
+  });
+  await page.route('https://fixture.test/assets/alliance-market-city-gates-v1.mp3',route => route.fulfill({
+    contentType:'audio/mpeg',
+    body:readFileSync(new URL('../assets/alliance-market-city-gates-v1.mp3',import.meta.url))
+  }));
+}
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
@@ -35,6 +46,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     body:`<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">${entry}</html>`
   }));
   await page.route('https://profile.line-scdn.net/avatar', route => route.abort());
+  await serveMusicFiles(page);
   await page.goto('https://fixture.test/');
   await page.addStyleTag({content:read('css/alliance-quest.css')});
   await page.evaluate(data => {
@@ -53,7 +65,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     };
   },payload);
   await page.addScriptTag({content:read('js/modules/contract-organization.js')});
-  await page.addScriptTag({content:read('js/modules/alliance-quest.js')});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   const opener = page.locator('#alliance-quest-entry');
   await opener.tap();
   await page.getByRole('heading',{name:'我的測試帳號'}).waitFor();
@@ -113,4 +125,60 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByRole('button',{name:'我的訊息',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>window.exchangeOptions),{tab:'threads'});
+});
+
+test('phone starts the shared music on entry, retains the switch, and releases it when leaving', {skip:!playwright}, async t => {
+  const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+  await page.addInitScript(() => {
+    window.audioInstances = [];
+    const NativeAudio = window.Audio;
+    window.Audio = function () {
+      const audio = new NativeAudio();
+      audioInstances.push(audio);
+      return audio;
+    };
+  });
+  await page.route('https://fixture.test/', route => route.fulfill({
+    contentType:'text/html',
+    body:'<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">'+entry+'</html>'
+  }));
+  await serveMusicFiles(page);
+  await page.goto('https://fixture.test/');
+  await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.addStyleTag({content:read('css/alliance-market.css')});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-market.js'});
+  assert.equal(await page.evaluate(() => audioInstances.length),0);
+
+  const opener = page.locator('#alliance-quest-entry');
+  await opener.tap();
+  const journey = page.getByRole('dialog',{name:'商盟征途'});
+  await journey.getByRole('button',{name:'關閉配樂'}).waitFor();
+  await page.waitForFunction(() => audioInstances[0].currentTime > 0 && !audioInstances[0].paused);
+  assert.equal(await journey.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-market-city-gates-v1\.mp3$/);
+
+  await journey.getByRole('button',{name:'商盟集市'}).tap();
+  const market = page.getByRole('dialog',{name:'商盟集市'});
+  await market.getByRole('button',{name:'關閉配樂'}).waitFor();
+  await market.getByRole('button',{name:'諸葛神算',exact:true}).tap();
+  const strategist = page.getByRole('dialog',{name:'諸葛神算'});
+  await strategist.getByRole('button',{name:'關閉配樂'}).tap();
+  await page.waitForFunction(() => audioInstances[0].paused);
+  await strategist.getByRole('button',{name:/返回/}).tap();
+  await market.getByRole('button',{name:'播放配樂'}).waitFor();
+  await market.getByRole('button',{name:/返回/}).tap();
+  await journey.getByRole('button',{name:'播放配樂'}).waitFor();
+  assert.equal(await page.evaluate(() => audioInstances.length),1);
+  await journey.getByRole('button',{name:'返回',exact:true}).tap();
+  await page.waitForFunction(() => !audioInstances[0].getAttribute('src'));
+  await opener.tap();
+  await journey.getByRole('button',{name:'播放配樂'}).waitFor();
+  assert.equal(await page.evaluate(() => audioInstances[1].paused),true);
+  await journey.getByRole('button',{name:'播放配樂'}).tap();
+  await page.waitForFunction(() => audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
+  await journey.getByRole('button',{name:'返回',exact:true}).tap();
+  await page.waitForFunction(() => audioInstances[1].paused && !audioInstances[1].getAttribute('src'));
 });

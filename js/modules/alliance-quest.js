@@ -1,3 +1,5 @@
+import { attachAllianceMusic } from './alliance-music.mjs?v=1';
+
 (() => {
   const entry = document.getElementById('alliance-quest-entry');
   if (!entry) return;
@@ -124,6 +126,7 @@
         <button type="button" data-close autofocus><span aria-hidden="true">‹</span> 返回</button>
         <h2 id="alliance-title">商盟征途</h2>
         <button type="button" class="alliance-market-entry" data-market>商盟集市</button>
+        <button type="button" data-music>播放配樂</button>
       </header>
       <div class="alliance-layout">
         <nav class="alliance-rail" aria-label="我的征途與邀約名單">
@@ -256,6 +259,7 @@
     },{ signal:session.signal });
     document.body.append(dialog);
     dialog.showModal();
+    attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
     void load();
   }
   entry.addEventListener('click',open);
