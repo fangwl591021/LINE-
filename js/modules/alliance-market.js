@@ -103,6 +103,61 @@ function kongmingScene(box) {
   return scene;
 }
 
+function attachShopStreetMotion(scene,dialog) {
+  const video = scene.querySelector('video');
+  const toggle = scene.querySelector('button');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let paused = false;
+  const canShow = () => dialog.open && !scene.hidden && !reducedMotion.matches;
+  const updateToggle = () => {
+    toggle.textContent = video.paused ? '▶' : 'Ⅱ';
+    toggle.setAttribute('aria-label',video.paused ? '播放好店街動畫' : '暫停好店街動畫');
+  };
+  function sync() {
+    const showing = canShow();
+    scene.toggleAttribute('data-static',!showing);
+    if (!showing || document.hidden || paused) {
+      video.pause();
+      return;
+    }
+    if (video.error) return;
+    if (!video.hasAttribute('src')) {
+      video.src = new URL('../../assets/alliance-market-shop-street-motion-v1.mp4',import.meta.url).href;
+    }
+    void video.play().catch(error => {
+      if (error.name==='NotAllowedError' && canShow()) {
+        updateToggle();
+        toggle.hidden = false;
+      }
+    });
+  }
+  video.addEventListener('playing',() => {
+    if (!canShow() || document.hidden || paused) { video.pause(); return; }
+    video.setAttribute('data-frame','');
+    toggle.hidden = false;
+    updateToggle();
+  });
+  video.addEventListener('pause',updateToggle);
+  video.addEventListener('error',() => {
+    video.removeAttribute('data-frame');
+    toggle.hidden = true;
+  });
+  toggle.onclick = () => {
+    paused = !video.paused;
+    sync();
+  };
+  document.addEventListener('visibilitychange',sync);
+  reducedMotion.addEventListener('change',sync);
+  dialog.addEventListener('close',() => {
+    document.removeEventListener('visibilitychange',sync);
+    reducedMotion.removeEventListener('change',sync);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  },{once:true});
+  return sync;
+}
+
 function strategistRules() {
   const section = element('section','','market-strategist-rules');
   section.setAttribute('aria-label','配對規則');
@@ -194,7 +249,11 @@ window.openAllianceMarket = function(parent, restored = {}) {
     <header class="market-header"><button type="button" data-back>‹ 返回</button><h2 id="market-title">商盟集市</h2><button type="button" data-music>播放配樂</button></header>
     <div class="market-scroll">
       <img class="market-scene" data-teahouse width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
-      <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。" hidden>
+      <div class="market-shop-scene" data-shop-scene hidden>
+        <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。">
+        <video class="market-shop-motion" loop muted playsinline preload="none" aria-hidden="true"></video>
+        <button class="market-shop-motion-toggle" type="button" aria-label="播放好店街動畫" hidden>▶</button>
+      </div>
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
         <div class="market-map" aria-label="集市地圖">
@@ -220,6 +279,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     </div>`;
   const $ = selector => dialog.querySelector(selector);
   const title = $('#market-title'), teahouse = $('[data-teahouse]'), shopStreet = $('[data-shop-street]');
+  const shopScene = $('[data-shop-scene]');
+  const syncShopStreetMotion = attachShopStreetMotion(shopScene,dialog);
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const popups = new Set();
@@ -241,7 +302,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     generation++;
     title.textContent = '商盟集市';
     teahouse.hidden = true;
-    shopStreet.hidden = true;
+    shopScene.hidden = true;
+    syncShopStreetMotion();
     map.hidden = false;
     results.hidden = true;
     search.value = '';
@@ -714,13 +776,14 @@ window.openAllianceMarket = function(parent, restored = {}) {
   function enter(onlyShops, selected = onlyShops ? 'shops' : 'all') {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
-    shopStreet.hidden = !onlyShops;
+    shopScene.hidden = !onlyShops;
     $('[data-online]').hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
       const asset = onlyShops ? '../../assets/alliance-market-shop-street-v1.webp' : '../../assets/alliance-market-teahouse-v1.webp';
       scene.src = new URL(asset,import.meta.url).href;
     }
+    syncShopStreetMotion();
     map.hidden = true;
     results.hidden = false;
     $('.market-scroll').scrollTop = 0;

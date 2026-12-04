@@ -46,6 +46,32 @@
   background:#233d31;
   color:#fce9bb;
 }
+.market-shop-scene { position:relative; margin-bottom:12px; }
+.market-shop-scene .market-scene { margin:0; }
+.market-shop-motion {
+  position:absolute;
+  inset:1px;
+  width:calc(100% - 2px);
+  height:calc(100% - 2px);
+  object-fit:cover;
+  border-radius:13px;
+  opacity:0;
+  pointer-events:none;
+}
+.market-shop-motion[data-frame] { opacity:1; }
+.market-shop-motion-toggle {
+  position:absolute;
+  inset-inline-end:8px;
+  inset-block-end:8px;
+  width:44px;
+  height:44px;
+  border:1px solid #fff1ce;
+  border-radius:50%;
+  background:#081f18d9;
+  color:#fff1ce;
+  font-weight:700;
+}
+.market-shop-scene[data-static] :is(.market-shop-motion,.market-shop-motion-toggle) { visibility:hidden; }
 .market-search { display:flex; gap:8px; margin:0 0 12px; }
 .market-search input {
   width:100%;
