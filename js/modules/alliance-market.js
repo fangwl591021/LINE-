@@ -307,7 +307,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
             <span class="market-route market-stallkeeper market-stallkeeper-east"></span>
           </div>
           <button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button><button type="button" data-strategist>諸葛神算</button>
-          <button type="button" data-literary-gathering aria-haspopup="dialog">文士雅集</button>
+          <button type="button" data-literary-gathering aria-haspopup="dialog">城門告示亭</button>
         </div>
         <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
       </section>
@@ -864,7 +864,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       return;
     }
     window.openMemberEvents('catalog','',{
-      title:'文士雅集',parent:dialog,opener:event.currentTarget,
+      title:'城門告示亭',parent:dialog,opener:event.currentTarget,
       catalogScene:{
         src:new URL('../../assets/alliance-literary-gathering-v1.webp',import.meta.url).href,
         motionSrc:new URL('../../assets/alliance-literary-gathering-motion-v2.mp4',import.meta.url).href,
