@@ -28,8 +28,8 @@
     document.body.append(dialog);dialog.showModal();document.body.style.overflow='hidden';
     const state={dialog,body:dialog.querySelector('.me-body'),controllers:new Set(),cleanups:[],closed:false,generation:0,busy:false,onBack:null};active=state;
     state.note=v=>{if(!state.closed)dialog.querySelector('.me-status').textContent=v||'';};
-    state.frame=name=>{state.cleanups.splice(0).forEach(f=>f());state.generation++;state.body.replaceChildren();state.note('');dialog.querySelector('h2').textContent=name;state.body.scrollTop=0;};
-    state.close=(force=false)=>{state.closed=true;state.generation++;state.controllers.forEach(c=>c.abort());state.cleanups.splice(0).forEach(f=>f());dialog.close();dialog.remove();active=null;document.body.style.overflow=overflow;if(opener?.isConnected)opener.focus({preventScroll:true});};
+    state.frame=name=>{state.stopCatalogScene?.();state.cleanups.splice(0).forEach(f=>f());state.generation++;state.body.replaceChildren();state.note('');dialog.querySelector('h2').textContent=name;state.body.scrollTop=0;};
+    state.close=(force=false)=>{state.closed=true;state.generation++;state.controllers.forEach(c=>c.abort());state.stopCatalogScene?.();state.cleanups.splice(0).forEach(f=>f());dialog.close();dialog.remove();active=null;document.body.style.overflow=overflow;if(opener?.isConnected)opener.focus({preventScroll:true});};
     state.work=async fn=>{if(state.busy||state.closed)return;state.busy=true;state.note('處理中…');try{await fn();if(!state.closed)state.note('');}catch(e){state.note(e.message);}finally{state.busy=false;}};
     dialog.querySelector('[data-close]').onclick=state.close;dialog.querySelector('[data-back]').onclick=()=>{if(!state.busy)(state.onBack||state.close)();};dialog.addEventListener('cancel',e=>{e.preventDefault();state.close();});
     const closeWithParent=()=>{if(!state.closed)state.close();};
@@ -150,26 +150,75 @@
     return quota.limit===null?`辦活動不限數量，目前 ${quota.activeCount} 場未結束`:
       `未結束活動 ${quota.activeCount}／${quota.limit} 場`;
   }
+  function mountCatalogScene(m,scene){
+    const frame=document.createElement('div'),image=document.createElement('img');
+    frame.className='me-catalog-scene-frame';image.className='me-catalog-scene';
+    image.width=1320;image.height=600;image.decoding='async';image.alt=scene.alt;
+    image.addEventListener('error',()=>{image.hidden=true;if(!frame.classList.contains('is-playing'))frame.hidden=true;},{once:true});
+    image.src=scene.src;
+    frame.append(image);m.body.append(frame);
+    if(!scene.motionSrc||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+
+    const video=document.createElement('video');
+    video.muted=true;video.defaultMuted=true;video.loop=true;video.playsInline=true;video.disablePictureInPicture=true;
+    video.setAttribute('aria-hidden','true');
+    const toggle=button('播放動畫',()=>{
+      wantsPlayback=video.paused;
+      syncPlayback();
+    });
+    toggle.className='me-catalog-motion-toggle';toggle.hidden=true;
+    frame.append(video,toggle);
+    let wantsPlayback=true,objectUrl;
+    const controller=new AbortController();
+    const updateLabel=()=>{toggle.textContent=video.paused?'播放動畫':'暫停動畫';};
+    const syncPlayback=()=>{
+      if(wantsPlayback&&!document.hidden&&objectUrl)void video.play().catch(updateLabel);
+      else video.pause();
+    };
+    video.addEventListener('playing',()=>{frame.hidden=false;frame.classList.add('is-playing');toggle.hidden=false;updateLabel();});
+    video.addEventListener('pause',updateLabel);
+    video.addEventListener('error',()=>{frame.classList.remove('is-playing');toggle.hidden=true;if(image.hidden)frame.hidden=true;});
+    document.addEventListener('visibilitychange',syncPlayback);
+    const dispose=()=>{
+      controller.abort();video.pause();video.removeAttribute('src');video.load();
+      if(objectUrl)URL.revokeObjectURL(objectUrl);
+      frame.classList.remove('is-playing');toggle.hidden=true;if(image.hidden)frame.hidden=true;
+      document.removeEventListener('visibilitychange',syncPlayback);
+      window.removeEventListener('pagehide',dispose);m.stopCatalogScene=null;
+    };
+    m.stopCatalogScene=dispose;
+    window.addEventListener('pagehide',dispose,{once:true});
+    return async()=>{
+      const timeout=setTimeout(()=>controller.abort(),12000);
+      try{
+        const response=await fetch(scene.motionSrc,{priority:'low',signal:controller.signal});
+        if(!response.ok)return;
+        const clip=await response.blob();
+        if(controller.signal.aborted)return;
+        objectUrl=URL.createObjectURL(clip);video.src=objectUrl;
+        if(!frame.hidden)toggle.hidden=false;
+        syncPlayback();
+      }catch{/* The illustration remains available if the clip cannot load. */}
+      finally{clearTimeout(timeout);}
+    };
+  }
   async function showList(m,view='catalog'){
     const hosting=view==='hosting';
     const scene=view==='catalog'&&m.catalogScene;
     const title=m.listTitle||'會員辦活動';
+    let startMotion;
     if(scene){
       m.frame(title);m.onBack=null;
-      const image=document.createElement('img');
-      image.className='me-catalog-scene';
-      image.width=1320;image.height=600;image.decoding='async';
-      image.alt=scene.alt;
-      image.addEventListener('error',()=>image.remove(),{once:true});
-      image.src=scene.src;
-      m.body.append(image);
+      startMotion=mountCatalogScene(m,scene);
       m.note('活動載入中…');
     }
-    const [data,quota,official]=await Promise.all([
+    const pending=Promise.all([
       api('/overview',undefined,m),
       hosting?api('/eligibility',undefined,m):null,
       hosting?api('/hosting',undefined,m).catch(()=>null):null
     ]);
+    void startMotion?.();
+    const [data,quota,official]=await pending;
     if(m.closed)return;
     if(!scene){m.frame(title);m.onBack=null;}
     const nav=document.createElement('nav');nav.className='me-tabs';for(const [key,label]of [['catalog','活動列表'],['mine','我的報名'],['hosting','我辦的活動']]){const b=button(label,()=>m.work(()=>showList(m,key)));b.setAttribute('aria-pressed',String(view===key));nav.append(b);}m.body.append(nav);
