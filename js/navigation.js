@@ -60,7 +60,10 @@ window.goPage = function(page, isInitLoad = false) {
 
   if (page === 'card') window.refreshBusinessCardCameraInputs('collected');
   else if (page === 'admin-settings') window.refreshBusinessCardCameraInputs('mycard');
-  if (page === 'admin-settings') window.renderProfileMemberNumber();
+  if (page === 'admin-settings') {
+    window.renderProfileMemberNumber();
+    void window.loadMemberLineContact?.();
+  }
 
   if (!isInitLoad) {
     if (page === 'admin-activities') window.loadAdminActivities();

@@ -889,11 +889,75 @@ async function registrationEmailRequest(token, email) {
   return result.email;
 }
 
+let memberLineContactRequestId = 0;
+function memberLineContactAccount() {
+  return { owner: window.currentUserProfile?.userId || '', token: window.liff?.getAccessToken?.() || '' };
+}
+
+async function registrationLineContactRequest(account, lineContact) {
+  const current = () => {
+    const active = memberLineContactAccount();
+    return account.owner && account.token && account.owner === active.owner && account.token === active.token;
+  };
+  if (!current()) throw Error('請重新登入後再使用 LINE ID 設定');
+  const base = window.Config?.WORKER_URL || window.WORKER_URL;
+  const response = await fetch(new URL('/v1/member-chat/line-contact', base), {
+    method: lineContact === undefined ? 'GET' : 'POST',
+    headers: { Authorization: 'Bearer ' + account.token, ...(lineContact === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    body: lineContact === undefined ? undefined : JSON.stringify({ lineContact }),
+    credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(12000)
+  });
+  const result = await response.json();
+  if (!current()) throw Error('登入狀態已變更，請重新登入');
+  if (!response.ok || !result.success || typeof result.lineContact !== 'string') throw Error(result.error || 'LINE ID 暫時無法讀取或儲存');
+  return result.lineContact;
+}
+
+function bindMemberLineContactInput(input, owner) {
+  if (!input?.dataset || input.dataset.lineContactOwner === owner) return;
+  input.value = '';
+  input.dataset.lineContactOwner = owner;
+  delete input.dataset.lineContactEdited;
+}
+
+function displayMemberLineContact(link) {
+  return /^https:\/\/line\.me\/ti\/p\/~([a-z0-9_.-]{4,20})$/i.exec(link)?.[1] || link;
+}
+
+function editMemberLineContact(input) {
+  memberLineContactRequestId++;
+  input.dataset.lineContactOwner = memberLineContactAccount().owner;
+  input.dataset.lineContactEdited = '1';
+}
+
+async function loadMemberLineContact() {
+  const input = document.getElementById('profile-line-contact');
+  const account = memberLineContactAccount();
+  bindMemberLineContactInput(input, account.owner);
+  if (!input || !account.owner || !account.token || input.dataset.lineContactEdited) return;
+  const requestId = ++memberLineContactRequestId;
+  try {
+    const link = await registrationLineContactRequest(account);
+    if (requestId === memberLineContactRequestId && input.dataset.lineContactOwner === account.owner) input.value = displayMemberLineContact(link);
+  } catch { /* The optional field can be edited immediately and reloaded on focus. */ }
+}
+
+async function validateRegistrationLineContact(input, value) {
+  const { normalizeLineContact } = await import('./modules/member-chat-line-contact.js?v=1');
+  if (normalizeLineContact(value) !== null) return true;
+  input.focus();
+  window.showToast('請輸入有效的 LINE ID 或 LINE 加好友網址', true);
+  return false;
+}
+
 window.submitRegistration = async function() {
   const name = document.getElementById('reg-name').value.trim();
   const phone = document.getElementById('reg-phone').value.trim();
   const emailInput = document.getElementById('reg-email');
   const email = emailInput?.value?.trim() || '';
+  const lineContactInput = document.getElementById('reg-line-contact');
+  const lineContact = lineContactInput?.value?.trim() || '';
+  const lineContactAccount = memberLineContactAccount();
   if (email && !emailInput.reportValidity()) return;
   const emailToken = email ? window.liff?.getAccessToken?.() : '';
   if (!name || !phone) return window.showToast('姓名與手機為必填', true);
@@ -908,10 +972,16 @@ window.submitRegistration = async function() {
   if (!window.requirePrivacyTermsAgreement('reg-privacy-agree')) return;
 
   const btn = document.getElementById('btn-register');
+  if (btn.disabled) return;
   btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[18px]">refresh</span> 註冊中...';
   btn.disabled = true;
 
   try {
+    if (lineContact && !await validateRegistrationLineContact(lineContactInput, lineContact)) {
+      btn.innerHTML = '開始使用 <span class="material-symbols-outlined">arrow_forward</span>';
+      btn.disabled = false;
+      return;
+    }
     const urlParams = typeof window.readActmasterInitialParams === 'function'
       ? window.readActmasterInitialParams()
       : new URLSearchParams(window.location.search);
@@ -943,6 +1013,10 @@ window.submitRegistration = async function() {
         try { await registrationEmailRequest(emailToken,email); }
         catch (error) { throw Error('會員已建立，Email 尚未儲存。'+error.message); }
       }
+      if (lineContact) {
+        try { await registrationLineContactRequest(lineContactAccount, lineContact); }
+        catch (error) { throw Error('會員已建立，LINE ID 尚未儲存。'+error.message); }
+      }
       window.showToast('會員資料已建立');
       setTimeout(() => window.location.reload(), 800);
       return;
@@ -967,6 +1041,11 @@ window.saveProfileRegistration = async function(event, options = {}) {
   const phone = (document.getElementById('profile-phone')?.value || '').trim();
   const emailInput = document.getElementById('profile-email');
   const email = emailInput?.value?.trim() || '';
+  const lineContactInput = document.getElementById('profile-line-contact');
+  const lineContactAccount = memberLineContactAccount();
+  bindMemberLineContactInput(lineContactInput, lineContactAccount.owner);
+  const saveLineContact = Boolean(lineContactInput?.dataset?.lineContactEdited);
+  const lineContact = lineContactInput?.value?.trim() || '';
   const saveEmail = Boolean(email || emailInput?.dataset?.emailEdited);
   if (email && !emailInput.reportValidity()) return false;
   const emailToken = saveEmail ? window.liff?.getAccessToken?.() : '';
@@ -993,6 +1072,7 @@ window.saveProfileRegistration = async function(event, options = {}) {
   }
 
   try {
+    if (saveLineContact && lineContact && !await validateRegistrationLineContact(lineContactInput, lineContact)) return false;
     const urlParams = typeof window.readActmasterInitialParams === 'function'
       ? window.readActmasterInitialParams()
       : new URLSearchParams(window.location.search);
@@ -1043,6 +1123,17 @@ window.saveProfileRegistration = async function(event, options = {}) {
         }
       } catch (error) { throw Error('會員資料已更新，Email 尚未儲存。'+error.message); }
     }
+    if (saveLineContact) {
+      try {
+        const link = await registrationLineContactRequest(lineContactAccount, lineContact);
+        if (!isCurrent()) return false;
+        if (lineContactInput.dataset.lineContactOwner === lineContactAccount.owner && lineContactInput.value.trim() === lineContact) {
+          memberLineContactRequestId++;
+          lineContactInput.value = displayMemberLineContact(link);
+          delete lineContactInput.dataset.lineContactEdited;
+        }
+      } catch (error) { throw Error('會員資料已更新，LINE ID 尚未儲存。'+error.message); }
+    }
     window.showToast(action === 'registerUser' ? '會員資料已建立' : '會員資料已更新');
     return confirmed;
   } catch (e) {
@@ -1068,6 +1159,9 @@ window.loadMemberApplicationEmail = async function(input) {
     input.dataset.loadedFor = owner;
   } catch { /* Email may be filled or retried independently of profile loading. */ }
 };
+
+window.editMemberLineContact = editMemberLineContact;
+window.loadMemberLineContact = loadMemberLineContact;
 
 window.submitClaimRegistration = async function() {
   const name = document.getElementById('claim-name').value.trim();

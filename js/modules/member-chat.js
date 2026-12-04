@@ -1,5 +1,5 @@
 // Loaded only after an explicit click in Exchange Zone. No startup requests/storage.
-import { createChatPopups } from './member-chat-popups.js?v=3';
+import { createChatPopups } from './member-chat-popups.js?v=4';
 import { createIslandPresence } from './business-island-presence.mjs?v=2';
 let active, closeActive;
 export function closeMemberChat(options) { return closeActive ? closeActive(options) : true; }
@@ -292,7 +292,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     if (container) { modal.querySelector('header').hidden = view !== 'chat'; modal.classList.toggle('mc-conversation', view === 'chat'); }
     note();
   }
-  async function openConversation(button, showLineContact = false) {
+  async function openConversation(button) {
     if (sending || pending) { note('請先確認未送出的訊息，或返回列表後重新開啟。'); return; }
     const ticket = generation;
     if (opening === ticket) return;
@@ -305,13 +305,12 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
       else note(message);
     };
     for (const action of actions) action.disabled = true;
-    showStatus(showLineContact ? '確認 LINE 聯絡方式…' : '正在開啟私訊…');
+    showStatus('正在開啟私訊…');
     try {
       const id = button.dataset.room || (await client.request('/threads', { cardHandle: button.dataset.handle })).id;
       if (!valid(ticket)) return;
       setView('chat'); room = id;
       const chatTicket = generation;
-      if (showLineContact) void popups.lineContact(id, () => $('#mc-body').focus());
       await refresh();
       schedule(chatTicket);
     } catch (error) { if (valid(ticket)) showStatus(error.message); }
@@ -387,9 +386,12 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
       if (!ready) await initialize();
       else { const ticket = generation; await refresh(); schedule(ticket); }
     }
-    else if (action === 'open' || action === 'open-line-contact') await openConversation(button, action === 'open-line-contact');
+    else if (action === 'open') await openConversation(button);
+    else if (action === 'open-line-contact' && view === 'members' && ready) {
+      await popups.lineContact(`/members/${encodeURIComponent(button.dataset.handle)}`, { startConversation: () => openConversation(button) });
+    }
     else if (action === 'card' && room) await popups.card(room);
-    else if (action === 'line-contact' && room && !blocked) await popups.lineContact(room);
+    else if (action === 'line-contact' && room && !blocked) await popups.lineContact(`/threads/${room}`, { checkCard: true });
     else if (action === 'edit-line-contact' && ready) await popups.editLineContact(link => note(link ? '已儲存 LINE 加好友資料，聊天對方可點「加 LINE 好友」。通知設定未變更。' : '已移除 LINE 加好友資料。通知設定未變更。'));
     else if (action === 'coupon' && room) await popups.coupon(room, button.dataset.seq);
     else if (action === 'attach' && room && !blocked && !sending && !pending) await popups.chooseCoupon(row => { selectedCoupon = row; attachmentControls(); });
