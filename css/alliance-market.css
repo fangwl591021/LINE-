@@ -240,6 +240,7 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-map [data-hall] { left:31%; top:34%; }
 .market-map [data-shops] { left:73%; top:65%; background:#67412a; }
 .market-map [data-strategist] { left:74%; top:19%; background:#f1d597; color:#203f31; }
+.market-map [data-literary-gathering] { left:23%; top:62%; background:#513451; }
 .market-book { width:100%; margin-top:12px; }
 .market-book small { margin-left:6px; color:#f1e3c6; font-size:12px; font-weight:400; }
 .market-filters { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0 10px; }

@@ -21,9 +21,9 @@
     }catch(e){if(e.name==='AbortError')throw Error('連線逾時，請重試；同一筆活動不會重複建立');throw e;}
     finally{clearTimeout(timeout);scope?.controllers.delete(controller);}
   }
-  function modal(title){
+  function modal(title,{opener=document.activeElement,parent}={}){
     if(active){active.dialog.focus();return null;}
-    const opener=document.activeElement,overflow=document.body.style.overflow,dialog=document.createElement('dialog');dialog.className='me-dialog';dialog.setAttribute('aria-label',title);
+    const overflow=document.body.style.overflow,dialog=document.createElement('dialog');dialog.className='me-dialog';dialog.setAttribute('aria-label',title);
     dialog.innerHTML='<header><button type="button" data-back>‹ 返回</button><h2></h2><button type="button" data-close aria-label="關閉會員活動">×</button></header><section class="me-body"></section><p class="me-status" role="status" aria-live="polite"></p>';
     document.body.append(dialog);dialog.showModal();document.body.style.overflow='hidden';
     const state={dialog,body:dialog.querySelector('.me-body'),controllers:new Set(),cleanups:[],closed:false,generation:0,busy:false,onBack:null};active=state;
@@ -32,12 +32,14 @@
     state.close=(force=false)=>{state.closed=true;state.generation++;state.controllers.forEach(c=>c.abort());state.cleanups.splice(0).forEach(f=>f());dialog.close();dialog.remove();active=null;document.body.style.overflow=overflow;if(opener?.isConnected)opener.focus({preventScroll:true});};
     state.work=async fn=>{if(state.busy||state.closed)return;state.busy=true;state.note('處理中…');try{await fn();if(!state.closed)state.note('');}catch(e){state.note(e.message);}finally{state.busy=false;}};
     dialog.querySelector('[data-close]').onclick=state.close;dialog.querySelector('[data-back]').onclick=()=>{if(!state.busy)(state.onBack||state.close)();};dialog.addEventListener('cancel',e=>{e.preventDefault();state.close();});
+    const closeWithParent=()=>{if(!state.closed)state.close();};
+    parent?.addEventListener('close',closeWithParent,{once:true});
     const stop=()=>state.cleanups.splice(0).forEach(f=>f());
     window.addEventListener('pagehide',stop);
     // The native file picker can temporarily hide LINE without leaving the draft.
     const visibility=()=>{if(document.hidden&&!state.body.querySelector('.me-form'))stop();};
     document.addEventListener('visibilitychange',visibility);
-    dialog.addEventListener('close',()=>{window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',visibility);},{once:true});
+    dialog.addEventListener('close',()=>{window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',visibility);parent?.removeEventListener('close',closeWithParent);},{once:true});
     state.frame(title);
     return state;
   }
@@ -155,7 +157,7 @@
       hosting?api('/eligibility',undefined,m):null,
       hosting?api('/hosting',undefined,m).catch(()=>null):null
     ]);
-    if(m.closed)return;m.frame('會員辦活動');m.onBack=null;
+    if(m.closed)return;m.frame(m.listTitle||'會員辦活動');m.onBack=null;
     const nav=document.createElement('nav');nav.className='me-tabs';for(const [key,label]of [['catalog','活動列表'],['mine','我的報名'],['hosting','我辦的活動']]){const b=button(label,()=>m.work(()=>showList(m,key)));b.setAttribute('aria-pressed',String(view===key));nav.append(b);}m.body.append(nav);
     if(quota){
       const note=document.createElement('p');note.className='me-muted';
@@ -337,7 +339,13 @@
       }
       check();const result=await api(eventId?'/'+eventId+'/update':'/events',submission,m,45000);void window.loadHomeMemberEvents({force:true});window.showToast?.(result.event.visibility==='platform'?'活動已發布／更新，全平台會員可見':'活動已發布／更新，僅歸屬會員可見');if(after)await after(result.event);else await detail(m,result.event.id,'hosting');});};
   }
-  window.openMemberEvents=(view='catalog',id='')=>{const m=modal('會員辦活動');if(m)m.work(()=>id?detail(m,id):showList(m,view));};
+  window.openMemberEvents=(view='catalog',id='',{title='會員辦活動',parent,opener}={})=>{
+    const m=modal(title,{parent,opener});
+    if(!m)return;
+    m.listTitle=title;
+    if(parent)m.dialog.querySelector('[data-close]').setAttribute('aria-label',`關閉${title}`);
+    void m.work(()=>id?detail(m,id):showList(m,view));
+  };
   window.attachMemberHostedAgenda=()=>{
     const form=document.getElementById('personal-agenda-form');
     if(!form||document.getElementById('agenda-host-activity'))return;

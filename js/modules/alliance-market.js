@@ -307,6 +307,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
             <span class="market-route market-stallkeeper market-stallkeeper-east"></span>
           </div>
           <button type="button" data-hall>名片會館</button><button type="button" data-shops>好店街</button><button type="button" data-strategist>諸葛神算</button>
+          <button type="button" data-literary-gathering aria-haspopup="dialog">文士雅集</button>
         </div>
         <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
       </section>
@@ -857,6 +858,13 @@ window.openAllianceMarket = function(parent, restored = {}) {
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
   $('[data-shops]').onclick = () => enter(true);
+  $('[data-literary-gathering]').onclick = event => {
+    if (typeof window.openMemberEvents !== 'function') {
+      window.showToast?.('活動列表暫時無法開啟，請重新整理再試。',true);
+      return;
+    }
+    window.openMemberEvents('catalog','',{title:'文士雅集',parent:dialog,opener:event.currentTarget});
+  };
   dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = () => openStrategist(); });
   $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters('all');
   $('[data-open]').onclick = () => applyFilters('shops');
