@@ -165,7 +165,7 @@
         [reference?'exit':'points-home','home','首頁'],
         [merchant?'merchant-home':'find','store',merchant?'店家專區':reference?'探索好店':'可用店家'],
         [canMerchantHome()?'point-operation':'wallet','scan',canMerchantHome()?'掃碼':'點數 QR'],
-        [merchant&&canTransact()?'sales':'spending-history','history',merchant&&canTransact()?'交易紀錄':'我的點數'],
+        [merchant?'merchant-history':'spending-history','history',merchant?'交易紀錄':'我的點數'],
         ['mine','user','我的']
       ];
       root.querySelector('.shop-bottom-nav').innerHTML=entries.map(([action,icon,label],index)=>`<button type="button" data-do="${action}"${index===2?' class="shop-bottom-qr"':''} aria-current="${index===1&&reference?'page':'false'}"><span aria-hidden="true">${shellIcon(icon)}</span>${label}</button>`).join('');
@@ -188,7 +188,7 @@
       pageKind('home');const version=++epoch;alert.textContent='';
       const owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();
       const current=()=>version===epoch&&root.isConnected&&content.isConnected&&root.contains(content)&&(standalone||window.currentPage==='store-shop')&&owner===window.currentUserProfile?.userId&&role===window.userRole&&token===window.liff?.getAccessToken?.();
-      const home=await import('./store-points-home.js?v=9');if(!current())return;
+      const home=await import('./store-points-home.js?v=10');if(!current())return;
       const allowed=canMerchantHome()&&!!home.merchantRole(role);
       merchantView=allowed&&(toggle?!merchantView:merchantView??true);
       if(!merchantView){await list();return;}
@@ -793,14 +793,22 @@
             const version=epoch,owner=window.currentUserProfile?.userId,token=window.liff?.getAccessToken?.();
             const isCurrent=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&owner===window.currentUserProfile?.userId&&token===window.liff?.getAccessToken?.()&&!!window.liff?.isLoggedIn?.();
             const module=await import('./store-consumption-journal.js?v=1');
-            if(isCurrent())module.openStoreConsumptionJournal({base,isCurrent,onPoints:()=>{void import('./store-history-popup.js?v=2').then(history=>{if(isCurrent())history.openStoreHistoryPopup({isCurrent});}).catch(()=>{if(isCurrent())alert.textContent='點數紀錄暫時無法開啟，請重試';});}});
+            if(isCurrent())module.openStoreConsumptionJournal({base,isCurrent,onPoints:()=>{void import('./store-history-popup.js?v=3').then(history=>{if(isCurrent())history.openStoreHistoryPopup({isCurrent});}).catch(()=>{if(isCurrent())alert.textContent='點數紀錄暫時無法開啟，請重試';});}});
             break;
           }
           case 'spending-history': {
             const version=epoch;
-            const module=await import('./store-history-popup.js?v=2');
+            const module=await import('./store-history-popup.js?v=3');
             const isCurrent=()=>version===epoch&&root.isConnected&&(standalone||window.currentPage==='store-shop');
             if(isCurrent())module.openStoreHistoryPopup({standalone,isCurrent});
+            break;
+          }
+          case 'merchant-history': {
+            const version=epoch,owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();
+            if(!merchantView||!canMerchantHome()||!token)throw new Error('請使用 LINE 登入店家帳號後查看收銀紀錄');
+            const isCurrent=()=>version===epoch&&root.isConnected&&root.contains(button)&&window.currentPage==='store-shop'&&owner===window.currentUserProfile?.userId&&role===window.userRole&&token===window.liff?.getAccessToken?.()&&canMerchantHome();
+            const module=await import('./store-history-popup.js?v=3');
+            if(isCurrent())module.openStoreHistoryPopup({isCurrent,merchant:true});
             break;
           }
           case 'detail':detail(button.dataset.id);break;
