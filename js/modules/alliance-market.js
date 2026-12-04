@@ -226,7 +226,7 @@ function proactiveBrief(card) {
   };
 }
 
-function scoredMatches(result) {
+function scoredMatches(result, limit = 5) {
   const scores = result.data.filter(match => match?.rowId && Number.isFinite(match.score) && match.score>=0 && match.score<=100);
   const distinct = new Map();
   for (const match of scores.sort((a,b) => b.score-a.score)) {
@@ -234,7 +234,7 @@ function scoredMatches(result) {
     if (!distinct.has(handle)) distinct.set(handle,{
       handle,score:match.score,reason:typeof match.reason==='string' ? match.reason.trim() : ''
     });
-    if (distinct.size===5) break;
+    if (distinct.size===limit) break;
   }
   let notice = '';
   if (result.quotaDeferred) notice = '配對服務的使用額度已達上限，顯示規則與既有配對結果。';
@@ -243,11 +243,11 @@ function scoredMatches(result) {
   return {top:[...distinct.values()],notice};
 }
 
-async function readCollectionRecommendations() {
+async function readCollectionRecommendations(chat) {
   const response = await window.readCollectedMatchCards();
   const cards = Array.isArray(response) ? response : response?.data;
   if (response?.success===false || !Array.isArray(cards)) throw Error('暫時無法讀取自己的收藏名片。');
-  return cards.flatMap(card => {
+  const ranked = cards.flatMap(card => {
     const match = card?.aiMatch;
     const name = card?.name || card?.['姓名'] || card?.englishName || card?.['英文名'];
     if (!card?.rowId || !name || match?.status!=='completed' || !isHighScore(match.score) || !['ai','rules'].includes(match.source)) return [];
@@ -255,7 +255,16 @@ async function readCollectionRecommendations() {
       name,company:card.companyName || card['公司名稱'],title:card.title || card['職稱'],
       score:Math.round(match.score),reason:match.reason,collection:card
     }];
-  }).sort((a,b)=>b.score-a.score).slice(0,5);
+  }).sort((a,b)=>b.score-a.score);
+  const eligible = [];
+  for (let offset = 0; offset < ranked.length && eligible.length < 5; offset += 20) {
+    const batch = ranked.slice(offset,offset+20);
+    const { excluded } = await chat.request('/market/collection-recommendation-exclusions',{handles:batch.map(match=>match.collection.rowId)});
+    if (!Array.isArray(excluded)) throw Error('暫時無法確認收藏推薦資格。');
+    const skip = new Set(excluded);
+    eligible.push(...batch.filter(match=>!skip.has(match.collection.rowId)));
+  }
+  return eligible.slice(0,5);
 }
 
 window.restoreAllianceMarket = function(destination) {
@@ -378,7 +387,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     box.showModal();
     return { box,body,header:heading };
   }
-  const readPublicCard = (chat, handle) => chat.request('/market/card?'+new URLSearchParams({handle}));
+  const readPublicCard = (chat, handle, recommendation = false) => chat.request('/market/card?'+new URLSearchParams({handle,...(recommendation ? {recommendation:'1'} : {})}));
   async function openElectronicCard(person, opener) {
     const {box,body} = detail('電子名片','×',{kind:'card',opener});
     let cardClient;
@@ -513,18 +522,23 @@ window.openAllianceMarket = function(parent, restored = {}) {
     if (collapsible) card.append(body);
     return card;
   }
-  async function verifyCards(chat, entries) {
-    const cards = await Promise.all(entries.map(async match => {
+  async function verifyCards(chat, entries, recommendation = false) {
+    const verify = async match => {
       try {
-        const {card} = await readPublicCard(chat,match.handle);
+        const {card} = await readPublicCard(chat,match.handle,recommendation);
         if (!card?.name) return null;
         return {...match,name:card.name,company:card.companyName,title:card.title,offer:card.services || card.description};
       } catch (error) {
         if (error.status===404) return null;
         throw error;
       }
-    }));
-    return cards.filter(Boolean);
+    };
+    const verified = [];
+    for (let offset = 0; offset < entries.length && verified.length < 5; offset += 5) {
+      const cards = await Promise.all(entries.slice(offset,offset+5).map(verify));
+      verified.push(...cards.filter(Boolean));
+    }
+    return verified.slice(0,5);
   }
   function openStrategist(restoredStrategy = undefined) {
     const {box,body,header} = detail('諸葛神算','‹ 返回');
@@ -615,6 +629,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       }
       const own = window.currentUserCard;
       const ownId = own?.rowId || own?.row_id || own?.id;
+      const filterReferrals = automatic || recommendation;
       const publicCard = ownId && own.visibility==='public';
       heading.textContent = automatic ? '推薦名單' : '分析結果';
       const isPlatformAdmin = window.userRole==='admin' || window.currentUser?.role==='admin';
@@ -646,9 +661,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
               if (!Array.isArray(result.items)) throw Error('公開配對暫時無法讀取。');
               const highScores = result.items.filter(match=>match?.handle && isHighScore(match.score))
                 .sort((a,b)=>b.score-a.score).slice(0,5);
-              return verifyCards(chat,highScores);
+              return verifyCards(chat,highScores,true);
             }) : Promise.resolve([]),
-            readCollectionRecommendations()
+            readCollectionRecommendations(chat)
           ]);
           if (!checkResponse()) return;
           if (publicRead.status==='rejected') {
@@ -668,7 +683,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         if (canScore && query && !selection) {
           const timer = setTimeout(() => controller.abort(),10000);
           try {
-            selection = scoredMatches(await requestMatches(query,ownId,controller.signal));
+            selection = scoredMatches(await requestMatches(query,ownId,controller.signal),filterReferrals ? 25 : 5);
           } catch {
             selection = {top:[],notice:'智慧配對暫時無法完成。'};
           } finally {
@@ -678,7 +693,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
           if (key && selection.top.some(match=>isHighScore(match.score))) proactiveCache = {key,selection,expires:Date.now()+600000};
         }
         const scored = selection?.top || [];
-        let matches = await verifyCards(chat,automatic ? scored.filter(match=>isHighScore(match.score)) : scored);
+        let matches = await verifyCards(chat,automatic ? scored.filter(match=>isHighScore(match.score)) : scored,filterReferrals);
         if (!checkResponse()) return;
         if (automatic) {
           if (matches.length || collected.length) showRankedRecommendations(matches,collected,rankingNotice);
@@ -688,10 +703,10 @@ window.openAllianceMarket = function(parent, restored = {}) {
         if (!matches.length) {
           heading.textContent = '公開名片結果';
           status.textContent = '正在搜尋相關的公開名片…';
-          const fallback = await chat.request('/market/partners',{query});
+          const fallback = await chat.request('/market/partners',{query,...(filterReferrals ? {recommendation:true} : {})});
           if (!checkResponse()) return;
           if (!Array.isArray(fallback.items)) throw Error('暫時無法確認公開名片，請稍後再試。');
-          matches = await verifyCards(chat,fallback.items.slice(0,5));
+          matches = await verifyCards(chat,fallback.items.slice(0,5),filterReferrals);
           if (!checkResponse()) return;
           if (matches.length) {
             status.textContent = `${selection?.notice || ''}從公開名片找到 ${matches.length} 位相關合作對象。`;
@@ -732,8 +747,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
         const chat = getClient();
         const entries = snapshot.items.slice(0,5).filter(item=>typeof item?.handle==='string');
         const [publicRead,collectionRead] = await Promise.allSettled([
-          verifyCards(chat,entries),
-          need ? Promise.resolve([]) : readCollectionRecommendations()
+          verifyCards(chat,entries,!need || snapshot.recommendation===true),
+          need ? Promise.resolve([]) : readCollectionRecommendations(chat)
         ]);
         if (!current() || !chat.current()) return;
         const matches = [...(publicRead.value || []),...(collectionRead.value || [])];
