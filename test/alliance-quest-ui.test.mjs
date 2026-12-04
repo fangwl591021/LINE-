@@ -38,7 +38,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const payload = {
     self:{...basePerson,name:'我的測試帳號',memberNumber:'20261202001',referrals:3,fullReferrals:2,creditedDeals:1},
     items:[{...basePerson,name:'若琳',shop:'青禾茶坊',full:true,referrals:12,fullReferrals:4,creditedDeals:3,publicCardId:'card-1',
-      avatarUrl:'https://profile.line-scdn.net/avatar'}, {...basePerson,name:'志明'}, {...basePerson,name:'家豪',full:true}],
+      avatarUrl:'https://profile.line-scdn.net/avatar'}, {...basePerson,name:'志明',joinedAt:''}, {...basePerson,name:'家豪',full:true}],
     nextPage:1
   };
   await page.route('https://fixture.test/**', route => route.fulfill({
@@ -72,6 +72,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const mine = page.getByRole('button',{name:'我的征途'});
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
+  await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','未完成','已完成']);
   assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['3','2','1']);
   await page.getByRole('button',{name:'我的組織圖'}).tap();
@@ -83,6 +84,10 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   await page.getByRole('button',{name:'若琳',exact:true}).tap();
   await page.getByText('青禾茶坊',{exact:true}).waitFor();
+  await page.locator('.alliance-journey li').first().getByText('會員加入日 2026年12月1日',{exact:true}).waitFor();
+  const card = page.locator('.alliance-profile').getByRole('link',{name:'查看會員名片',exact:true});
+  assert.equal(new URL(await card.getAttribute('href')).searchParams.get('webCardId'),'card-1');
+  assert.equal(await page.getByText('邀約紀錄',{exact:true}).count(),0);
   assert.deepEqual(await page.locator('.alliance-member-name').allTextContents(),['我的征途','若琳','家豪','志明']);
   assert.match(await page.locator('[aria-current=step]').innerText(),/拓商/);
   for (const button of [page.getByRole('button',{name:'返回',exact:true}),page.getByRole('button',{name:'志明',exact:true})]) {
@@ -102,6 +107,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByRole('button',{name:'志明',exact:true}).tap();
   assert.match(await page.locator('.alliance-profile').innerText(),/志明/);
   assert.match(await page.locator('[aria-current=step]').innerText(),/結識/);
+  assert.equal(await page.locator('.alliance-join-date').count(),0);
   assert.equal(await page.getByRole('link',{name:'查看會員名片',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'我的組織圖'}).count(),0);
   await page.getByRole('button',{name:'更多',exact:true}).tap();
