@@ -152,12 +152,26 @@
   }
   async function showList(m,view='catalog'){
     const hosting=view==='hosting';
+    const scene=view==='catalog'&&m.catalogScene;
+    const title=m.listTitle||'會員辦活動';
+    if(scene){
+      m.frame(title);m.onBack=null;
+      const image=document.createElement('img');
+      image.className='me-catalog-scene';
+      image.width=1320;image.height=600;image.decoding='async';
+      image.alt=scene.alt;
+      image.addEventListener('error',()=>image.remove(),{once:true});
+      image.src=scene.src;
+      m.body.append(image);
+      m.note('活動載入中…');
+    }
     const [data,quota,official]=await Promise.all([
       api('/overview',undefined,m),
       hosting?api('/eligibility',undefined,m):null,
       hosting?api('/hosting',undefined,m).catch(()=>null):null
     ]);
-    if(m.closed)return;m.frame(m.listTitle||'會員辦活動');m.onBack=null;
+    if(m.closed)return;
+    if(!scene){m.frame(title);m.onBack=null;}
     const nav=document.createElement('nav');nav.className='me-tabs';for(const [key,label]of [['catalog','活動列表'],['mine','我的報名'],['hosting','我辦的活動']]){const b=button(label,()=>m.work(()=>showList(m,key)));b.setAttribute('aria-pressed',String(view===key));nav.append(b);}m.body.append(nav);
     if(quota){
       const note=document.createElement('p');note.className='me-muted';
@@ -339,10 +353,11 @@
       }
       check();const result=await api(eventId?'/'+eventId+'/update':'/events',submission,m,45000);void window.loadHomeMemberEvents({force:true});window.showToast?.(result.event.visibility==='platform'?'活動已發布／更新，全平台會員可見':'活動已發布／更新，僅歸屬會員可見');if(after)await after(result.event);else await detail(m,result.event.id,'hosting');});};
   }
-  window.openMemberEvents=(view='catalog',id='',{title='會員辦活動',parent,opener}={})=>{
+  window.openMemberEvents=(view='catalog',id='',{title='會員辦活動',parent,opener,catalogScene}={})=>{
     const m=modal(title,{parent,opener});
     if(!m)return;
     m.listTitle=title;
+    m.catalogScene=catalogScene;
     if(parent)m.dialog.querySelector('[data-close]').setAttribute('aria-label',`關閉${title}`);
     void m.work(()=>id?detail(m,id):showList(m,view));
   };
