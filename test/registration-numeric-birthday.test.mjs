@@ -11,20 +11,23 @@ const end = auth.indexOf('window.saveProfileRegistration =', submit);
 assert(start >= 0 && submit > start && end > submit);
 const convert = vm.runInNewContext(auth.slice(start, submit) + ';registrationBirthdayToISO');
 
-test('ROC numeric birthdays convert to the existing ISO storage format', () => {
+test('ROC and Gregorian birthdays convert to the existing ISO storage format', () => {
   for (const [input, expected] of [
     ['591021', '1970-10-21'], ['390305', '1950-03-05'], ['010101', '1912-01-01'],
     ['890229', '2000-02-29'], ['1000101', '2011-01-01'], ['1130229', '2024-02-29'],
-    [' ５９１０２１ ', '1970-10-21'], ['', ''], ['  ', '']
+    [' ５９１０２１ ', '1970-10-21'], ['19701021', '1970-10-21'], ['1970-10-21', '1970-10-21'],
+    ['２０２４－０２－２９', '2024-02-29'], ['', ''], ['  ', '']
   ]) assert.equal(convert(input, '2026-10-04'), expected, input);
 });
 
-test('invalid, partial, Gregorian and future birthdays cannot silently roll over', () => {
+test('invalid, partial and future birthdays cannot silently roll over in either calendar', () => {
   for (const value of ['000101', '591301', '590001', '591000', '590431', '590229', '1120229',
-    '20261004', '59/10/21', '1970-10-21', '59102', 'abc123', '1160101', '1151005']) {
+    '2026-1004', '202610-04', '59/10/21', '1970-2-01', '20230229', '2023-02-29', '0000-01-01',
+    '59102', 'abc123', '1160101', '1151005', '20261005', '2026-10-05']) {
     assert.throws(() => convert(value, '2026-10-04'), /生日/, value);
   }
   assert.equal(convert('1151004', '2026-10-04'), '2026-10-04');
+  assert.equal(convert('20261004', '2026-10-04'), '2026-10-04');
 });
 
 function registration(value, agreed = true) {
@@ -43,7 +46,7 @@ function registration(value, agreed = true) {
 }
 
 test('actual registration submits converted birthday with identity/referral/other fields unchanged', async () => {
-  for (const [input, expected] of [['591021', '1970-10-21'], ['390305', '1950-03-05'], ['', '']]) {
+  for (const [input, expected] of [['591021', '1970-10-21'], ['390305', '1950-03-05'], ['19701021', '1970-10-21'], ['1970-10-21', '1970-10-21'], ['', '']]) {
     const f = registration(input); await f.run();
     assert.equal(f.calls.length, 1);
     assert.equal(f.calls[0][0], 'registerUser');
@@ -73,13 +76,13 @@ test('required name/phone and privacy consent still guard registration', async (
 
 test('both member-registration entries use numeric text; customer date picker stays unchanged', () => {
   for (const id of ['reg-birthday', 'profile-birthday']) {
-  const field = html.match(new RegExp('<input id="' + id + '"[^>]+>'))[0];
-  assert.match(field, /type="text"/); assert.match(field, /inputmode="numeric"/);
-  assert.match(field, /maxlength="7"/); assert.match(field, /autocomplete="off"/);
-  assert.doesNotMatch(field, /type="(?:date|number)"|required/);
+    const field = html.match(new RegExp('<input id="' + id + '"[^>]+>'))[0];
+    assert.match(field, /type="text"/); assert.match(field, /inputmode="numeric"/);
+    assert.match(field, /maxlength="10"/); assert.match(field, /autocomplete="off"/);
+    assert.doesNotMatch(field, /type="(?:date|number)"|required/);
   }
   assert.match(html.match(/<input id="customer-birthday"[^>]+>/)[0], /type="date"/);
-  assert.match(html, /js\/auth\.js\?[^"\s]+&birthday=2/);
+  assert.match(html, /js\/auth\.js\?[^"\s]+&birthday=3/);
 });
 
 test('stored ISO birthday displays ROC digits and manual input is not overwritten', () => {
@@ -120,6 +123,14 @@ test('home member registration/data-maintenance converts birthday on both create
     assert.equal(saved[1].referrerId, 'original-ref');
     assert.equal(saved[1].networkId, 'original-net');
     assert.equal(f.elements['btn-save-profile-registration'].disabled, false);
+    f.calls.length = 0;
+    f.elements['profile-birthday'].value = saved[1].birthday;
+    f.elements['profile-industry'].value = '更新業種';
+    await f.context.window.saveProfileRegistration();
+    const resave = f.calls.find(([action]) => action !== 'checkUser');
+    assert.ok(resave, 'the prefilled Gregorian birthday must allow saving another field');
+    assert.equal(resave[1].industry, '更新業種');
+    assert.equal(resave[1].birthday, '1970-10-21');
     f.calls.length = 0; f.elements['profile-birthday'].value = '590231';
     await f.context.window.saveProfileRegistration();
     assert.equal(f.calls.length, 0); assert.equal(f.elements['profile-birthday'].focused, true);
