@@ -249,6 +249,36 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-scroll [data-status]:empty { margin:0; }
 .market-scroll [data-status] button { margin-left:8px; }
 .market-results { display:grid; gap:10px; }
+.market-product-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.market-product { display:grid; min-width:0; }
+.market-product button {
+  display:grid;
+  align-content:start;
+  gap:4px;
+  min-width:0;
+  padding:0 0 10px;
+  overflow:hidden;
+  border:1px solid #c7a868;
+  border-radius:14px;
+  background:#fcf3df;
+  color:#174131;
+  text-align:left;
+}
+.market-product-photo {
+  position:relative;
+  display:grid;
+  place-items:center;
+  aspect-ratio:4/3;
+  background:#eddfbd;
+  color:#60533b;
+  font-size:13px;
+}
+.market-product-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#fcf3df; }
+.market-product-name,.market-product-store,.market-product-price { margin:0 10px; overflow-wrap:anywhere; }
+.market-product-name { margin-top:4px; font-size:16px; font-weight:800; }
+.market-product-store { color:#455747; font-size:13px; }
+.market-product-price { color:#704019; font-weight:800; font-variant-numeric:tabular-nums; }
+.market-product button:focus-visible { outline:2px solid #c9812a; outline-offset:-3px; }
 .market-person {
   display:grid;
   gap:8px;

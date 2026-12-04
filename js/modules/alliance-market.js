@@ -312,8 +312,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
         <button class="market-book" type="button" data-private>我的名片冊 <small>僅自己可見</small></button>
       </section>
       <section data-results hidden>
-        <div class="market-filters" role="group" aria-label="公開名片篩選">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist>諸葛神算</button>
+        <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist>諸葛神算</button>
         </div>
         <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
       </section>
@@ -323,8 +323,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const shopScene = $('[data-shop-scene]');
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
+  const productStreet = $('[data-product-street]');
   const popups = new Set();
-  let client, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
+  let client, productRequest, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
   const slowContentRequests = new Set();
   const syncShopStreetMotion = attachShopStreetMotion(shopScene,dialog,() => slowContentRequests.size > 0);
   const workerUrl = () => window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
@@ -356,6 +357,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
   }
   function showMap() {
     generation++;
+    productRequest?.abort();
+    filter = 'all';
+    setSearchMode(false);
     title.textContent = '商盟集市';
     teahouse.hidden = true;
     shopScene.hidden = true;
@@ -406,11 +410,11 @@ window.openAllianceMarket = function(parent, restored = {}) {
       if (box.open && !current()) box.close();
     }
   }
-  async function openStorefront(shopId, opener) {
-    const {box,body} = detail('店面','×',{kind:'store',opener});
+  async function openStorefront(shopId, opener, productId = '') {
+    const {box,body} = detail(productId ? '商品詳情' : '店面','×',{kind:'store',opener});
     try {
       const chat = getClient();
-      await readShopContent(() => window.mountStorefrontPopup(body,shopId,() => box.open && chat.current()));
+      await readShopContent(() => window.mountStorefrontPopup(body,shopId,() => box.open && chat.current(),productId));
     } catch (error) {
       if (box.open) {
         const status = element('p',error.message || '店面暫時無法載入。');
@@ -794,33 +798,78 @@ window.openAllianceMarket = function(parent, restored = {}) {
     card.append(buttons);
     return card;
   }
+  function productCard(product) {
+    const card = element('article','','market-product');
+    const link = action('',event => openStorefront(product.shop.id,event.currentTarget,product.id));
+    const picture = element('span','','market-product-photo');
+    const placeholder = element('span','暫無圖片');
+    placeholder.setAttribute('aria-hidden','true');
+    picture.append(placeholder);
+    try {
+      const url = new URL(product.image_url);
+      if (url.protocol === 'https:' && !url.username && !url.password) {
+        const image = element('img');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error',() => image.remove(),{once:true});
+        image.src = url.href;
+        picture.append(image);
+      }
+    } catch { /* The empty image stays visible. */ }
+    link.append(picture,element('span',product.title,'market-product-name'),element('span',product.shop.name,'market-product-store'),
+      element('span',`NT$ ${(product.price_cents/100).toLocaleString('zh-TW')}`,'market-product-price'));
+    card.append(link);
+    return card;
+  }
+  async function publicProducts(params) {
+    const url = new URL('/v1/store-shop/products',workerUrl());
+    url.search = params;
+    const request = new AbortController();
+    productRequest = request;
+    const timer = setTimeout(() => request.abort(),15000);
+    try {
+      const response = await fetchContent(url,{signal:request.signal,credentials:'omit'});
+      const result = await response.json();
+      if (!response.ok || result.success !== true || !Array.isArray(result.products)) throw Error('商品暫時無法載入。');
+      return result;
+    } finally {
+      clearTimeout(timer);
+      if (productRequest===request) productRequest = null;
+    }
+  }
   async function load(reset) {
     if (!reset && (loading || !cursor)) return;
     const ticket = ++generation;
+    productRequest?.abort();
     if (reset) { rows.replaceChildren(); cursor = ''; }
     loading = true;
     more.disabled = true;
     more.hidden = true;
     const online = filter==='online';
-    status.textContent = online ? '確認在線名單…' : '載入公開名片…';
+    const products = filter==='products';
+    rows.classList.toggle('market-product-grid',products);
+    status.textContent = products ? '載入商品中…' : online ? '確認在線名單…' : '載入公開名片…';
     try {
       const params = new URLSearchParams();
       if (query) params.set('q',query);
       if (filter==='shops') params.set('shops','1');
       if (online) params.set('online','1');
       if (cursor) params.set('after',cursor);
-      const data = await readShopContent(() => getClient().request('/market?'+params));
+      const data = await readShopContent(() => products ? publicProducts(params) : getClient().request('/market?'+params));
       if (!dialog.open || ticket!==generation) return;
-      rows.append(...data.items.map(personCard));
+      rows.append(...(products ? data.products.map(productCard) : data.items.map(personCard)));
       cursor = data.next || '';
       more.hidden = !cursor;
-      more.textContent = online ? '繼續搜尋在線會員' : '載入更多';
+      more.textContent = products ? '載入更多商品' : online ? '繼續搜尋在線會員' : '載入更多';
       if (rows.children.length) status.textContent = '';
+      else if (products) status.textContent = query ? '沒有符合條件的商品。' : '目前沒有公開上架的商品。';
       else if (!online) status.textContent = '沒有符合條件的公開名片。';
       else status.textContent = cursor ? '這批沒有符合條件的在線會員。' : '目前沒有符合條件的在線會員。';
     } catch (error) {
       if (dialog.open && ticket===generation) {
-        status.textContent = error.message;
+        status.textContent = products ? (error.name==='AbortError' ? '商品載入逾時。' : '商品暫時無法載入。') : error.message;
         status.append(action('重新載入',() => load(!cursor)));
       }
     } finally {
@@ -830,11 +879,21 @@ window.openAllianceMarket = function(parent, restored = {}) {
       }
     }
   }
+  function setSearchMode(products) {
+    const label = products ? '搜尋商品或店名' : '搜尋姓名、公司或專長';
+    search.placeholder = label;
+    search.setAttribute('aria-label',label);
+    search.maxLength = products ? 80 : 60;
+  }
   function applyFilters(selected) {
+    const products = selected==='products';
+    if (products !== (filter==='products')) search.value = '';
     filter = selected;
+    setSearchMode(products);
     query = search.value.trim();
     $('[data-all]').setAttribute('aria-pressed',String(filter==='all'));
     $('[data-open]').setAttribute('aria-pressed',String(filter==='shops'));
+    productStreet.setAttribute('aria-pressed',String(products));
     $('[data-online]').setAttribute('aria-pressed',String(filter==='online'));
     return load(true);
   }
@@ -842,6 +901,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
     shopScene.hidden = !onlyShops;
+    productStreet.hidden = !onlyShops;
     $('[data-online]').hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
@@ -875,6 +935,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = () => openStrategist(); });
   $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters('all');
   $('[data-open]').onclick = () => applyFilters('shops');
+  productStreet.onclick = () => applyFilters('products');
   $('[data-online]').onclick = () => applyFilters('online');
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
   $('.market-search').onsubmit = event => {
@@ -890,6 +951,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   document.addEventListener('visibilitychange',checkIdentity);
   dialog.addEventListener('close',() => {
     document.removeEventListener('visibilitychange',checkIdentity);
+    productRequest?.abort();
     client?.close();
     for (const box of popups) if (box.open) box.close();
     dialog.remove();

@@ -10,7 +10,7 @@
         document.head.appendChild(css);
       }
       const script = document.createElement('script');
-      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1';
+      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1';
       const timer = setTimeout(() => finish(new Error('商城載入逾時，請重試')), 15000);
       function finish(error) {
         clearTimeout(timer); script.onload = script.onerror = null;
@@ -22,13 +22,13 @@
     });
     return pending;
   }
-  window.mountStorefrontPopup = async function(host, shopId, isCurrent) {
-    host.innerHTML = '<p role="status">載入店面中…</p>';
+  window.mountStorefrontPopup = async function(host, shopId, isCurrent, productId = '') {
+    host.innerHTML = productId ? '<p role="status">載入商品中…</p>' : '<p role="status">載入店面中…</p>';
     await load();
     if (!host.isConnected || !isCurrent()) return;
     const root = document.createElement('div');
     host.replaceChildren(root);
-    window.StoreShop.mount(root, false, '', '', '', 'store', shopId, '', null, '', isCurrent);
+    window.StoreShop.mount(root, false, productId, '', '', 'store', shopId, '', null, '', isCurrent);
   };
   // Static preparation only: the existing auth flow remains the sole route owner.
   const applicationSections = new Set(['chat-apply','chat-application-status','chat-full-application']);
