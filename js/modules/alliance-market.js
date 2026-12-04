@@ -103,26 +103,55 @@ function kongmingScene(box) {
   return scene;
 }
 
-function attachShopStreetMotion(scene,dialog) {
+function attachShopStreetMotion(scene,dialog,shouldYieldNetwork) {
   const video = scene.querySelector('video');
   const toggle = scene.querySelector('button');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let paused = false;
+  let download, mediaUrl, failed = false;
   const canShow = () => dialog.open && !scene.hidden && !reducedMotion.matches;
+  const canPlay = () => canShow() && !document.hidden && !paused;
   const updateToggle = () => {
     toggle.textContent = video.paused ? '▶' : 'Ⅱ';
     toggle.setAttribute('aria-label',video.paused ? '播放好店街動畫' : '暫停好店街動畫');
   };
+  function cancelDownload() {
+    const pending = download;
+    download = undefined;
+    pending?.abort();
+  }
+  async function loadVideo() {
+    const pending = new AbortController();
+    download = pending;
+    const timeout = setTimeout(() => pending.abort(),12000);
+    try {
+      const asset = new URL('../../assets/alliance-market-shop-street-motion-v1.mp4',import.meta.url);
+      const response = await fetch(asset,{signal:pending.signal,credentials:'omit',priority:'low'});
+      if (!response.ok) throw Error('Street animation unavailable');
+      const blob = await response.blob();
+      if (download !== pending || !canPlay()) return;
+      mediaUrl = URL.createObjectURL(blob);
+      video.src = mediaUrl;
+      sync();
+    } catch {
+      if (download === pending) failed = true;
+    } finally {
+      clearTimeout(timeout);
+      if (download === pending) download = undefined;
+    }
+  }
   function sync() {
-    const showing = canShow();
-    scene.toggleAttribute('data-static',!showing);
-    if (!showing || document.hidden || paused) {
+    scene.toggleAttribute('data-static',!canShow());
+    if (!canPlay()) {
+      cancelDownload();
       video.pause();
       return;
     }
     if (video.error) return;
-    if (!video.hasAttribute('src')) {
-      video.src = new URL('../../assets/alliance-market-shop-street-motion-v1.mp4',import.meta.url).href;
+    if (!mediaUrl) {
+      if (shouldYieldNetwork()) cancelDownload();
+      else if (!download && !failed) void loadVideo();
+      return;
     }
     void video.play().catch(error => {
       if (error.name==='NotAllowedError' && canShow()) {
@@ -132,7 +161,7 @@ function attachShopStreetMotion(scene,dialog) {
     });
   }
   video.addEventListener('playing',() => {
-    if (!canShow() || document.hidden || paused) { video.pause(); return; }
+    if (!canPlay()) { video.pause(); return; }
     video.setAttribute('data-frame','');
     toggle.hidden = false;
     updateToggle();
@@ -151,9 +180,11 @@ function attachShopStreetMotion(scene,dialog) {
   dialog.addEventListener('close',() => {
     document.removeEventListener('visibilitychange',sync);
     reducedMotion.removeEventListener('change',sync);
+    cancelDownload();
     video.pause();
     video.removeAttribute('src');
     video.load();
+    if (mediaUrl) URL.revokeObjectURL(mediaUrl);
   },{once:true});
   return sync;
 }
@@ -250,7 +281,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     <div class="market-scroll">
       <img class="market-scene" data-teahouse width="1320" height="600" decoding="async" alt="古代茶樓裡，客人分桌喝茶交談，前景兩人交換紙名片。" hidden>
       <div class="market-shop-scene" data-shop-scene hidden>
-        <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。">
+        <img class="market-scene" data-shop-street width="1320" height="600" decoding="async" fetchpriority="low" alt="石板街兩側排列著食攤、果攤、布莊和陶器店，商販吆喝招客，行人穿梭其間。">
         <video class="market-shop-motion" loop muted playsinline preload="none" aria-hidden="true"></video>
         <button class="market-shop-motion-toggle" type="button" aria-label="播放好店街動畫" hidden>▶</button>
       </div>
@@ -280,17 +311,32 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const $ = selector => dialog.querySelector(selector);
   const title = $('#market-title'), teahouse = $('[data-teahouse]'), shopStreet = $('[data-shop-street]');
   const shopScene = $('[data-shop-scene]');
-  const syncShopStreetMotion = attachShopStreetMotion(shopScene,dialog);
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const popups = new Set();
   let client, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
+  const slowContentRequests = new Set();
+  const syncShopStreetMotion = attachShopStreetMotion(shopScene,dialog,() => slowContentRequests.size > 0);
   const workerUrl = () => window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
+  const fetchContent = (input,options) => fetch(input,shopScene.hidden ? options : {...options,priority:'high'});
+
+  async function readShopContent(read) {
+    if (shopScene.hidden) return read();
+    const timer = setTimeout(() => {
+      slowContentRequests.add(timer);
+      syncShopStreetMotion();
+    },900);
+    try { return await read(); }
+    finally {
+      clearTimeout(timer);
+      if (slowContentRequests.delete(timer)) syncShopStreetMotion();
+    }
+  }
 
   const getClient = () => {
     if (client?.current()) return client;
     if (client) { dialog.close(); throw Error('登入身分已變更，請重新開啟。'); }
-    client = createChatClient({base:workerUrl(),isCurrent:() => dialog.open});
+    client = createChatClient({base:workerUrl(),isCurrent:() => dialog.open,fetcher:fetchContent});
     return client;
   };
   function external(handler) {
@@ -340,9 +386,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
     try {
       await window.renderMarketElectronicCard(body,person.handle,async () => {
         getClient();
-        cardClient = createChatClient({base:workerUrl(),isCurrent:() => dialog.open && box.open});
+        cardClient = createChatClient({base:workerUrl(),isCurrent:() => dialog.open && box.open,fetcher:fetchContent});
         box.addEventListener('close',() => cardClient.close(),{once:true});
-        const {card} = await readPublicCard(cardClient,person.handle);
+        const {card} = await readShopContent(() => readPublicCard(cardClient,person.handle));
         if (!card) throw Error('目前無法查看這張電子名片。');
         return card;
       },current);
@@ -354,7 +400,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     const {box,body} = detail('店面','×',{kind:'store',opener});
     try {
       const chat = getClient();
-      await window.mountStorefrontPopup(body,shopId,() => box.open && chat.current());
+      await readShopContent(() => window.mountStorefrontPopup(body,shopId,() => box.open && chat.current()));
     } catch (error) {
       if (box.open) {
         const status = element('p',error.message || '店面暫時無法載入。');
@@ -747,7 +793,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       if (filter==='shops') params.set('shops','1');
       if (online) params.set('online','1');
       if (cursor) params.set('after',cursor);
-      const data = await getClient().request('/market?'+params);
+      const data = await readShopContent(() => getClient().request('/market?'+params));
       if (!dialog.open || ticket!==generation) return;
       rows.append(...data.items.map(personCard));
       cursor = data.next || '';
@@ -762,7 +808,10 @@ window.openAllianceMarket = function(parent, restored = {}) {
         status.append(action('重新載入',() => load(!cursor)));
       }
     } finally {
-      if (ticket===generation) { loading = false; more.disabled = false; }
+      if (ticket===generation) {
+        loading = false;
+        more.disabled = false;
+      }
     }
   }
   function applyFilters(selected) {
@@ -783,11 +832,12 @@ window.openAllianceMarket = function(parent, restored = {}) {
       const asset = onlyShops ? '../../assets/alliance-market-shop-street-v1.webp' : '../../assets/alliance-market-teahouse-v1.webp';
       scene.src = new URL(asset,import.meta.url).href;
     }
-    syncShopStreetMotion();
     map.hidden = true;
     results.hidden = false;
     $('.market-scroll').scrollTop = 0;
-    return applyFilters(selected);
+    const listing = applyFilters(selected);
+    syncShopStreetMotion();
+    return listing;
   }
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
