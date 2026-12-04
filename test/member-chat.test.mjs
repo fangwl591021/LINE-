@@ -67,6 +67,57 @@ test('market recommendations rank verified current public scores and exclude oth
   assert.equal(f.pushes.length,0);
 });
 
+test('proactive recommendations skip only the viewer’s already activated direct referrals', async t => {
+  const f = fixture(t);
+  f.sql.prepare("UPDATE users SET role='店長',referrer_id=? WHERE row_id='b'").run(OLD);
+  f.sql.prepare("UPDATE users SET role='store',referrer_id=? WHERE row_id='c'").run(B);
+  f.sql.exec("UPDATE card_contacts SET title='數位行銷顧問',services='社群代操' WHERE row_id IN ('card-b','card-c')");
+  const score = f.sql.prepare(`INSERT INTO ai_match_pair_cache(requester_user_id,pool_scope,intent_hash,candidate_card_row_id,candidate_version,score,reason,result_source)
+    VALUES(?,'public','member-directory-v1',?,?,?,'職稱與服務有明確合作機會','ai')`);
+  score.run(A,'member:b','card-b',100);
+  score.run(A,'member:c','card-c',99);
+  for (let index = 1; index <= 5; index++) {
+    const uid = 'U' + String(index).repeat(32), id = `extra-${index}`;
+    f.sql.prepare("INSERT INTO users(row_id,line_id,name,role,referrer_id) VALUES(?,?,?,'user',?)").run(id,uid,`測試會員${index}`,A);
+    f.sql.prepare("INSERT INTO card_contacts(row_id,line_id,source_type,visibility,name,updated_at) VALUES(?,?,'self_profile','public',?,'2026-10-01')").run(id,uid,`測試會員${index}`);
+    score.run(A,`member:${id}`,id,98-index);
+  }
+  const ranked = await f.api('/market/recommendations');
+  assert.equal(ranked.status,200,JSON.stringify(ranked));
+  assert.deepEqual(ranked.items.map(row=>row.handle),['card-c','extra-1','extra-2','extra-3','extra-4']);
+  assert.deepEqual((await f.api('/market/recommendations',{token:'old'})).items,ranked.items);
+  assert.equal((await f.api('/market/card?handle=card-b&recommendation=1')).status,404);
+  assert.equal((await f.api('/market/card?handle=card-c&recommendation=1')).status,200);
+  assert.equal((await f.api('/market/card?handle=card-b')).status,200);
+  const search = recommendation=>f.api('/market/partners',{data:{query:'尋找行銷合作夥伴',recommendation}});
+  assert.deepEqual((await search(true)).items.map(row=>row.handle),['card-c']);
+  assert.deepEqual((await search(false)).items.map(row=>row.handle),['card-b','card-c']);
+  assert.equal((await f.api('/market/card?handle=card-b&recommendation=0')).status,400);
+  f.sql.exec("UPDATE users SET role='redeem' WHERE row_id='b'");
+  assert.equal((await f.api('/market/card?handle=card-b&recommendation=1')).status,200);
+  assert.equal(f.writes.length,0);
+});
+
+test('proactive collection filters identified recruits while preserving private unlinked cards', async t => {
+  const f = fixture(t);
+  f.sql.prepare("UPDATE users SET role='store',referrer_id=? WHERE row_id='b'").run(A);
+  f.sql.prepare("UPDATE users SET role='store',referrer_id=? WHERE row_id='c'").run(B);
+  f.sql.prepare("UPDATE card_contacts SET scanner_user_id=? WHERE row_id='card-b'").run(OLD);
+  const card = f.sql.prepare("INSERT INTO card_contacts(row_id,scanner_user_id,claimed_by_uid,source_type,visibility,name) VALUES(?,?,?,'contact','private','相同顯示名稱')");
+  card.run('claimed-own',A,B);
+  card.run('claimed-other-sponsor',A,C);
+  card.run('unclaimed',A,'');
+  card.run('other-collection',C,B);
+  const path = '/market/collection-recommendation-exclusions';
+  const handles = ['card-b','claimed-own','claimed-other-sponsor','unclaimed','other-collection'];
+  const response = await f.api(path,{data:{handles}});
+  assert.equal(response.status,200,JSON.stringify(response));
+  assert.deepEqual(response.excluded.sort(),['card-b','claimed-own']);
+  assert.equal((await f.api(path,{token:'',data:{handles}})).status,401);
+  assert.equal((await f.api(path,{data:{handles,memberId:A}})).status,400);
+  assert.equal(f.writes.length,0);
+});
+
 test('market partner search finds relevant public self-cards outside the AI pool', async t => {
   const f = fixture(t);
   f.sql.exec(`UPDATE card_contacts SET ai_review_status='pending',pool_eligible=0,title='數位行銷顧問',services='社群代操' WHERE row_id='card-b';
@@ -377,9 +428,9 @@ test('Find Members returns a single authorized LINE link on request without writ
 
 function fixture(t) {
   const sql = new DatabaseSync(':memory:'); t.after(() => sql.close());
-  sql.exec(`CREATE TABLE users(row_id TEXT PRIMARY KEY,line_id TEXT,legacy_line_id TEXT DEFAULT '',point_line_id TEXT DEFAULT '',name TEXT,phone TEXT,role TEXT,network_id TEXT,member_number TEXT DEFAULT '',member_joined_at TEXT DEFAULT '',member_date_source TEXT DEFAULT '');
+  sql.exec(`CREATE TABLE users(row_id TEXT PRIMARY KEY,line_id TEXT,legacy_line_id TEXT DEFAULT '',point_line_id TEXT DEFAULT '',name TEXT,phone TEXT,role TEXT,network_id TEXT,member_number TEXT DEFAULT '',member_joined_at TEXT DEFAULT '',member_date_source TEXT DEFAULT '',referrer_id TEXT DEFAULT '');
     CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
-    CREATE TABLE card_contacts(row_id TEXT PRIMARY KEY,line_id TEXT DEFAULT '',profile_user_id TEXT DEFAULT '',owner_user_id TEXT DEFAULT '',source_type TEXT,visibility TEXT,pool_eligible INTEGER,ai_review_status TEXT,name TEXT,company_name TEXT,title TEXT,updated_at TEXT,english_name TEXT DEFAULT '',archived_at TEXT DEFAULT '',merged_into_row_id TEXT DEFAULT '',custom_config TEXT DEFAULT '{}',tags TEXT DEFAULT '',services TEXT DEFAULT '');
+    CREATE TABLE card_contacts(row_id TEXT PRIMARY KEY,line_id TEXT DEFAULT '',profile_user_id TEXT DEFAULT '',owner_user_id TEXT DEFAULT '',source_type TEXT,visibility TEXT,pool_eligible INTEGER,ai_review_status TEXT,name TEXT,company_name TEXT,title TEXT,updated_at TEXT,english_name TEXT DEFAULT '',archived_at TEXT DEFAULT '',merged_into_row_id TEXT DEFAULT '',custom_config TEXT DEFAULT '{}',tags TEXT DEFAULT '',services TEXT DEFAULT '',claimed_by_uid TEXT DEFAULT '');
     CREATE TABLE inbox_items(message_id TEXT); CREATE TABLE points_ledger(id TEXT);
     INSERT INTO users(row_id,line_id,legacy_line_id,name,phone,role,network_id) VALUES('a','${A}','${OLD}','甲','0900000001','user','network-a'),('b','${B}','','乙','0900000002','user','network-b'),('c','${C}','','管理員','0900000003','admin','admin');
     INSERT INTO user_identity_links VALUES('${OLD}','${A}','active');`);

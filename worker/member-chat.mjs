@@ -11,6 +11,7 @@ import { readDirectoryPresence, readIslandPresence, recordDirectoryPresence, rec
 import { IslandAccessError, requireIslandInteraction } from './island-interaction-access.mjs';
 import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
 import { findAlliancePartnerEvidence } from './alliance-match-relevance.mjs';
+import { FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
 const BASE = '/v1/member-chat';
 // Shared verified membership only; AI navigation does not inherit private-chat feature/card gates.
 export { identity as resolveMemberIdentity, jsonBody as boundedJson };
@@ -229,6 +230,13 @@ const marketSummary = `COALESCE(NULLIF(TRIM(CASE WHEN json_valid(p.custom_config
   END),''),p.services,'')`;
 const marketShop = `(SELECT s.id FROM store_shop_stores s
   WHERE s.owner_uid=p.avatar_line_id AND s.status='active' ORDER BY s.updated_at DESC,s.id LIMIT 1)`;
+function directFullReferralSql(member, actorIds = '?5') {
+  return `LOWER(TRIM(${member}.role)) IN (${FULL_ROLES.map(role => "'"+role+"'").join(',')})
+    AND ${member}.referrer_id IN (SELECT value FROM json_each(${actorIds})
+      WHERE length(value)=33 AND SUBSTR(value,1,1) IN ('U','u') AND SUBSTR(value,2) NOT GLOB '*[^0-9a-fA-F]*')`;
+}
+const excludeMarketReferral = peer => `NOT EXISTS(SELECT 1 FROM users recruit
+  WHERE recruit.row_id=${peer} AND ${directFullReferralSql('recruit')})`;
 function marketHandle(value) {
   const handle = text(value);
   if (!handle || handle.length > 180 || UID.test(handle) || /[/\\\u0000-\u001f\u007f]/.test(handle)) fail('INVALID_MEMBER', '請重新選擇公開名片');
@@ -275,15 +283,17 @@ async function listMarket(db, actor, params, env, fetcher) {
   })), next:last && last!==result.at(-1) ? text(last.public_handle) : '' };
 }
 async function listMarketPartners(db, actor, body) {
-  keys(body,['query']);
+  keys(body,['query','recommendation']);
   if (typeof body.query!=='string' || !body.query.trim() || body.query.length>300) {
     fail('INVALID_QUERY','請輸入想找的合作對象');
   }
+  if (body.recommendation !== undefined && typeof body.recommendation !== 'boolean') fail('INVALID_QUERY','推薦條件不正確');
   const limit = 500;
   const candidates = await rows(db, `SELECT p.public_handle,p.company_name,p.title,p.services,p.custom_config,
     ${marketSummary} AS summary FROM (${publicDirectorySql()}) p
     WHERE NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
       AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
+      ${body.recommendation ? `AND ${excludeMarketReferral('p.peer')}` : ''}
     ORDER BY CAST(p.public_handle AS TEXT) LIMIT ${limit+1}`, ...directoryArgs(actor));
   const evidence = findAlliancePartnerEvidence(body.query,candidates.slice(0,limit).map(row => ({
     rowId:row.public_handle,Company:row.company_name,Title:row.title,Services:row.services?.trim() || row.summary,
@@ -304,19 +314,39 @@ async function listMarketRecommendations(db, actor) {
         OR (h.intent_hash<>?7 AND h.candidate_card_row_id=p.public_handle))
     WHERE typeof(h.score) IN ('integer','real') AND h.score BETWEEN 70 AND 100
       AND LENGTH(TRIM(h.reason))>=8 AND datetime(h.updated_at)>=datetime(c.updated_at)
+      AND ${excludeMarketReferral('p.peer')}
       AND NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
         AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
   ) WHERE rank=1 ORDER BY score DESC,handle LIMIT 5`, ...directoryArgs(actor), DIRECTORY_MATCH_KEY);
   return {items:matches.map(row=>({handle:row.handle,score:row.score,reason:text(row.reason).slice(0,500)}))};
 }
-async function marketPeer(db, actor, value) {
+async function collectionRecommendationExclusions(db, actor, body) {
+  keys(body,['handles']);
+  const { handles } = body;
+  if (!Array.isArray(handles) || !handles.length || handles.length > 20 || handles.some(handle =>
+    typeof handle !== 'string' || !handle || handle.length > 180 || /[\u0000-\u001f\u007f]/.test(handle))) fail('INVALID_QUERY','請重新選擇收藏名片');
+  const matches = await rows(db, `SELECT c.row_id FROM card_contacts c
+    WHERE c.row_id IN (SELECT value FROM json_each(?2))
+      AND (c.scanner_user_id IN (SELECT value FROM json_each(?1)) OR (TRIM(COALESCE(c.scanner_user_id,''))=''
+        AND (c.creator_id IN (SELECT value FROM json_each(?1)) OR c.owner_user_id IN (SELECT value FROM json_each(?1)))))
+      AND LOWER(COALESCE(c.source_type,'')) <> 'referral_placeholder'
+      AND EXISTS (SELECT 1 FROM users u WHERE ${REGISTERED} AND ${CURRENT_MEMBER} AND ${directFullReferralSql('u','?1')}
+        AND ((c.source_type='self_profile' AND ${uniqueCardMember('c')} AND ${CARD_JOIN})
+          OR (NULLIF(c.claimed_by_uid,'') IS NOT NULL AND (c.claimed_by_uid=u.line_id OR EXISTS (
+            SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=c.claimed_by_uid AND l.new_line_id=u.line_id)))))`,
+  JSON.stringify(actor.ids), JSON.stringify(handles));
+  return { excluded: matches.map(row => text(row.row_id)) };
+}
+async function marketPeer(db, actor, value, recommendation = false) {
   const handle = marketHandle(value);
-  const row = await statement(db, `SELECT peer FROM (${publicDirectorySql()}) WHERE public_handle=?7 LIMIT 1`, ...directoryArgs(actor),handle).first();
+  const row = await statement(db, `SELECT p.peer FROM (${publicDirectorySql()}) p WHERE p.public_handle=?7
+    ${recommendation ? `AND ${excludeMarketReferral('p.peer')}` : ''} LIMIT 1`, ...directoryArgs(actor),handle).first();
   if (!row) fail('MEMBER_UNAVAILABLE', '此名片目前未公開或未開放聯絡', 404);
   return { handle, peer:text(row.peer) };
 }
-async function marketCard(db, actor, value) {
-  const member = await marketPeer(db,actor,value);
+async function marketCard(db, actor, value, recommendation) {
+  if (recommendation !== null && recommendation !== '1') fail('INVALID_QUERY','推薦條件不正確');
+  const member = await marketPeer(db,actor,value,recommendation === '1');
   const card = await peerCard(db,member,cardMemberJoin,ownCard);
   if (!card) fail('CARD_UNAVAILABLE', '對方目前沒有可查看的公開名片',404);
   return { card };
@@ -492,15 +522,16 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const path = url.pathname.slice(BASE.length), params = url.searchParams;
     const actor = await authenticate(request, db, env, fetcher, path === '/line-contact');
     if (path === '/unread' && request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '未讀數量僅提供查詢', 405);
-    const allowedParams = path === '/market' ? ['q','shops','after','online'] : path === '/market/card' ? ['handle'] :
+    const allowedParams = path === '/market' ? ['q','shops','after','online'] : path === '/market/card' ? ['handle','recommendation'] :
       path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : ['/presence','/directory-presence'].includes(path) && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
     for (const key of params.keys()) if (!allowedParams.includes(key) || params.getAll(key).length !== 1) fail('INVALID_QUERY', '查詢條件不正確');
     const body = request.method === 'POST' ? await jsonBody(request) : {};
     let data;
     if (path === '/market' && request.method === 'GET') data = await listMarket(db, actor, params, env, fetcher);
     else if (path === '/market/recommendations' && request.method === 'GET') data = await listMarketRecommendations(db, actor);
+    else if (path === '/market/collection-recommendation-exclusions' && request.method === 'POST') data = await collectionRecommendationExclusions(db, actor, body);
     else if (path === '/market/partners' && request.method === 'POST') data = await listMarketPartners(db, actor, body);
-    else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'));
+    else if (path === '/market/card' && request.method === 'GET') data = await marketCard(db, actor, params.get('handle'), params.get('recommendation'));
     else if (path === '/market/letters' && request.method === 'POST') data = await marketLetter(db, actor, body);
     else if (path === '/presence' || path === '/directory-presence') {
       const directory = path === '/directory-presence';
