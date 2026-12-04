@@ -339,6 +339,42 @@ test('LINE contact rejects unauthenticated/invalid values, preserves data on fai
   assert.equal(f.sql.prepare('SELECT count(*) n FROM points_ledger').get().n, 0);
 });
 
+test('a newly registered member can configure LINE contact before creating a card', async t => {
+  const f = fixture(t);
+  f.sql.exec("DELETE FROM card_contacts WHERE row_id='card-b'");
+  const saved = await f.api('/line-contact', { token: 'b', data: { lineContact: 'member_b' } });
+  assert.equal(saved.lineContact, 'https://line.me/ti/p/~member_b');
+  assert.equal((await f.api('/line-contact', { token: 'b' })).lineContact, saved.lineContact);
+  assert.equal((await f.api('/members', { token: 'b' })).code, 'OWN_CARD_REQUIRED');
+  f.sql.exec("DELETE FROM users WHERE row_id='b'");
+  assert.equal((await f.api('/line-contact', { token: 'b' })).code, 'MEMBER_REQUIRED');
+});
+
+test('Find Members returns a single authorized LINE link on request without writing a conversation', async t => {
+  const f = fixture(t), path = '/members/card-b/line-contact';
+  const publicConfig = JSON.stringify({ buttons: [{ label: 'LINE', url: 'https://lin.ee/card-link' }] });
+  f.sql.prepare("UPDATE card_contacts SET custom_config=? WHERE row_id='card-b'").run(publicConfig);
+  assert.deepEqual(await f.api(path), { status: 200, success: true, lineContact: 'https://lin.ee/card-link' });
+  f.sql.exec("UPDATE card_contacts SET visibility='private' WHERE row_id='card-b'");
+  assert.equal((await f.api(path)).lineContact, '', 'private card buttons must not be exposed');
+  await f.api('/line-contact', { token: 'b', data: { lineContact: 'member_b' } });
+  const writes = f.writes.length;
+  assert.equal((await f.api(path)).lineContact, 'https://line.me/ti/p/~member_b');
+  assert.doesNotMatch(JSON.stringify(await f.api('/members')), /member_b|lineContact/);
+  assert.equal((await f.api(path, { token: '' })).status, 401);
+  assert.equal((await f.api(path, { data: { lineContact: 'replace' } })).status, 405);
+  assert.equal((await f.api(path + '?memberId=b')).status, 400);
+  for (const [member, blocked] of [['a', 'b'], ['b', 'a']]) {
+    f.sql.prepare('INSERT INTO member_chat_blocks VALUES(?,?,CURRENT_TIMESTAMP)').run(member, blocked);
+    assert.equal((await f.api(path)).code, 'CONTACT_CLOSED');
+    f.sql.exec('DELETE FROM member_chat_blocks');
+  }
+  f.sql.exec("UPDATE member_chat_preferences SET accepting=0 WHERE member_id='b'");
+  assert.equal((await f.api(path)).code, 'CONTACT_CLOSED');
+  assert.equal(f.writes.length, writes);
+  assert.equal(f.sql.prepare('SELECT COUNT(*) AS n FROM member_chat_threads').get().n, 0);
+});
+
 function fixture(t) {
   const sql = new DatabaseSync(':memory:'); t.after(() => sql.close());
   sql.exec(`CREATE TABLE users(row_id TEXT PRIMARY KEY,line_id TEXT,legacy_line_id TEXT DEFAULT '',point_line_id TEXT DEFAULT '',name TEXT,phone TEXT,role TEXT,network_id TEXT,member_number TEXT DEFAULT '',member_joined_at TEXT DEFAULT '',member_date_source TEXT DEFAULT '');

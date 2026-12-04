@@ -95,7 +95,7 @@ async function identity(db, uid) {
   }
   fail('IDENTITY_CONFLICT', '會員身分對應異常', 409);
 }
-async function authenticate(request, db, env, fetcher) {
+async function authenticate(request, db, env, fetcher, ownerContact) {
   const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token || token.length > 4096) fail('AUTH_REQUIRED', '請重新進入 LINE 並登入', 401);
   let response;
@@ -107,6 +107,7 @@ async function authenticate(request, db, env, fetcher) {
   const profile = await jsonBody(response, 8192);
   if (!UID.test(profile.userId || '')) fail('AUTH_INVALID', '無法確認 LINE 身分', 401);
   const actor = await identity(db, profile.userId);
+  if (ownerContact) return actor;
   const access = ExchangeZoneModule.access({}, env, { userId: actor.uid, role: actor.user.role });
   if (!access.access?.allowed) fail('ACCESS_DENIED', '交流專區尚未開放', 403);
   const card = await statement(db, `SELECT c.row_id FROM card_contacts c WHERE ${ownCard('c')}
@@ -348,7 +349,7 @@ async function memberPresence(db, actor, params, env, directory = false) {
   const found = new Map(eligible.map(row => [text(row.handle), row]));
   return { items: handles.filter(handle => found.has(handle)).map(handle => ({ handle, ...(presence.states.get(text(found.get(handle).peer)) || { online: false, onlineKnown: false }) })), presenceAvailable: presence.available };
 }
-async function directoryCard(db, actor, encodedHandle) {
+async function directoryPeer(db, actor, encodedHandle) {
   if (encodedHandle.length > 1620) fail('INVALID_MEMBER', '請重新選擇會員');
   let handle;
   try { handle = decodeURIComponent(encodedHandle); } catch { fail('INVALID_MEMBER', '請重新選擇會員'); }
@@ -360,9 +361,25 @@ async function directoryCard(db, actor, encodedHandle) {
   // Recheck the same current directory entry; a stored/guessed older card ID grants no extra visibility.
   const visible = await statement(db, `${directorySql()} AND c.row_id=?7 LIMIT 1`, ...directoryArgs(actor), handle).first();
   if (!visible) fail('MEMBER_UNAVAILABLE', '會員名單已變更，請重新搜尋', 403);
-  const card = await peerCard(db, { peer: peer.memberId }, cardMemberJoin, ownCard);
+  return peer.memberId;
+}
+async function directoryCard(db, actor, encodedHandle) {
+  const peer = await directoryPeer(db, actor, encodedHandle);
+  const card = await peerCard(db, { peer }, cardMemberJoin, ownCard);
   if (!card) fail('CARD_UNAVAILABLE', '對方目前沒有可查看的公開名片', 404);
   return { card };
+}
+async function memberLineContact(db, memberId) {
+  const pref = await statement(db, 'SELECT line_contact_url FROM member_chat_preferences WHERE member_id=?', memberId).first();
+  return normalizeLineContact(pref?.line_contact_url || '') || '';
+}
+async function directoryLineContact(db, actor, encodedHandle) {
+  const peer = await directoryPeer(db, actor, encodedHandle);
+  const lineContact = await memberLineContact(db, peer);
+  if (lineContact) return { lineContact };
+  const card = await peerCard(db, { peer }, cardMemberJoin, ownCard);
+  return { lineContact: (card?.buttons || [])
+    .map(button => /^https:\/\//i.test(button.url) ? normalizeLineContact(button.url) : null).find(Boolean) || '' };
 }
 async function listMembers(db, actor, params, env, fetcher) {
   if (params.has('scope')) {
@@ -472,8 +489,8 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
   try {
     if (!['GET', 'POST'].includes(request.method)) fail('METHOD_NOT_ALLOWED', '不支援的操作', 405);
     const db = env.ACTMASTER_DB.withSession ? env.ACTMASTER_DB.withSession('first-primary') : env.ACTMASTER_DB;
-    const actor = await authenticate(request, db, env, fetcher);
     const path = url.pathname.slice(BASE.length), params = url.searchParams;
+    const actor = await authenticate(request, db, env, fetcher, path === '/line-contact');
     if (path === '/unread' && request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '未讀數量僅提供查詢', 405);
     const allowedParams = path === '/market' ? ['q','shops','after','online'] : path === '/market/card' ? ['handle'] :
       path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : ['/presence','/directory-presence'].includes(path) && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
@@ -532,8 +549,7 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
         await run(db, 'INSERT INTO member_chat_preferences(member_id,line_contact_url) VALUES(?,?) ON CONFLICT(member_id) DO UPDATE SET line_contact_url=excluded.line_contact_url', actor.memberId, lineContact);
         data = { lineContact };
       } else {
-        const pref = await statement(db, 'SELECT line_contact_url FROM member_chat_preferences WHERE member_id=?', actor.memberId).first();
-        data = { lineContact: normalizeLineContact(pref?.line_contact_url || '') || '' };
+        data = { lineContact: await memberLineContact(db, actor.memberId) };
       }
     } else if (path === '/preferences' && request.method === 'POST') {
       keys(body, ['accepting']); if (typeof body.accepting !== 'boolean') fail('INVALID_SETTING', '設定不正確');
@@ -544,6 +560,9 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     } else if (/^\/members\/[^/]+\/card$/.test(path)) {
       if (request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '不支援的操作', 405);
       data = await directoryCard(db, actor, path.slice('/members/'.length, -'/card'.length));
+    } else if (/^\/members\/[^/]+\/line-contact$/.test(path)) {
+      if (request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '不支援的操作', 405);
+      data = await directoryLineContact(db, actor, path.slice('/members/'.length, -'/line-contact'.length));
     } else if (path === '/members' && request.method === 'GET') data = await listMembers(db, actor, params, env, fetcher);
     else if (path === '/coupons' && request.method === 'GET') {
       const after = text(params.get('after')); if (after.length > 120) fail('INVALID_QUERY', '分頁位置不正確');
@@ -559,8 +578,7 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
         if ((await contactState(db, actor.memberId, room.peer)).blocked) fail('CONTACT_CLOSED', '目前已封鎖聯絡', 403);
         if (match[2] === 'line-contact') {
           if (request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '不支援的操作', 405);
-          const pref = await statement(db, 'SELECT line_contact_url FROM member_chat_preferences WHERE member_id=?', room.peer).first();
-          data = { lineContact: normalizeLineContact(pref?.line_contact_url || '') || '' };
+          data = { lineContact: await memberLineContact(db, room.peer) };
         } else if (match[2] === 'card') {
           if (request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '不支援的操作', 405);
           const card = await peerCard(db, room, cardMemberJoin, ownCard);

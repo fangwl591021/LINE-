@@ -427,6 +427,7 @@
         <div><label class="text-xs text-slate-500 font-bold ml-1">真實姓名</label><input id="reg-name" name="name" class="custom-input mt-1" type="text" autocomplete="name" autocapitalize="off" enterkeyhint="next" placeholder="例:王大明"></div>
         <div><label class="text-xs text-slate-500 font-bold ml-1">手機號碼</label><input id="reg-phone" name="tel" class="custom-input mt-1 font-mono" type="tel" inputmode="tel" autocomplete="tel" enterkeyhint="next" placeholder="09xxxxxxxx"></div>
         <div><label for="reg-email" class="text-xs text-slate-500 font-bold ml-1">Email（選填）</label><input id="reg-email" name="email" class="custom-input mt-1" type="email" inputmode="email" maxlength="254" autocomplete="email" aria-describedby="reg-email-hint"><p id="reg-email-hint" class="text-xs text-slate-500 mt-1 ml-1">用於接收雙向完整版的簽署及審核通知。</p></div>
+        <div><label for="reg-line-contact" class="text-xs text-slate-500 font-bold ml-1">LINE ID（選填）</label><input id="reg-line-contact" class="custom-input mt-1" type="text" maxlength="500" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如 my_line_id" aria-describedby="reg-line-contact-hint"><p id="reg-line-contact-hint" class="text-xs text-slate-500 mt-1 ml-1">供「找會員」的加 LINE 好友按鈕使用。請在 LINE 開啟「允許利用 ID 加入好友」，也可貼上 LINE 分享的加好友網址。</p></div>
         <div><label class="text-xs text-slate-500 font-bold ml-1">主要業種</label><input id="reg-industry" name="organization-title" class="custom-input mt-1" type="text" autocomplete="organization-title" enterkeyhint="next" value="服務業" placeholder="例:保險、房仲、設計"></div>
         <div><label for="reg-birthday" class="text-xs text-slate-500 font-bold ml-1">出生年月日（民國）</label><input id="reg-birthday" name="birthday_roc" class="custom-input mt-1 font-mono text-slate-500" type="text" inputmode="numeric" maxlength="7" autocomplete="off" enterkeyhint="next" placeholder="例：591021、390305" aria-describedby="reg-birthday-hint"><p id="reg-birthday-hint" class="text-xs text-slate-500 mt-1 ml-1">直接填數字，例如 591021＝民國59年10月21日；100年起填7位數。</p></div>
         <label class="flex items-start gap-2 rounded-2xl bg-slate-50 border border-slate-100 px-3 py-3 text-[12px] font-bold text-slate-600 leading-relaxed">
@@ -591,6 +592,7 @@
             <div><label class="text-xs text-slate-500 font-bold ml-1">真實姓名</label><input id="profile-name" class="custom-input mt-1" type="text"></div>
             <div><label class="text-xs text-slate-500 font-bold ml-1">手機號碼</label><input id="profile-phone" class="custom-input mt-1 font-mono" type="tel"></div>
             <div><label for="profile-email" class="text-xs text-slate-500 font-bold ml-1">Email（選填）</label><input id="profile-email" name="email" class="custom-input mt-1" type="email" inputmode="email" maxlength="254" autocomplete="email" aria-describedby="profile-email-hint" onfocus="window.loadMemberApplicationEmail?.(this)" oninput="this.dataset.emailEdited='1'"><p id="profile-email-hint" class="text-xs text-slate-500 mt-1 ml-1">用於接收雙向完整版的簽署及審核通知。</p></div>
+            <div><label for="profile-line-contact" class="text-xs text-slate-500 font-bold ml-1">LINE ID（選填）</label><input id="profile-line-contact" class="custom-input mt-1" type="text" maxlength="500" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如 my_line_id" aria-describedby="profile-line-contact-hint" onfocus="window.loadMemberLineContact?.()" oninput="window.editMemberLineContact?.(this)"><p id="profile-line-contact-hint" class="text-xs text-slate-500 mt-1 ml-1">供「找會員」的加 LINE 好友按鈕使用。請開啟「允許利用 ID 加入好友」，也可貼上 LINE 分享的網址。清空後儲存可移除。</p></div>
             <div><label class="text-xs text-slate-500 font-bold ml-1">主要業種</label><input id="profile-industry" class="custom-input mt-1" type="text"></div>
             <div><label for="profile-birthday" class="text-xs text-slate-500 font-bold ml-1">出生年月日（民國）</label><input id="profile-birthday" class="custom-input mt-1 font-mono text-slate-500" type="text" inputmode="numeric" maxlength="7" autocomplete="off" enterkeyhint="next" placeholder="例：591021、390305" aria-describedby="profile-birthday-hint"><p id="profile-birthday-hint" class="text-xs text-slate-500 mt-1 ml-1">直接填數字，例如 591021＝民國59年10月21日；100年起填7位數。</p></div>
             <label class="flex items-start gap-2 rounded-2xl bg-slate-50 border border-slate-100 px-3 py-3 text-[12px] font-bold text-slate-600 leading-relaxed">
@@ -3029,7 +3031,7 @@
 <script src="js/modules/tutorial-center.js?v=11&sellerEligibility=1"></script>
 <script src="js/modules/ai-advance.js?v=5"></script>
 <script src="js/core.js?v=7.39&match=3&entrySpeed=1&dualAdmin=1"></script>
-<script src="js/navigation.js?v=8.04&memberNumber=1&profileFold=2"></script>
+<script src="js/navigation.js?v=8.04&memberNumber=1&profileFold=2&lineContact=1"></script>
 <script src="js/modules/card-vision-crop.js?v=1.0"></script>
 <script src="js/modules/cropper.js?v=7.20"></script>
 <script type="module" src="js/modules/a-kaffit-card-scanner-adapter.js?v=4.2"></script>
@@ -3073,7 +3075,7 @@
 <script src="js/modules/settings.js?v=7.10"></script>
 <script src="js/modules/platform-shop.js?v=1.0"></script>
 <script src="js/modules/partner-directory.js?v=1.0"></script>
-<script src="js/modules/exchange-zone.js?v=1.30"></script>
+<script src="js/modules/exchange-zone.js?v=1.31"></script>
 <script src="js/modules/member-chat-unread.js?v=2"></script>
 <script src="js/modules/partner-onboarding.js?v=1"></script>
 <script src="js/modules/admin-partners.js?v=1.4"></script>
@@ -3098,7 +3100,7 @@
     </div>
   </dialog>
   <script src="js/modules/home-registration-guide.js?v=1"></script>
-  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=2&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1&applicationEmail=1&marketCard=3"></script>
+  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=2&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1&applicationEmail=1&marketCard=3&lineContact=1"></script>
 
     <script src="js/modules/card-page-banner-shortcuts.js?v=1.4&order=2"></script>
 </body>

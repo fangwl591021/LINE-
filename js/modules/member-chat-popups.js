@@ -55,17 +55,17 @@ export function createChatPopups({ client, getGuard }) {
       }
       await load();
     },
-    async lineContact(room, focusConversation) {
+    async lineContact(path, { checkCard = false, startConversation } = {}) {
       const popup = open('加 LINE 好友');
       async function load() {
         popup.body.textContent = '確認 LINE 聯絡方式…';
         try {
-          const result = await client.request(`/threads/${room}/line-contact`);
+          const result = await client.request(`${path}/line-contact`);
           if (!popup.valid()) return;
           let link = normalizeLineContact(result.lineContact);
-          if (!link) {
+          if (!link && checkCard) {
             try {
-              const { card } = await client.request(`/threads/${room}/card`);
+              const { card } = await client.request(`${path}/card`);
               link = (card?.buttons || []).map(button => normalizeLineContact(safeLink(button.url))).find(Boolean);
             } catch (error) {
               if (error.status !== 404) throw error;
@@ -75,8 +75,12 @@ export function createChatPopups({ client, getGuard }) {
           if (link) {
             popup.body.innerHTML = `<p>請確認 LINE 顯示的身分，再加入好友。</p><div class="mc-card-links"><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">前往 LINE 加好友</a></div>`;
           } else {
-            popup.body.innerHTML = '<p>對方尚未提供 LINE 加好友連結，你仍可傳送站內私訊。</p><button type="button">回到站內私訊</button>';
-            popup.body.querySelector('button').onclick = () => { popup.close(); focusConversation?.(); };
+            popup.body.innerHTML = `<p>對方尚未提供 LINE 加好友連結，你仍可傳送站內私訊。</p><button type="button">${startConversation ? '改用站內私訊' : '回到站內私訊'}</button>`;
+            popup.body.querySelector('button').onclick = () => {
+              if (!popup.valid()) return;
+              popup.close();
+              startConversation?.();
+            };
           }
         } catch (error) {
           if (!popup.valid()) return;
