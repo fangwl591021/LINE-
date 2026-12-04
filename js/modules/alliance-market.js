@@ -863,7 +863,13 @@ window.openAllianceMarket = function(parent, restored = {}) {
       window.showToast?.('活動列表暫時無法開啟，請重新整理再試。',true);
       return;
     }
-    window.openMemberEvents('catalog','',{title:'文士雅集',parent:dialog,opener:event.currentTarget});
+    window.openMemberEvents('catalog','',{
+      title:'文士雅集',parent:dialog,opener:event.currentTarget,
+      catalogScene:{
+        src:new URL('../../assets/alliance-literary-gathering-v1.webp',import.meta.url).href,
+        alt:'古代商人在台上展示商品，台下來賓面向講者觀看。'
+      }
+    });
   };
   dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = () => openStrategist(); });
   $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters('all');
