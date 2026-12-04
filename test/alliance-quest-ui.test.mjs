@@ -214,3 +214,65 @@ test('phone starts shared music and shows the strategist portrait before the gre
   await journey.getByRole('button',{name:'返回',exact:true}).tap();
   await page.waitForFunction(() => audioInstances[1].paused && !audioInstances[1].getAttribute('src'));
 });
+
+test('my messages shares the unread count, hides zero and clears the previous account', {skip:!playwright}, async t => {
+  const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+  const exchangeEntry = index.match(/<button id="home-exchange-zone-button"[\s\S]*?<\/button>/)?.[0];
+  assert.ok(exchangeEntry);
+  await page.route('https://fixture.test/', route => route.fulfill({
+    contentType:'text/html; charset=utf-8',
+    body:'<meta name="viewport" content="width=device-width,initial-scale=1">'+entry+
+      '<section id="page-home" hidden>'+exchangeEntry+'</section>'
+  }));
+  await serveMusicFiles(page);
+  await page.goto('https://fixture.test/');
+  await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.evaluate(() => {
+    window.currentUserProfile = {userId:'member-a'};
+    window.currentPage = 'card';
+    window.Config = {WORKER_URL:'https://worker.fixture.test'};
+    window.testToken = 'token-a';
+    window.liff = {isLoggedIn:()=>true,getAccessToken:()=>window.testToken};
+    window.unread = 4;
+    window.unreadRequests = 0;
+    document.querySelector('#home-exchange-zone-button').classList.remove('hidden');
+    window.fetch = async (input,options={}) => {
+      const url = new URL(input,location.href);
+      if (url.pathname==='/v1/alliance-quest') return Response.json({
+        success:true,self:{name:'本人',referrals:0,fullReferrals:0,creditedDeals:0},items:[]
+      });
+      if (url.pathname==='/v1/member-chat/unread' && !url.search && options.method==='GET') {
+        window.unreadRequests++;
+        return Response.json({success:true,unread:window.unread});
+      }
+      throw Error('Unexpected request to '+url.pathname);
+    };
+  });
+  await page.addScriptTag({url:'/js/modules/member-chat-unread.js'});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  assert.equal(await page.evaluate(()=>window.unreadRequests),0);
+  await page.locator('#alliance-quest-entry').tap();
+  const unread = page.locator('[data-alliance-unread]');
+  const button = page.locator('[data-alliance-unread-button]');
+  await page.getByRole('button',{name:'我的訊息，未讀私訊 4 則'}).waitFor();
+  assert.equal(await unread.textContent(),'4');
+  assert.equal(await unread.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(188, 30, 46)');
+  assert.equal(await page.evaluate(()=>window.unreadRequests),1);
+  await page.evaluate(() => { window.unread=137; return window.refreshMemberChatUnread(); });
+  assert.equal(await unread.textContent(),'99+');
+  assert.equal(await button.getAttribute('aria-label'),'我的訊息，未讀私訊 137 則');
+  await page.evaluate(() => { window.unread=0; return window.refreshMemberChatUnread(); });
+  assert.equal(await unread.isVisible(),false);
+  await page.evaluate(() => { window.unread=2; return window.refreshMemberChatUnread(); });
+  assert.equal(await unread.textContent(),'2');
+  await page.evaluate(() => {
+    window.currentUserProfile={userId:'member-b'};
+    window.testToken='token-b';
+    return window.syncMemberChatUnread();
+  });
+  assert.equal(await unread.isVisible(),false);
+  assert.equal(await button.getAttribute('aria-label'),'我的訊息');
+  assert.equal(await page.evaluate(()=>window.unreadRequests),4);
+});

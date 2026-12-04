@@ -163,6 +163,12 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
       actions.setAttribute('aria-label','我的功能');
       const organization = node('button','我的組織圖','alliance-primary');
       const messages = node('button','我的訊息','alliance-primary');
+      messages.dataset.allianceUnreadButton = '';
+      const unread = node('span','','alliance-unread-count');
+      unread.dataset.allianceUnread = '';
+      unread.hidden = true;
+      unread.setAttribute('aria-hidden','true');
+      messages.append(unread);
       organization.type = messages.type = 'button';
       organization.onclick = () => {
         if (currentToken() !== token) return dialog.close();
@@ -190,6 +196,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
         selected = button;
         button.setAttribute('aria-pressed','true');
         renderPerson(detail,person,isSelf?ownActions():null);
+        window.syncMemberChatUnread?.();
       };
       return button;
     }
@@ -261,6 +268,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
     },{ signal:session.signal });
     document.body.append(dialog);
     dialog.showModal();
+    window.trackAllianceMemberChatUnread?.(dialog);
     attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
     void load();
   }
