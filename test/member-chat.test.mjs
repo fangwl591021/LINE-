@@ -795,6 +795,68 @@ function presenceStore() {
 }
 const presencePath = handles => '/presence?'+new URLSearchParams({handles:JSON.stringify(handles)});
 
+test('market online filter uses both presence sources and only public contactable cards', async t => {
+  const f=fixture(t),store=presenceStore();
+  f.env.ACTMASTER_KV=store.kv;
+  f.sql.exec("CREATE TABLE store_shop_stores(id TEXT,owner_uid TEXT,status TEXT,updated_at TEXT)");
+  const list = (extra='') => f.api('/market?online=1'+extra);
+  assert.deepEqual((await list()).items,[]);
+  await f.api('/directory-presence',{token:'b',data:{}});
+  await f.api('/presence',{token:'c',data:{}});
+  f.sql.prepare("INSERT INTO card_contacts(row_id,line_id,source_type,visibility,name,updated_at) VALUES('new-private-b',?,'self_profile','private','隱藏的姓名','2099-01-01')").run(B);
+  assert.deepEqual((await list()).items.map(row=>row.handle),['card-b','card-c']);
+  assert.deepEqual((await list('&q='+encodeURIComponent('隱藏的姓名'))).items,[]);
+  assert.doesNotMatch(JSON.stringify(await list()),/seenAt|memberId|line_id|U[0-9a-f]{32}/);
+  f.sql.exec("INSERT INTO member_chat_blocks VALUES('b','a',CURRENT_TIMESTAMP)");
+  assert.deepEqual((await list()).items.map(row=>row.handle),['card-c']);
+  f.sql.exec("INSERT INTO member_chat_preferences(member_id,accepting) VALUES('c',0)");
+  assert.deepEqual((await list()).items,[]);
+  f.sql.exec("DELETE FROM member_chat_blocks; DELETE FROM member_chat_preferences");
+  const heartbeats=store.puts.filter(({key})=>key.includes('PRESENCE_V1:'));
+  store.values.set(heartbeats.find(({key})=>key.includes('DIRECTORY_PRESENCE_V1:')).key,{v:1,seenAt:Date.now()-181000});
+  assert.deepEqual((await list()).items.map(row=>row.handle),['card-c']);
+  f.env.ACTMASTER_KV = null;
+  assert.equal((await list()).status,503);
+  assert.equal((await f.api('/market')).status,200);
+  assert.equal((await f.api('/market?online=0')).status,400);
+  assert.equal((await f.api('/market?online=1&online=1')).status,400);
+  assert.equal((await f.api('/market?online=1',{token:''})).status,401);
+  assert.equal(store.puts.filter(({key})=>key.includes('PRESENCE_V1:')).length,heartbeats.length);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.pushes.length,0);
+});
+
+test('market online pagination advances over offline candidates without losing later online matches', async t => {
+  const f=fixture(t),store=presenceStore();
+  f.env.ACTMASTER_KV=store.kv;
+  f.sql.exec("CREATE TABLE store_shop_stores(id TEXT,owner_uid TEXT,status TEXT,updated_at TEXT)");
+  const user=f.sql.prepare("INSERT INTO users(row_id,line_id,name,role) VALUES(?,?,?,'user')");
+  const card=f.sql.prepare("INSERT INTO card_contacts(row_id,line_id,profile_user_id,owner_user_id,source_type,visibility,name,updated_at) VALUES(?,?,?,?,'self_profile','public',?,'2026-11-01')");
+  for(let index=0;index<275;index++){
+    const id='member-'+String(index).padStart(3,'0');
+    const uid='U'+(index+1).toString(16).padStart(32,'0');
+    user.run(id,uid,id);
+    card.run(id,uid,uid,uid,id);
+    if(index>=240){
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(id));
+      store.values.set('MEMBER_CHAT_DIRECTORY_PRESENCE_V1:'+Buffer.from(digest).toString('hex'),{v:1,seenAt:Date.now()});
+    }
+  }
+  const first=await f.api('/market?online=1');
+  assert.deepEqual(first.items,[]);
+  assert.equal(first.next,'member-237');
+  assert.ok(store.gets.every(({key})=>!Array.isArray(key)||key.length<=80));
+  const more = after => f.api('/market?'+new URLSearchParams({online:'1',after}));
+  const second=await more(first.next);
+  assert.deepEqual(second.items.map(row=>row.handle),Array.from({length:30},(_,i)=>'member-'+(240+i)));
+  assert.equal(second.next,'member-269');
+  const third=await more(second.next);
+  assert.deepEqual(third.items.map(row=>row.handle),['member-270','member-271','member-272','member-273','member-274']);
+  assert.equal(third.next,'');
+  assert.equal(store.puts.filter(({key})=>key.includes('PRESENCE_V1:')).length,0);
+  assert.equal(f.writes.length,0);
+});
+
 test('directory presence accepts visible chat members and respects opt-out, blocks, expiry and island scope', async t => {
   const f = fixture(t), store = presenceStore();
   f.env.ACTMASTER_KV = store.kv;
