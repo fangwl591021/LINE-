@@ -104,6 +104,26 @@ for(const role of ['store','reward','redeem','admin'])test('verified '+role+' sc
   const query=f.reads('logs')[0];assert.deepEqual(Array.from(query.args),role==='admin'?[10]:[STORE,10]);
 });
 
+test('admin merchant history lists only the authenticated operator receipts before customer enrichment',async t=>{
+  const f=fixture(t),own=uid(1),other=uid(2);
+  f.member(own,{name:'本帳號經手客戶'});f.member(other,{name:'其他店客戶'});
+  f.log(0,own,{mode:'reward',amount:0,points:25,payable:0});
+  f.log(1,other,{actor:OTHER_STORE});
+  f.log(2,own,{mode:'redeem',amount:0,points:-5,payable:0});
+  f.log(3,own);
+
+  const result=await f.read({ownStoreOnly:true,userId:OTHER_STORE,authenticatedRole:'admin'});
+  assert.equal(result.data.scope,'own_store');
+  assert.deepEqual(Array.from(result.data.list,({mode,amount,points})=>[mode,amount,points]),[
+    ['reward',0,25],['redeem',0,-5],['redeem',100,-10]
+  ]);
+  assert.deepEqual(f.reads('logs')[0].args,[STORE,10]);
+  assert.equal(f.reads('user').some(row=>row.id===other),false);
+  const unverified=await f.read({ownStoreOnly:true,authenticatedUserId:undefined,userId:OTHER_STORE,authenticatedRole:'admin'});
+  assert.equal(unverified.success,false);
+  assert.equal(f.reads('logs').length,1);
+});
+
 test('profile reads and results stay isolated between concurrent requests and refresh on later requests',async t=>{
   const first=fixture(t),second=fixture(t),customer=uid(1);first.member(customer,{name:'第一請求'});second.member(customer,{name:'第二請求'});first.log(0,customer);second.log(0,customer);
   let release;const gate=new Promise(resolve=>release=resolve);first.hook(async({kind})=>{if(kind==='identity-link')await gate;});

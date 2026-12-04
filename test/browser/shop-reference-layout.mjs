@@ -21,10 +21,15 @@ const shops=[
 ].map(s=>({...s,description:'僅供隔離瀏覽器驗證的合成店家資料。實際服務及折抵依各店設定，無固定比例。',image_url:ORIGIN+'/assets/storefront/lifestyle-cafe-v1.jpg',status:'active',version:1,merchant_enabled:1,has_active_products:1}));
 const ownShop={...shops[0],name:'合成測試本人店家',version:3};
 const product={id:id(50),shop_id:ownShop.id,title:'合成商品',description:'隔離測試商品',image_url:ownShop.image_url,category:'購',price_cents:10000,shipping_fee_cents:0,status:'active',version:1,purchase_mode:'in_store',redeem_type:'percent',redeem_value:10};
+const merchantHistoryRows=[
+  {logId:id(61),mode:'reward',amount:0,points:250,payableAmount:0,customerName:'贈送測試顧客',createdAt:'2026-11-10T10:00:00'},
+  {logId:id(62),mode:'redeem',amount:1200,points:-300,payableAmount:900,customerName:'折抵測試顧客',createdAt:'2026-11-10T09:00:00'},
+  {logId:id(63),mode:'redeem',amount:0,points:-45,payableAmount:0,customerName:'扣點測試顧客',createdAt:'2026-11-10T08:00:00'}
+];
 const files=new Set([
   'js/navigation.js','js/modules/store-shop.js','js/modules/store-shop-entry.js',
   'js/modules/store-points-home.js','js/modules/store-explore-view.js','js/modules/store-cooperation-plans.mjs',
-  'js/modules/store-wallet-popup.js','js/vendor/qrcode-generator-2.0.4.mjs','js/modules/reward-units.js',
+  'js/modules/store-wallet-popup.js','js/modules/store-history-popup.js','js/vendor/qrcode-generator-2.0.4.mjs','js/modules/reward-units.js',
   'js/modules/store-shop-sales.js','css/store-shop.css','css/store-explore-view.css',
   'css/store-merchant-workbench.css','css/store-reference-shell.css',
   'assets/points-logo-transparent-20260916.png','assets/home-discover-shops-20261110.webp',
@@ -32,7 +37,6 @@ const files=new Set([
 ]);
 const stubs={
   'js/modules/store-point-operation.js':`export function openStorePointOperationPopup(o){window.__fixtureCalls.push({action:'point-operation',mode:o.mode||'choose'});}`,
-  'js/modules/store-history-popup.js':`export function openStoreHistoryPopup(){window.__fixtureCalls.push({action:'spending-history'});}`,
   'js/modules/store-commerce.js':`export async function mountCommerce(root,o){window.__fixtureCalls.push({action:'commerce',mode:o.mode});root.innerHTML='<p data-test-commerce>隔離測試：'+o.mode+'</p>';}`,
   'js/modules/store-consumption-journal.js':`export function openStoreConsumptionJournal(){window.__fixtureCalls.push({action:'consumption-journal'});}`
 };
@@ -44,10 +48,19 @@ export async function createFixture(browser,{role='user',width=390,section='',ba
   const eligible=retailSellerEligible==='auto'?['store','redeem','admin'].includes(role):retailSellerEligible;
   const sessionUser={userId:sessionOwner,role,name:'合成測試使用者',...(eligible==='missing'?{}:{retailSellerEligible:eligible})};
   const state={role,balance,wallet,directory,walletHold,directoryHold,profileHold,stats,requests:[],apiCalls:[],blocked:[],errors:[],writes:[],releaseWallet:null,releaseDirectory:null,releaseProfile:null};
+  state.merchantHistoryScope='own_store';
+  state.merchantHistoryHold=false;
+  state.releaseMerchantHistory=null;
   page.on('pageerror',error=>state.errors.push(error.message));
   page.on('dialog',dialog=>{state.errors.push('Unexpected native dialog: '+dialog.message());return dialog.dismiss();});
-  await page.exposeFunction('__fixtureApi',async(action,data)=>{
+  await page.exposeFunction('__fixtureApi',async(action,data,token)=>{
     state.apiCalls.push({action,data});
+    if(action==='listStorePointCashierLogs'){
+      if(token!==`synthetic-${role}`||!['store','reward','redeem','admin'].includes(role))return {success:false,error:'合成商家驗證失敗'};
+      if(state.merchantHistoryHold)await new Promise(resolve=>{state.releaseMerchantHistory=resolve;});
+      return {success:true,data:{scope:state.merchantHistoryScope,list:merchantHistoryRows}};
+    }
+    if(action==='queryUserPoints')return {success:true,data:{queriedLineUserId:OWNER,requestedLineUserId:OWNER,list:[{event_name:'本人簽到紀錄',get_point:10}]}};
     if(action!=='queryPointBalanceFast')throw Error('Unexpected action '+action);
     if(state.walletHold)await new Promise(resolve=>{state.releaseWallet=()=>{state.walletHold=false;resolve();};});
     if(state.wallet==='failure')return {success:false,error:'合成錢包讀取失敗'};
@@ -58,7 +71,7 @@ export async function createFixture(browser,{role='user',width=390,section='',ba
     if(url.origin!==ORIGIN){state.blocked.push(request.url());return route.abort();}
     if(url.pathname==='/'){
       return route.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>商城參考版型・隔離驗證</title>${shellStyle}<style>body{margin:0;font:16px Arial;background:#f5faf8}.hidden{display:none!important}#top-nav{position:fixed;top:0;left:0;height:96px;width:100%;background:#fee}#main{padding:112px 16px 128px}#bottom-nav,#bottom-nav-admin{position:fixed;bottom:0;left:0;right:0;height:64px;background:#fee}</style><link id="store-shop-css" rel="stylesheet" href="/css/store-shop.css"><body><header id="top-nav">原系統標頭</header><main id="main"><section id="page-home" class="hidden">原系統首頁</section><section id="page-customers" class="hidden">本人的客戶聯絡人</section><section id="page-store-shop"></section></main><nav id="bottom-nav">原系統底部</nav><nav id="bottom-nav-admin" class="hidden">原管理員底部</nav><script>
-      window.currentPage='store-shop';window.previousPage='home';window.currentViewMode='user';window.__fixtureCalls=[];window.userRole=${JSON.stringify(role)};window.currentUserProfile={userId:'${OWNER}',displayName:'合成測試使用者'};window.currentUser=${JSON.stringify(sessionUser)};window.Config={WORKER_URL:location.origin};window.WORKER_URL=location.origin;window.fixtureToken='synthetic-'+${JSON.stringify(role)};window.liff={isLoggedIn:()=>!!fixtureToken,getAccessToken:()=>fixtureToken,getProfile:async()=>({userId:currentUserProfile.userId})};window.fetchAPI=(action,data)=>window.__fixtureApi(action,data);window.resolvePointUserIdForCurrentProfile=owner=>owner;window.requestIdleCallback=()=>0;window.openTutorialCenter=id=>__fixtureCalls.push({action:'tutorial',id});window.initCustomersPage=()=>__fixtureCalls.push({action:'customers'});window.loadUserActivities=()=>__fixtureCalls.push({action:'home'});window.showToast=()=>{};window.canUseStorePointCashier=()=>['store','reward','redeem','admin'].includes(userRole);window.isRewardOnlyPointCashier=()=>userRole==='reward';window.isRedeemOnlyPointCashier=()=>userRole==='redeem';</script><script src="/js/navigation.js"></script><script>goPage('store-shop',true);</script><script src="/js/modules/store-shop.js"></script><script>StoreShop.mount(document.getElementById('page-store-shop'),false,'','','',${JSON.stringify(section)});</script></body></html>`});
+      window.currentPage='store-shop';window.previousPage='home';window.currentViewMode='user';window.__fixtureCalls=[];window.userRole=${JSON.stringify(role)};window.currentUserProfile={userId:'${OWNER}',displayName:'合成測試使用者'};window.currentUser=${JSON.stringify(sessionUser)};window.Config={WORKER_URL:location.origin};window.WORKER_URL=location.origin;window.fixtureToken='synthetic-'+${JSON.stringify(role)};window.liff={isLoggedIn:()=>!!fixtureToken,getAccessToken:()=>fixtureToken,getProfile:async()=>({userId:currentUserProfile.userId})};window.fetchAPI=(action,data)=>window.__fixtureApi(action,data,window.liff.getAccessToken());window.resolvePointUserIdForCurrentProfile=owner=>owner;window.requestIdleCallback=()=>0;window.openTutorialCenter=id=>__fixtureCalls.push({action:'tutorial',id});window.initCustomersPage=()=>__fixtureCalls.push({action:'customers'});window.loadUserActivities=()=>__fixtureCalls.push({action:'home'});window.showToast=()=>{};window.canUseStorePointCashier=()=>['store','reward','redeem','admin'].includes(userRole);window.isRewardOnlyPointCashier=()=>userRole==='reward';window.isRedeemOnlyPointCashier=()=>userRole==='redeem';</script><script src="/js/navigation.js"></script><script>goPage('store-shop',true);</script><script src="/js/modules/store-shop.js"></script><script>StoreShop.mount(document.getElementById('page-store-shop'),false,'','','',${JSON.stringify(section)});</script></body></html>`});
     }
     if(Object.hasOwn(stubs,pathname))return route.fulfill({contentType:'text/javascript',body:stubs[pathname]});
     if(files.has(pathname)){
@@ -223,10 +236,16 @@ async function run(){
       await f.page.locator('[data-explore-sort]').selectOption('name');
       const names=await f.page.locator('.shop-explore-card-name').allTextContents();assert.deepEqual(names,names.slice().sort((a,b)=>a.localeCompare(b,'zh-TW')),'sort is explicitly this page');
       await f.page.locator('[data-do="explore-favorite"]').first().click();await f.page.locator('[data-do="explore-filter"][data-filter="favorites"]').click();
-      await f.page.locator('.shop-explore-filter-note').waitFor();assert.equal(await f.page.locator('.shop-explore-card').count(),1);assert.match(await f.page.locator('.shop-explore-filter-note').innerText(),/目前裝置|本機/);
+      await f.page.locator('.shop-explore-card').first().waitFor();assert.equal(await f.page.locator('.shop-explore-card').count(),1);assert.match(await f.page.locator('.shop-explore-filter-note').innerText(),/目前裝置|本機/);
       await f.page.reload();await f.page.locator('.shop-explore-card').first().waitFor();await f.page.locator('[data-do="explore-filter"][data-filter="favorites"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('.shop-explore-card').length===1&&document.querySelector('[data-filter="favorites"]')?.getAttribute('aria-pressed')==='true');assert.equal(await f.page.locator('.shop-explore-card').count(),1,'local favorites survive reload');
       await rootAction(f.page,'wallet').click();await f.page.locator('.store-wallet-popup').waitFor();await f.page.locator('.store-wallet-popup [data-balance]').filter({hasText:'9,970'}).waitFor();await f.page.getByRole('button',{name:'關閉點數視窗',exact:true}).click();
-      await rootAction(f.page,'spending-history').click();await f.page.waitForFunction(()=>__fixtureCalls.some(x=>x.action==='spending-history'));assert.ok(await f.page.evaluate(()=>__fixtureCalls.some(x=>x.action==='spending-history')));
+      assert.equal(await rootAction(f.page,'merchant-history').count(),0,'ordinary members have no merchant history action');
+      await rootAction(f.page,'spending-history').click();
+      const personalHistory=f.page.locator('dialog.store-history-popup');
+      await personalHistory.getByRole('heading',{name:'本人簽到紀錄',exact:true}).waitFor();
+      assert.equal(f.state.apiCalls.filter(x=>x.action==='queryUserPoints').length,1);
+      assert.equal(f.state.apiCalls.some(x=>x.action==='listStorePointCashierLogs'),false,'personal history never reads merchant records');
+      await personalHistory.getByRole('button',{name:'關閉點數紀錄'}).click();
       await rootAction(f.page,'online-orders').click();await f.page.locator('[data-test-commerce]').waitFor();assert.ok(await f.page.evaluate(()=>__fixtureCalls.some(x=>x.action==='commerce'&&x.mode==='orders')));
       await f.page.locator('#page-store-shop [data-do="exit"]:visible').first().click();assert.equal(await f.page.locator('#top-nav').isVisible(),true,'exit action restores original header');assert.ok(await f.page.evaluate(()=>__fixtureCalls.some(x=>x.action==='home')));
       await assertClean(f);results.push({directoryQueries:true,newest:true,localFavorites:true,pageSort:true,consumerActions:true});
@@ -248,6 +267,49 @@ async function run(){
       await failedStats.page.locator('[data-merchant-name]').filter({hasText:ownShop.name}).waitFor();await failedStats.page.locator('[data-merchant-stat="monthlyRedemptionPoints"]').filter({hasText:'尚無資料'}).waitFor();
       assert.doesNotMatch(await failedStats.page.locator('[data-merchant-stat="monthlyRedemptionPoints"]').innerText(),/^0/);await assertClean(failedStats);results.push({failedStatsNotZero:true});
     }finally{await failedStats.close();}
+    const history=await createFixture(browser,{role:'store',width:390});try{
+      const {page,state}=history;
+      await page.locator('.merchant-workbench').waitFor();
+      assert.equal(state.apiCalls.some(x=>x.action==='listStorePointCashierLogs'),false,'merchant history loads only on request');
+      await Promise.all([
+        page.waitForRequest(request=>new URL(request.url()).pathname==='/js/modules/store-history-popup.js'&&new URL(request.url()).searchParams.get('v')==='3'),
+        rootAction(page,'merchant-history').click()
+      ]);
+      const popup=page.locator('dialog.store-history-popup');
+      const titles=popup.locator('article h3');
+      const expectedTitles=['贈送購物金','折抵購物金','直接扣點'];
+      await popup.getByRole('heading',{name:expectedTitles.at(-1),exact:true}).waitFor();
+      assert.deepEqual(await titles.allTextContents(),expectedTitles);
+      assert.deepEqual(state.apiCalls.filter(x=>x.action==='listStorePointCashierLogs'),[
+        {action:'listStorePointCashierLogs',data:{ownStoreOnly:true,limit:30}}
+      ]);
+      assert.equal(state.apiCalls.some(x=>x.action==='queryUserPoints'),false,'merchant history never reads personal point records');
+      assert.ok(await popup.evaluate(dialog=>{
+        const {left,right}=dialog.getBoundingClientRect();
+        const scroll=dialog.querySelector('.store-history-scroll');
+        return left>=0&&right<=innerWidth&&scroll.scrollWidth<=scroll.clientWidth;
+      }),'merchant history fits on mobile');
+
+      state.merchantHistoryScope='all_stores';
+      await popup.getByRole('button',{name:'重新整理'}).click();
+      await popup.getByRole('status').filter({hasText:/無法|無權|範圍/}).waitFor();
+      assert.equal(await titles.count(),0,'invalid server scope cannot render merchant records');
+
+      state.merchantHistoryScope='own_store';
+      state.merchantHistoryHold=true;
+      await popup.getByRole('button',{name:'重新整理'}).click();
+      await waitRelease(state,'releaseMerchantHistory');
+      await popup.evaluate(dialog=>{
+        window.__staleMerchantTitles=[];
+        new MutationObserver(()=>window.__staleMerchantTitles.push(...[...dialog.querySelectorAll('article h3')].map(heading=>heading.textContent)))
+          .observe(dialog,{childList:true,subtree:true});
+        window.fixtureToken='replacement-synthetic-token';
+      });
+      state.releaseMerchantHistory();
+      await popup.waitFor({state:'hidden'});
+      assert.deepEqual(await page.evaluate(()=>window.__staleMerchantTitles),[],'a response for the previous token cannot render after identity changes');
+      await assertClean(history);results.push({merchantHistory:true,width:390,verifiedOwnStoreRead:true,invalidScopeRejected:true,staleTokenIsolated:true});
+    }finally{await history.close();}
     const merchant=await createFixture(browser,{role:'store'});try{
       await merchant.page.locator('.merchant-workbench').waitFor();
       await rootAction(merchant.page,'point-reward').click();await rootAction(merchant.page,'point-redeem').click();

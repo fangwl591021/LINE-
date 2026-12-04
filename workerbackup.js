@@ -550,6 +550,9 @@ const SecurityModule = {
     }
 
     let actor = await this.getActor(payload, request, env);
+    if (action === 'listStorePointCashierLogs' && payload.ownStoreOnly === true && !actor?.token) {
+      return { allowed: false, error: 'Access Denied: Missing or invalid LINE Token' };
+    }
     if (!actor && policy.allowD1Fallback) {
       actor = await this.getActorFromD1Identity(payload, env);
     }
@@ -6706,13 +6709,15 @@ const PointModule = {
     if (!env.ACTMASTER_DB) return { success: false, error: 'Missing ACTMASTER_DB binding' };
     await this.ensureCashierLedgerTable(env);
 
-    const actorId = String(payload.authenticatedUserId || payload.userId || '').trim();
+    const ownStoreOnly = payload.ownStoreOnly === true;
+    const actorId = String(payload.authenticatedUserId || (ownStoreOnly ? '' : payload.userId) || '').trim();
     const role = SecurityModule.normalizeRole(payload.authenticatedRole || payload.role || '');
     const limit = Math.min(50, Math.max(1, Math.floor(Number(payload.limit || 10))));
     if (!actorId) return { success: false, error: 'Missing operator user id' };
 
-    const binds = role === 'admin' ? [limit] : [actorId, limit];
-    const where = role === 'admin' ? '' : 'WHERE actor_user_id = ?';
+    const allStores = role === 'admin' && !ownStoreOnly;
+    const binds = allStores ? [limit] : [actorId, limit];
+    const where = allStores ? '' : 'WHERE actor_user_id = ?';
     const rows = await D1ReadModule.all(env, `
       SELECT *
       FROM store_point_cashier_logs
@@ -6775,7 +6780,7 @@ const PointModule = {
       success: true,
       data: {
         role,
-        scope: role === 'admin' ? 'all' : 'own_store',
+        scope: allStores ? 'all' : 'own_store',
         list
       }
     };

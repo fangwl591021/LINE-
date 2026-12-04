@@ -10,17 +10,19 @@ test('merchant workbench uses live-data hooks and real actions without consumer 
   const html=render();
   assert.match(html,/class="merchant-workbench"/);assert.match(html,/店家專區/);assert.match(html,/店家工作台/);
   for(const hook of ['data-merchant-profile','data-merchant-plan-label','data-merchant-expiry'])assert.ok(html.includes(hook));
-  for(const action of ['point-reward','point-redeem','manage','online-manage','spending-history','sales','merchant-members','merchant-tutorial'])assert.ok(actions(html).includes(action),action);
+  for(const action of ['point-reward','point-redeem','manage','online-manage','merchant-history','sales','merchant-members','merchant-tutorial'])assert.ok(actions(html).includes(action),action);
+  assert.match(html,/贈送購物金[\s\S]*折抵購物金[\s\S]*電話扣點/);
+  assert.ok(!actions(html).includes('spending-history'));
   assert.doesNotMatch(html,/class="(?:points-wallet|points-reward-units|points-recommended)|data-do="(?:wallet|tank-game|reward-units|find)"/);
   assert.doesNotMatch(html,/1,268|\+32|86 筆|2027\/10\/31/);assert.match(html,/依合作方案/);
 });
 
 test('gift-only and redemption-only roles retain their existing privilege boundaries',()=>{
   const reward=render({role:'reward',rewardOnly:true});
-  assert.ok(actions(reward).includes('point-reward'));assert.match(reward,/贈點單位/);
+  assert.ok(actions(reward).includes('point-reward'));assert.ok(actions(reward).includes('merchant-history'));assert.match(reward,/贈點單位/);
   for(const action of ['point-redeem','manage','sales','online-manage'])assert.ok(!actions(reward).includes(action),action);
   const redeem=render({role:'redeem',redeemOnly:true});
-  assert.ok(actions(redeem).includes('point-redeem'));assert.ok(!actions(redeem).includes('point-reward'));
+  assert.ok(actions(redeem).includes('point-redeem'));assert.ok(actions(redeem).includes('merchant-history'));assert.ok(!actions(redeem).includes('point-reward'));
   assert.match(redeem,/折抵店家/);assert.match(redeem,/1 件商品/);assert.match(redeem,/不能贈點/);
   const administrator=render({role:'總管'});assert.match(administrator,/平台管理員/);assert.match(administrator,/商品不設總數上限/);assert.doesNotMatch(administrator,/可上架 20 件/);
   const noRetail=render({canManage:false});for(const action of ['manage','sales','online-manage'])assert.ok(!actions(noRetail).includes(action));

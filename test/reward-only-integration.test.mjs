@@ -270,6 +270,27 @@ test('existing manager cashier authorization remains unchanged', async t => {
   assert.equal((await security.authorizeAction('updateUserRole', reward({targetUserId: B, newRole: 'reward'}), request, env)).allowed, false);
 });
 
+test('merchant history requires verified LINE identity before attempting legacy fallback', async t => {
+  const {security, env} = setup(t, 'store');
+  const action = 'listStorePointCashierLogs';
+  const anonymous = new Request('https://local.invalid/');
+  const scoped = {ownStoreOnly: true, userId: A, authenticatedUserId: A, authenticatedRole: 'admin'};
+  for (const lineAccessToken of ['', 'invalid-token']) {
+    const denied = await security.authorizeAction(action, {...scoped, lineAccessToken}, anonymous, env);
+    assert.equal(denied.allowed, false);
+  }
+
+  const payload = {...scoped, userId: B, authenticatedUserId: B};
+  const verified = await security.authorizeAction(action, payload, request, env);
+  assert.equal(verified.allowed, true);
+  assert.equal(payload.authenticatedUserId, A);
+  assert.equal(payload.authenticatedRole, 'store');
+
+  const legacy = await security.authorizeAction(action, {userId: A}, anonymous, env);
+  assert.equal(legacy.allowed, true);
+  assert.equal(legacy.actor.source, 'd1_identity_fallback');
+});
+
 test('public/profile upserts cannot grant reward and cannot escalate or erase existing reward role', async t => {
   const {sql, env, write} = setup(t);
   for (const data of [{userId: B, role: 'reward'}, {userId: B, profile: {userId: B, role: 'reward'}}, {userId: D, role: 'reward', authenticatedRole: 'admin'}]) {
