@@ -47,6 +47,15 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
     if (isSelf && joinDate) header.append(node('p','加入日期 '+joinDate,'alliance-muted'));
     if (person.shop) header.append(node('p',person.shop,'alliance-shop'));
     if (person.industry) header.append(node('p',person.industry,'alliance-muted'));
+    if (!isSelf && person.publicCardId) {
+      const card = node('a','查看會員名片','alliance-primary');
+      const url = new URL(location.pathname,location.origin);
+      url.searchParams.set('webCardId',person.publicCardId);
+      card.href = url.href;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      header.append(card);
+    }
     profile.append(avatar(person),header);
 
     const journey = node('section','','alliance-card alliance-journey');
@@ -61,7 +70,11 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
     ].entries()) {
       const step = node('li','','alliance-chapter');
       if (!isSelf && index === chapter) step.setAttribute('aria-current','step');
-      step.append(node('strong',title),node('span',description));
+      const copy = node('span',description);
+      if (!isSelf && index === 0 && joinDate) {
+        copy.append(node('small','會員加入日 '+joinDate,'alliance-muted alliance-join-date'));
+      }
+      step.append(node('strong',title),copy);
       if (isSelf) step.append(node('span',completed[index]?'已完成':'未完成','alliance-step-status'+(completed[index]?' is-complete':'')));
       chapters.append(step);
     }
@@ -98,18 +111,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
       target.scrollTop = 0;
       return;
     }
-    const invite = node('details','','alliance-card alliance-invite-record');
-    invite.append(node('summary','邀約紀錄'),node('p',joinDate?'會員加入日 '+joinDate:'目前沒有加入日期紀錄'));
-    if (person.publicCardId) {
-      const card = node('a','查看會員名片','alliance-primary');
-      const url = new URL(location.pathname,location.origin);
-      url.searchParams.set('webCardId',person.publicCardId);
-      card.href = url.href;
-      card.target = '_blank';
-      card.rel = 'noopener noreferrer';
-      invite.append(card);
-    }
-    target.replaceChildren(city,profile,journey,performance,records,invite);
+    target.replaceChildren(city,profile,journey,performance,records);
     target.scrollTop = 0;
   }
 
