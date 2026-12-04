@@ -237,24 +237,41 @@ async function listMarket(db, actor, params, env, fetcher) {
   const q = text(params.get('q')).toLowerCase().replace(/[\s\u3000]+/g,'');
   const after = params.has('after') ? marketHandle(params.get('after')) : '';
   const shops = params.get('shops');
-  if (q.length > 60 || ![null,'1'].includes(shops)) fail('INVALID_QUERY', '搜尋條件不正確');
+  const online = params.get('online');
+  if (q.length > 60 || ![null,'1'].includes(shops) || ![null,'1'].includes(online)) fail('INVALID_QUERY', '搜尋條件不正確');
+  const batchSize = 80;
+  const scanLimit = online ? batchSize * 3 : PAGE;
   const fields = ['p.name','p.company_name','p.title',marketSummary];
   const matches = fields.map(field => `instr(lower(replace(replace(COALESCE(${field},''),' ',''),char(12288),'')),?8)>0`).join(' OR ');
-  const result = await rows(db, `SELECT p.public_handle,p.avatar_line_id,p.name,p.company_name,p.title,
+  const result = await rows(db, `SELECT p.public_handle,p.peer,p.avatar_line_id,p.name,p.company_name,p.title,
     ${marketSummary} AS summary,${marketShop} AS shop_id FROM (${publicDirectorySql()}) p
     WHERE CAST(p.public_handle AS TEXT)>?7
       AND NOT (length(p.public_handle)=33 AND lower(substr(p.public_handle,1,1))='u'
         AND substr(p.public_handle,2) NOT GLOB '*[^0-9a-fA-F]*')
       AND (?8='' OR ${matches}) AND (?9=0 OR ${marketShop} IS NOT NULL)
-    ORDER BY CAST(p.public_handle AS TEXT) LIMIT ${PAGE+1}`, ...directoryArgs(actor),after,q,Number(shops==='1'));
-  const page = result.slice(0,PAGE);
+    ORDER BY CAST(p.public_handle AS TEXT) LIMIT ${scanLimit+1}`, ...directoryArgs(actor),after,q,Number(shops==='1'));
+  const candidates = result.slice(0,scanLimit);
+  let page = candidates;
+  let last = candidates.at(-1);
+  if (online) {
+    const matches = [];
+    const now = Date.now();
+    for (let offset = 0; offset < candidates.length && matches.length < PAGE; offset += batchSize) {
+      const batch = candidates.slice(offset,offset+batchSize);
+      const presence = await readDirectoryPresence(env,batch,now);
+      if (!presence.available) fail('PRESENCE_UNAVAILABLE','暫時無法確認在線狀態，請稍後再試。',503);
+      matches.push(...batch.filter(row=>presence.states.get(text(row.peer))?.online===true));
+    }
+    page = matches.slice(0,PAGE);
+    if (page.length===PAGE) last = page.at(-1);
+  }
   const avatars = await hydrateMemberAvatars(db, env, actor, page, fetcher);
   return { items:page.map(row => ({
     handle:text(row.public_handle), name:text(row.name).slice(0,80),
     company:text(row.company_name).slice(0,100), title:text(row.title).slice(0,80),
     summary:text(row.summary).slice(0,120), shopId:UUID.test(row.shop_id||'') ? row.shop_id : '',
     avatarUrl:avatars.get(text(row.avatar_line_id))||''
-  })), next:result.length > PAGE ? text(page.at(-1).public_handle) : '' };
+  })), next:last && last!==result.at(-1) ? text(last.public_handle) : '' };
 }
 async function listMarketPartners(db, actor, body) {
   keys(body,['query']);
@@ -458,7 +475,7 @@ export async function handleMemberChat(request, env, fetcher = fetch) {
     const actor = await authenticate(request, db, env, fetcher);
     const path = url.pathname.slice(BASE.length), params = url.searchParams;
     if (path === '/unread' && request.method !== 'GET') fail('METHOD_NOT_ALLOWED', '未讀數量僅提供查詢', 405);
-    const allowedParams = path === '/market' ? ['q','shops','after'] : path === '/market/card' ? ['handle'] :
+    const allowedParams = path === '/market' ? ['q','shops','after','online'] : path === '/market/card' ? ['handle'] :
       path === '/members' ? ['q', 'industry', 'after', 'sort', 'scope'] : ['/presence','/directory-presence'].includes(path) && request.method === 'GET' ? ['handles'] : path === '/coupons' ? ['after'] : path === '/threads' ? ['before'] : /^\/threads\/.+\/coupon$/.test(path) ? ['seq'] : /^\/threads\/.+\/messages$/.test(path) ? ['before', 'after'] : [];
     for (const key of params.keys()) if (!allowedParams.includes(key) || params.getAll(key).length !== 1) fail('INVALID_QUERY', '查詢條件不正確');
     const body = request.method === 'POST' ? await jsonBody(request) : {};

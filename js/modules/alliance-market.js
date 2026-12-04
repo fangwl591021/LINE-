@@ -213,7 +213,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       </section>
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="公開名片篩選">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-strategist>諸葛神算</button>
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist>諸葛神算</button>
         </div>
         <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
       </section>
@@ -223,7 +223,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const popups = new Set();
-  let client, generation = 0, shops = false, query = '', cursor = '', loading = false;
+  let client, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
   const workerUrl = () => window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
 
   const getClient = () => {
@@ -677,38 +677,45 @@ window.openAllianceMarket = function(parent, restored = {}) {
     loading = true;
     more.disabled = true;
     more.hidden = true;
-    status.textContent = '載入公開名片…';
+    const online = filter==='online';
+    status.textContent = online ? '確認在線名單…' : '載入公開名片…';
     try {
       const params = new URLSearchParams();
       if (query) params.set('q',query);
-      if (shops) params.set('shops','1');
+      if (filter==='shops') params.set('shops','1');
+      if (online) params.set('online','1');
       if (cursor) params.set('after',cursor);
       const data = await getClient().request('/market?'+params);
       if (!dialog.open || ticket!==generation) return;
       rows.append(...data.items.map(personCard));
       cursor = data.next || '';
       more.hidden = !cursor;
-      status.textContent = rows.children.length ? '' : '沒有符合條件的公開名片。';
+      more.textContent = online ? '繼續搜尋在線會員' : '載入更多';
+      if (rows.children.length) status.textContent = '';
+      else if (!online) status.textContent = '沒有符合條件的公開名片。';
+      else status.textContent = cursor ? '這批沒有符合條件的在線會員。' : '目前沒有符合條件的在線會員。';
     } catch (error) {
       if (dialog.open && ticket===generation) {
         status.textContent = error.message;
-        status.append(action('重新載入',() => load(!rows.children.length)));
+        status.append(action('重新載入',() => load(!cursor)));
       }
     } finally {
       if (ticket===generation) { loading = false; more.disabled = false; }
     }
   }
-  function applyFilters(onlyShops) {
-    shops = onlyShops;
+  function applyFilters(selected) {
+    filter = selected;
     query = search.value.trim();
-    $('[data-all]').setAttribute('aria-pressed',String(!shops));
-    $('[data-open]').setAttribute('aria-pressed',String(shops));
+    $('[data-all]').setAttribute('aria-pressed',String(filter==='all'));
+    $('[data-open]').setAttribute('aria-pressed',String(filter==='shops'));
+    $('[data-online]').setAttribute('aria-pressed',String(filter==='online'));
     return load(true);
   }
-  function enter(onlyShops, filterShops = onlyShops) {
+  function enter(onlyShops, selected = onlyShops ? 'shops' : 'all') {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
     shopStreet.hidden = !onlyShops;
+    $('[data-online]').hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
       const asset = onlyShops ? '../../assets/alliance-market-shop-street-v1.webp' : '../../assets/alliance-market-teahouse-v1.webp';
@@ -717,19 +724,20 @@ window.openAllianceMarket = function(parent, restored = {}) {
     map.hidden = true;
     results.hidden = false;
     $('.market-scroll').scrollTop = 0;
-    return applyFilters(filterShops);
+    return applyFilters(selected);
   }
   $('[data-back]').onclick = () => results.hidden ? dialog.close() : showMap();
   $('[data-hall]').onclick = () => enter(false);
   $('[data-shops]').onclick = () => enter(true);
   dialog.querySelectorAll('[data-strategist]').forEach(button => { button.onclick = () => openStrategist(); });
-  $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters(false);
-  $('[data-open]').onclick = () => applyFilters(true);
+  $('[data-all]').onclick = () => teahouse.hidden ? enter(false) : applyFilters('all');
+  $('[data-open]').onclick = () => applyFilters('shops');
+  $('[data-online]').onclick = () => applyFilters('online');
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
   $('.market-search').onsubmit = event => {
     event.preventDefault();
     if (results.hidden) enter(false);
-    else applyFilters(shops);
+    else applyFilters(filter);
   };
   more.onclick = () => load(false);
   dialog.addEventListener('cancel',event => {
@@ -750,7 +758,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const fromShops = restored.view==='shops' || restored.view==='strategist-shops';
   if (fromShops || restored.view==='hall' || restored.view==='strategist-hall') {
     if (typeof restored.query==='string') search.value = restored.query.slice(0,60);
-    void enter(fromShops,fromShops || restored.shops===true).then(() => {
+    void enter(fromShops,fromShops || restored.shops===true ? 'shops' : 'all').then(() => {
       if (dialog.open && !results.hidden && Number.isFinite(restored.scroll)) $('.market-scroll').scrollTop = restored.scroll;
     });
   }
