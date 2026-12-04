@@ -395,10 +395,12 @@
         content.innerHTML=discoveryTabs(true)+`<section class="shop-product-search"><h2>探索商品</h2><p class="shop-meta">依商品內容搜尋，不受店家公司業種限制。未分類商品仍可搜尋。</p><form data-form="product-search"><div class="shop-row"><input name="q" aria-label="搜尋商品名稱、介紹或店名" placeholder="搜尋商品，例如：按摩機" value="${esc(values.q)}" maxlength="80"><button class="primary">搜尋商品</button></div><div class="shop-discovery-filters"><label>購買方式<select name="purchase_mode"><option value="" ${!values.purchase_mode?'selected':''}>全部方式</option><option value="online" ${values.purchase_mode==='online'?'selected':''}>網購</option><option value="in_store" ${values.purchase_mode==='in_store'?'selected':''}>限店內</option></select></label><label class="shop-redeem-filter"><input type="checkbox" name="redeem" ${values.redeem==='1'?'checked':''}>只看可折抵商品</label></div></form><div class="shop-category-tags" role="group" aria-label="跨店商品分類篩選">${tags}</div></section><p class="shop-meta" role="status">本頁 ${result.products.length} 件商品${result.next?'，可載入下一頁':''}</p><div class="shop-grid shop-browse-products">${result.products.map(discoveredProduct).join('')}</div>${result.products.length?'':'<p>沒有符合條件的已上架商品。可清除條件，或查看「未分類」。</p>'}${result.next?`<button data-do="discover-next" data-cursor="${esc(result.next)}">下一頁商品</button>`:''}<p class="shop-meta">折抵與購買以商品、店家設定及結帳查核為準；瀏覽不會扣點。</p>`;
       }catch(error){if(version!==epoch||!content.isConnected||!root.contains(content))return;content.innerHTML=discoveryTabs(true)+'<p>商品暫時無法載入，原資料未變動。</p><button data-do="discover-back">重新載入商品</button>';throw error;}
     }
-    async function discoverDetail(id){
-      const version=++epoch;alert.textContent='';content.innerHTML='<button data-do="discover-back">← 返回商品探索</button><p role="status">讀取商品詳情…</p>';
+    async function discoverDetail(id,expectedShopId=''){
+      const version=++epoch;alert.textContent='';content.innerHTML=(expectedShopId?'':'<button data-do="discover-back">← 返回商品探索</button>')+'<p role="status">讀取商品詳情…</p>';
       const result=await api('/products?id='+encodeURIComponent(id));if(version!==epoch||!content.isConnected||!root.contains(content))return;
-      const p=result.products[0];viewedShop=p.shop;viewedProducts=[p];detail(p.id,true);
+      const p=result.products?.[0];
+      if(!p||p.id!==id||!p.shop?.id||(expectedShopId&&p.shop.id!==expectedShopId))throw Error('商品目前無法查看，請返回重新選擇。');
+      viewedShop=p.shop;viewedProducts=[p];detail(p.id,!expectedShopId);
     }
     function filterProducts(category) {
       const cards=[...content.querySelectorAll('[data-product-category]')];
@@ -1092,7 +1094,12 @@
     if(storefrontIsCurrent){
       void run(async()=>{
         if(!isShopId(id))throw new Error('商城連結格式不正確');
-        try { await view(id); }
+        try {
+          if (productId) {
+            if (!/^[A-Za-z0-9-]{1,80}$/.test(productId)) throw Error('商品連結格式不正確');
+            await discoverDetail(productId,id);
+          } else await view(id);
+        }
         catch(error) { content.replaceChildren();throw error; }
       });
       return;
