@@ -24,9 +24,9 @@ async function serveMusicFiles(page) {
     const path = new URL(route.request().url()).pathname.slice(1);
     return route.fulfill({contentType:'text/javascript',body:read(path)});
   });
-  await page.route('https://fixture.test/assets/alliance-market-city-gates-v1.mp3',route => route.fulfill({
+  await page.route('https://fixture.test/assets/alliance-market-city-gates-v2.mp3',route => route.fulfill({
     contentType:'audio/mpeg',
-    body:readFileSync(new URL('../assets/alliance-market-city-gates-v1.mp3',import.meta.url))
+    body:readFileSync(new URL('../assets/alliance-market-city-gates-v2.mp3',import.meta.url))
   }));
 }
 
@@ -127,7 +127,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.deepEqual(await page.evaluate(()=>window.exchangeOptions),{tab:'threads'});
 });
 
-test('phone starts the shared music on entry, retains the switch, and releases it when leaving', {skip:!playwright}, async t => {
+test('phone starts shared music and shows the strategist portrait before the greeting', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
@@ -145,6 +145,13 @@ test('phone starts the shared music on entry, retains the switch, and releases i
     body:'<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">'+entry+'</html>'
   }));
   await serveMusicFiles(page);
+  let releasePortrait;
+  const portraitReady = new Promise(resolve => { releasePortrait = resolve; });
+  await page.route('https://fixture.test/assets/alliance-kongming-*-v2.webp', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.includes('portrait')) await portraitReady;
+    return route.fulfill({contentType:'image/webp',body:readFileSync(new URL('..'+path,import.meta.url))});
+  });
   await page.goto('https://fixture.test/');
   await page.addStyleTag({content:read('css/alliance-quest.css')});
   await page.addStyleTag({content:read('css/alliance-market.css')});
@@ -158,13 +165,32 @@ test('phone starts the shared music on entry, retains the switch, and releases i
   await journey.getByRole('button',{name:'關閉配樂'}).waitFor();
   await page.waitForFunction(() => audioInstances[0].currentTime > 0 && !audioInstances[0].paused);
   assert.equal(await journey.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-  assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-market-city-gates-v1\.mp3$/);
+  assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-market-city-gates-v2\.mp3$/);
 
   await journey.getByRole('button',{name:'商盟集市'}).tap();
   const market = page.getByRole('dialog',{name:'商盟集市'});
   await market.getByRole('button',{name:'關閉配樂'}).waitFor();
   await market.getByRole('button',{name:'諸葛神算',exact:true}).tap();
   const strategist = page.getByRole('dialog',{name:'諸葛神算'});
+  const caption = strategist.locator('.market-kongming-caption');
+  const speech = caption.locator('.market-kongming-speech');
+  await caption.locator('strong').waitFor({state:'hidden'});
+  assert.equal(await speech.locator('.market-kongming-typed').textContent(),'');
+  await page.evaluate(() => {
+    const portrait = document.querySelector('.market-kongming-portrait');
+    const caption = document.querySelector('.market-kongming-caption');
+    const check = () => {
+      if (!portrait.complete || !portrait.naturalWidth) return requestAnimationFrame(check);
+      window.portraitVisibleBeforeGreeting = getComputedStyle(caption).visibility === 'hidden';
+    };
+    requestAnimationFrame(check);
+  });
+  releasePortrait();
+  await caption.locator('strong').waitFor();
+  assert.equal(await page.evaluate(()=>window.portraitVisibleBeforeGreeting),true);
+  await speech.locator('.market-kongming-typed').filter({hasText:/你好！/}).waitFor();
+  const completedText = await speech.locator('.market-kongming-spoken').textContent();
+  await speech.locator('.market-kongming-typed').filter({hasText:completedText}).waitFor();
   await strategist.getByRole('button',{name:'關閉配樂'}).tap();
   await page.waitForFunction(() => audioInstances[0].paused);
   await strategist.getByRole('button',{name:/返回/}).tap();
