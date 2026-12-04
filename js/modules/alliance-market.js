@@ -867,7 +867,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       title:'文士雅集',parent:dialog,opener:event.currentTarget,
       catalogScene:{
         src:new URL('../../assets/alliance-literary-gathering-v1.webp',import.meta.url).href,
-        motionSrc:new URL('../../assets/alliance-literary-gathering-motion-v1.mp4',import.meta.url).href,
+        motionSrc:new URL('../../assets/alliance-literary-gathering-motion-v2.mp4',import.meta.url).href,
         alt:'古代商人在台上展示商品，台下來賓面向講者觀看。'
       }
     });
