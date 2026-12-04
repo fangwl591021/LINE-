@@ -851,19 +851,20 @@ window.requirePrivacyTermsAgreement = function(checkboxId) {
 };
 
 function registrationBirthdayToISO(value, today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })) {
-  const digits = String(value || '').normalize('NFKC').trim();
-  if (!digits) return ''; // Keep the existing optional birthday field optional.
-  if (!/^\d{6,7}$/.test(digits)) throw new Error('生日請填民國年月日數字，例如 591021；民國100年起填7位數');
-  const rocYear = Number(digits.slice(0, -4));
-  const year = rocYear + 1911;
-  const month = Number(digits.slice(-4, -2));
-  const day = Number(digits.slice(-2));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (rocYear < 1 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-    throw new Error('生日日期不正確，請確認民國年、月、日');
+  const input = String(value || '').normalize('NFKC').trim();
+  if (!input) return '';
+  const digits = /^\d{4}-\d{2}-\d{2}$/.test(input) ? input.replaceAll('-', '') : input;
+  if (!/^\d{6,8}$/.test(digits)) {
+    throw new Error('生日請填民國 6～7 碼，或西元年月日，例如 591021、1970-10-21');
   }
-  const iso = `${year}-${digits.slice(-4, -2)}-${digits.slice(-2)}`;
-  if (iso > today) throw new Error('生日不能晚於今天，請確認輸入的民國年');
+  const inputYear = Number(digits.slice(0, -4));
+  const year = digits.length === 8 ? inputYear : inputYear + 1911;
+  const iso = `${String(year).padStart(4, '0')}-${digits.slice(-4, -2)}-${digits.slice(-2)}`;
+  const date = new Date(`${iso}T00:00:00Z`);
+  if (inputYear < 1 || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== iso) {
+    throw new Error('生日日期不正確，請確認年、月、日');
+  }
+  if (iso > today) throw new Error('生日不能晚於今天');
   return iso;
 }
 
