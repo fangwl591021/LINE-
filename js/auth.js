@@ -924,13 +924,13 @@ function displayMemberLineContact(link) {
   return /^https:\/\/line\.me\/ti\/p\/~([a-z0-9_.-]{4,20})$/i.exec(link)?.[1] || link;
 }
 
-window.editMemberLineContact = function(input) {
+function editMemberLineContact(input) {
   memberLineContactRequestId++;
   input.dataset.lineContactOwner = memberLineContactAccount().owner;
   input.dataset.lineContactEdited = '1';
-};
+}
 
-window.loadMemberLineContact = async function() {
+async function loadMemberLineContact() {
   const input = document.getElementById('profile-line-contact');
   const account = memberLineContactAccount();
   bindMemberLineContactInput(input, account.owner);
@@ -940,7 +940,7 @@ window.loadMemberLineContact = async function() {
     const link = await registrationLineContactRequest(account);
     if (requestId === memberLineContactRequestId && input.dataset.lineContactOwner === account.owner) input.value = displayMemberLineContact(link);
   } catch { /* The optional field can be edited immediately and reloaded on focus. */ }
-};
+}
 
 async function validateRegistrationLineContact(input, value) {
   const { normalizeLineContact } = await import('./modules/member-chat-line-contact.js?v=1');
@@ -1159,6 +1159,9 @@ window.loadMemberApplicationEmail = async function(input) {
     input.dataset.loadedFor = owner;
   } catch { /* Email may be filled or retried independently of profile loading. */ }
 };
+
+window.editMemberLineContact = editMemberLineContact;
+window.loadMemberLineContact = loadMemberLineContact;
 
 window.submitClaimRegistration = async function() {
   const name = document.getElementById('claim-name').value.trim();
