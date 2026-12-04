@@ -1,5 +1,5 @@
 import { createChatClient } from './member-chat.js?v=19';
-import { attachAllianceMusic } from './alliance-music.mjs?v=1';
+import { attachAllianceMusic } from './alliance-music.mjs?v=2';
 
 let proactiveCache;
 const HIGH_MATCH_SCORE = 70;
@@ -36,7 +36,7 @@ function avatar(person) {
   return span;
 }
 
-function strategistSpeech(box) {
+function strategistSpeech(box,caption,artworkReady) {
   const profileName = window.currentUserProfile?.displayName;
   const name = Array.from(typeof profileName==='string' ? profileName.trim().replace(/\s+/g,' ') : '').slice(0,24).join('');
   const greeting = name ? `${name}，你好！` : '你好！';
@@ -50,10 +50,6 @@ function strategistSpeech(box) {
   speech.append(spoken,reserve,visible);
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (reduceMotion.matches) {
-    visible.textContent = message;
-    return speech;
-  }
   const letters = Array.from(message);
   let frame,start;
   function type(timestamp) {
@@ -64,9 +60,27 @@ function strategistSpeech(box) {
     if (count<letters.length) frame = requestAnimationFrame(type);
     else speech.removeAttribute('data-typing');
   }
-  speech.setAttribute('data-typing','');
-  frame = requestAnimationFrame(type);
-  box.addEventListener('close',() => cancelAnimationFrame(frame),{once:true});
+  function reveal() {
+    if (!box.open) return;
+    caption.removeAttribute('data-waiting');
+    if (reduceMotion.matches) {
+      visible.textContent = message;
+      return;
+    }
+    speech.setAttribute('data-typing','');
+    frame = requestAnimationFrame(type);
+  }
+  // Leave the greeting usable even if an image request stalls.
+  let revealTimer = setTimeout(reveal,3000);
+  void artworkReady.then(() => {
+    clearTimeout(revealTimer);
+    if (!box.open || !caption.hasAttribute('data-waiting')) return;
+    frame = requestAnimationFrame(() => { revealTimer = setTimeout(reveal,240); });
+  });
+  box.addEventListener('close',() => {
+    cancelAnimationFrame(frame);
+    clearTimeout(revealTimer);
+  },{once:true});
   return speech;
 }
 
@@ -81,8 +95,10 @@ function kongmingScene(box) {
     image.src = new URL('../../assets/alliance-kongming-'+part+'-v2.webp',import.meta.url).href;
     artwork.append(image);
   }
+  const artworkReady = Promise.allSettled(Array.from(artwork.children,image => image.decode()));
   const caption = element('div','','market-kongming-caption');
-  caption.append(element('strong','諸葛神算'),strategistSpeech(box));
+  caption.setAttribute('data-waiting','');
+  caption.append(element('strong','諸葛神算'),strategistSpeech(box,caption,artworkReady));
   scene.append(artwork,caption);
   return scene;
 }

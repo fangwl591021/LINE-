@@ -21,7 +21,7 @@ export function attachAllianceMusic(dialog, button) {
     audio = new Audio();
     audio.preload = 'none';
     audio.loop = true;
-    audio.src = new URL('../../assets/alliance-market-city-gates-v1.mp3', import.meta.url).href;
+    audio.src = new URL('../../assets/alliance-market-city-gates-v2.mp3', import.meta.url).href;
     audio.addEventListener('play', updateControls);
     audio.addEventListener('pause', updateControls);
     document.addEventListener('visibilitychange', syncPlayback);

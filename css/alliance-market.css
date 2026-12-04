@@ -332,6 +332,7 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
   to { transform:rotate(7deg); }
 }
 .market-kongming-caption { position:relative; display:grid; gap:6px; padding:8px 0; }
+.market-kongming-caption[data-waiting] { visibility:hidden; }
 .market-kongming-caption strong { font:800 clamp(17px,5vw,24px) "Noto Serif TC","PMingLiU",serif; }
 .market-kongming-caption .market-kongming-speech {
   position:relative;
