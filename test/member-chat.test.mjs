@@ -34,6 +34,27 @@ test('market searches only the public self-profile, and opening a shop is an opt
   assert.equal(f.writes.length,0);
 });
 
+test('market card uses one valid voice number from the public card without merging OCR values', async t => {
+  const f = fixture(t);
+  const setContacts = f.sql.prepare("UPDATE card_contacts SET mobile=?, office_phone=?, custom_config=? WHERE row_id='card-b'");
+  const phones = async () => {
+    const result = await f.api('/market/card?handle=card-b');
+    assert.equal(result.status,200);
+    assert.equal(Object.hasOwn(result.card,'mobile'),false);
+    return result.card.buttons.filter(button=>button.url.startsWith('tel:')).map(button=>[button.label,button.url]);
+  };
+  setContacts.run('0912-340001 / 0922-450002','02-23456789','{}');
+  assert.deepEqual(await phones(),[['行動電話','tel:0912340001']]);
+  assert.equal(f.sql.prepare("SELECT mobile FROM card_contacts WHERE row_id='card-b'").get().mobile,'0912-340001 / 0922-450002');
+  setContacts.run('09123400010922450002','02-23456789 / FAX 02-23456788','{}');
+  assert.deepEqual(await phones(),[['公司電話','tel:0223456789']]);
+  setContacts.run('FAX 02-23456788','FAX 02-23456788','{}');
+  assert.deepEqual(await phones(),[]);
+  setContacts.run('0912-340001 / 0922-450002','',JSON.stringify({buttons:[{label:'本人選擇的電話',url:'tel:0922450002'}]}));
+  assert.deepEqual(await phones(),[['本人選擇的電話','tel:0922450002']]);
+  assert.equal(f.writes.length,0);
+});
+
 test('market recommendations rank verified current public scores and exclude other sources', async t => {
   const f = fixture(t);
   const seed = f.sql.prepare(`INSERT INTO ai_match_pair_cache(requester_user_id,pool_scope,intent_hash,candidate_card_row_id,candidate_version,score,reason,result_source)

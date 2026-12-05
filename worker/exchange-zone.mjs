@@ -2,6 +2,7 @@ import { getExchangeZoneLikeState, hydrateExchangeZoneLikes, toggleExchangeZoneL
 import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { exchangeInteractionError } from './island-interaction-access.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
+import { CardLinks } from './card-links.mjs';
 
 const MAX_POSTS = 50;
 const PUBLISH_COST = 10;
@@ -104,11 +105,6 @@ function actionUrl(value) {
   }
 }
 
-function telephoneUrl(value) {
-  const normalized = text(value, 50).replace(/[^0-9+#*]/g, '');
-  return normalized.length >= 5 ? `tel:${normalized}` : '';
-}
-
 function emailUrl(value) {
   const normalized = text(value, 180);
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) ? `mailto:${normalized}` : '';
@@ -130,9 +126,12 @@ export function publicCard(row) {
     label: text(button?.l || button?.label, 40) || '聯絡',
     url: actionUrl(button?.u || button?.url),
     color: color(button?.c || button?.color)
-  })).filter((button) => button.url);
+  })).filter((button) => button.url && !CardLinks.phoneButtonError(button));
+  const phone = customButtons.some(({url}) => /^tel:/i.test(url))
+    ? null
+    : CardLinks.recognized({mobile: row?.card_mobile, officePhone: row?.card_office_phone})[0];
   const automaticButtons = [
-    { label: '行動電話', url: telephoneUrl(row?.card_mobile || row?.card_office_phone), color: '#3b82f6' },
+    ...(phone ? [{ label: phone.l, url: phone.u, color: phone.c }] : []),
     { label: '電子信箱', url: emailUrl(row?.card_email), color: '#0f766e' },
     { label: '官方網站', url: firstHttpsIn(row?.card_website || row?.card_socials), color: '#7c3aed' },
     { label: '查看地圖', url: text(row?.card_address, 300) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text(row.card_address, 300))}` : '', color: '#1e293b' }
