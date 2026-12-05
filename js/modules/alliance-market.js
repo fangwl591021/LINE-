@@ -322,6 +322,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
           <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
+          <div class="market-collection-shortcuts" data-collection-shortcuts role="group" aria-label="我的名片冊" hidden>
+            <button type="button" data-collection-sort="latest">最新收藏</button><button type="button" data-collection-sort="match">配對排名</button>
+          </div>
         </div>
         <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
       </section>
@@ -332,6 +335,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const productStreet = $('[data-product-street]');
+  const collectionShortcuts = $('[data-collection-shortcuts]');
   const popups = new Set();
   let client, productRequest, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
   const slowContentRequests = new Set();
@@ -915,6 +919,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     $('[data-open]').hidden = !onlyShops;
     results.querySelector('[data-strategist]').hidden = !onlyShops;
     $('[data-online]').hidden = onlyShops;
+    collectionShortcuts.hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
       const asset = onlyShops ? '../../assets/alliance-market-shop-street-v1.webp' : '../../assets/alliance-market-teahouse-v1.webp';
@@ -950,6 +955,17 @@ window.openAllianceMarket = function(parent, restored = {}) {
   productStreet.onclick = () => applyFilters('products');
   $('[data-online]').onclick = () => applyFilters('online');
   $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
+  collectionShortcuts.querySelectorAll('[data-collection-sort]').forEach(button => {
+    button.onclick = () => {
+      if (typeof window.goPage !== 'function') return;
+      try { getClient(); }
+      catch (error) { return window.showToast?.(error.message,true); }
+      external(() => {
+        window.cardListSortMode = button.dataset.collectionSort;
+        window.goPage('card');
+      });
+    };
+  });
   $('.market-search').onsubmit = event => {
     event.preventDefault();
     if (results.hidden) enter(false);
