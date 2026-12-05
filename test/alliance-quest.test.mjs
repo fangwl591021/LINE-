@@ -16,8 +16,9 @@ function fixture(t) {
     CREATE TABLE card_contacts(row_id TEXT,line_id TEXT,profile_user_id TEXT,owner_user_id TEXT,
       source_type TEXT,visibility TEXT,pool_eligible INT,ai_review_status TEXT,archived_at TEXT,merged_into_row_id TEXT,updated_at TEXT);
     CREATE TABLE store_shop_stores(id TEXT,name TEXT,owner_uid TEXT,status TEXT,updated_at TEXT);
-    CREATE TABLE orders(order_id TEXT,paid_at TEXT,payment_status TEXT,order_type TEXT);
+    CREATE TABLE orders(order_id TEXT,paid_at TEXT,payment_status TEXT,order_type TEXT,buyer_id TEXT DEFAULT '');
     CREATE TABLE partner_bonus_deal_confirmations(order_id TEXT,recruiter_uid TEXT);
+    CREATE TABLE bonus_transactions(order_id TEXT,beneficiary_id TEXT,source_user_id TEXT,bonus_type TEXT,status TEXT,raw_json TEXT);
     CREATE TABLE line_oa_threads(thread_id TEXT,user_id TEXT,source_type TEXT,picture_url TEXT,updated_at TEXT);
   `);
   const add = (id,name,role='user',ref=1,date='2026-12-02') =>
@@ -41,7 +42,7 @@ function fixture(t) {
   sql.prepare("INSERT INTO store_shop_stores VALUES ('shop1','公開茶坊',?,'active','2026-12-01')").run(uid(2));
   sql.prepare("INSERT INTO store_shop_stores VALUES ('shop2','私人草稿',?,'draft','2026-12-01')").run(uid(3));
   sql.prepare("INSERT INTO line_oa_threads VALUES ('t1',?,'user','https://profile.line-scdn.net/demo-avatar','2026-12-01')").run(uid(2));
-  sql.exec("INSERT INTO orders VALUES ('paid','2026-11-04T06:00:00Z','paid','tenant_annual_fee'), ('cancelled','2026-11-18T06:00:00Z','cancelled','tenant_annual_fee')");
+  sql.exec("INSERT INTO orders(order_id,paid_at,payment_status,order_type) VALUES ('paid','2026-11-04T06:00:00Z','paid','tenant_annual_fee'), ('cancelled','2026-11-18T06:00:00Z','cancelled','tenant_annual_fee')");
   for (const id of ['paid','cancelled']) sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES (?,?)').run(id,uid(2));
   function prepare(query,args=[]) {
     return {
@@ -102,7 +103,7 @@ test('requires a fresh LINE profile, disallows subject overrides, and preserves 
 test('own stats follow verified aliases while empty invite lists still have a personal overview', async t => {
   const {sql,api} = fixture(t);
   sql.prepare("UPDATE users SET role='總管' WHERE line_id=?").run(uid(1));
-  sql.exec("INSERT INTO orders VALUES ('renewed','2026-12-02T05:00:00Z','paid','tenant_renewal_fee'), ('store','2026-12-03T05:00:00Z','paid','store')");
+  sql.exec("INSERT INTO orders(order_id,paid_at,payment_status,order_type) VALUES ('renewed','2026-12-02T05:00:00Z','paid','tenant_renewal_fee'), ('store','2026-12-03T05:00:00Z','paid','store')");
   const confirm = sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES (?,?)');
   for (const id of ['renewed','cancelled','store']) confirm.run(id,uid(11));
   confirm.run('renewed',uid(1));
@@ -120,5 +121,49 @@ test('own stats follow verified aliases while empty invite lists still have a pe
   assert.equal(other.self.referrals,0);
   assert.equal(other.self.creditedDeals,0);
   assert.equal(other.self.lastPaidAt,'');
+  assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
+});
+
+test('owner-verified paid historical deals count once for the member without writing bonuses', async t => {
+  const {sql,api} = fixture(t);
+  const source = JSON.stringify({source:'admin_legacy_import_v1',qualification:'owner_confirmed_for_these_orders'});
+  const order = sql.prepare('INSERT INTO orders VALUES (?,?,?,?,?)');
+  const bonus = sql.prepare('INSERT INTO bonus_transactions VALUES (?,?,?,?,?,?)');
+  const assign = (id,beneficiary,facts=source,status='review_required',buyer=2,type='legacy_manual_direct') =>
+    bonus.run(id,uid(beneficiary),uid(buyer),type,status,facts);
+  order.run('historical-first','2026-11-15','paid','tenant_annual_fee',uid(2));
+  order.run('historical-second','2026-11-16','paid','tenant_annual_fee',uid(3));
+  assign('historical-first',1);
+  assign('historical-first',11);
+  assign('historical-second',11,source,'review_required',3);
+  assign('historical-second',1,source,'review_required',3);
+  const excluded = [
+    ['void-bonus','paid','tenant_annual_fee',source,'reversed',2,'legacy_manual_direct'],
+    ['unpaid','pending_payment','tenant_annual_fee',source,'review_required',2,'legacy_manual_direct'],
+    ['refunded','refunded','tenant_annual_fee',source,'review_required',2,'legacy_manual_direct'],
+    ['retail','paid','store',source,'review_required',2,'legacy_manual_direct'],
+    ['bad-json','paid','tenant_annual_fee','{','review_required',2,'legacy_manual_direct'],
+    ['unverified','paid','tenant_annual_fee','{"source":"admin_legacy_import_v1"}','review_required',2,'legacy_manual_direct'],
+    ['different-buyer','paid','tenant_annual_fee',source,'review_required',3,'legacy_manual_direct'],
+    ['other-award','paid','tenant_annual_fee',source,'review_required',2,'direct_split'],
+    ['new-attribution','paid','tenant_annual_fee',source,'review_required',2,'legacy_manual_direct']
+  ];
+  for(const [id,payment,type,facts,status,buyer,award] of excluded) {
+    order.run(id,'2026-11-20',payment,type,uid(2));
+    assign(id,1,facts,status,buyer,award);
+  }
+  const confirm=sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES (?,?)');
+  confirm.run('historical-first',uid(1));
+  confirm.run('new-attribution',uid(10));
+  const before=sql.prepare('SELECT total_changes() n').get().n;
+  for(const token of ['1','11']) {
+    const response=await api('',token);
+    assert.equal(response.status,200);
+    const {self}=await response.json();
+    assert.equal(self.creditedDeals,2);
+    assert.equal(self.lastPaidAt,'2026-11-16');
+  }
+  const other=await (await api('','10')).json();
+  assert.equal(other.self.creditedDeals,1);
   assert.equal(sql.prepare('SELECT total_changes() n').get().n,before);
 });
