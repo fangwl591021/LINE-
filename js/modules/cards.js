@@ -400,6 +400,31 @@
     return { ...match, status, score: null, label: legacyQuota ? '配對狀態更新中' : labels[status] || "待配對", reason: legacyQuota ? '正在更新這張名片的配對狀態，稍後自動確認結果；既有分數仍保留。' : (safeText(match.reason).trim() || reasons[status] || "這張名片尚無配對分數；系統將依本人商務資料補算，可稍後重新整理查看。") + retryNote };
   }
 
+  function orderCollectionCards(cards, mode) {
+    const ordered = sortCardsNewestFirst(cards);
+    if (mode === "match") ordered.sort((a, b) => (collectionMatch(b).score ?? -1) - (collectionMatch(a).score ?? -1));
+    return ordered;
+  }
+
+  window.getAllianceCollectionRows = function (cards, mode) {
+    return orderCollectionCards(getHarvestCards(cards), mode).map(card => {
+      const match = collectionMatch(card);
+      return {
+        name: getCardTitle(card),
+        business: [card['公司名稱'] || card.companyName, card['職稱'] || card.title].map(safeText).filter(Boolean).join('・'),
+        date: formatCardListTime(getCardUpdatedAt(card)),
+        image: getCardImageUrl(card),
+        services: safeText(card['服務項目'] || card.services),
+        mobile: safeText(card['手機號碼'] || card.mobile),
+        phone: safeText(card['公司電話'] || card.officePhone),
+        email: safeText(card['電子郵件'] || card.email),
+        score: match.score,
+        scoreLabel: match.label,
+        reason: match.score === null ? '' : safeText(match.reason)
+      };
+    });
+  };
+
   function ensureCollectionMatchStyles() {
     if ($("collection-match-styles")) return;
     const style = document.createElement("style");
@@ -525,11 +550,8 @@
     }
 
     const page = Math.max(1, Number(window.cardListPage || 1));
-    const displayCards = sortCardsNewestFirst(visibleSource);
     const matchMode = window.cardListSortMode === "match";
-    if (matchMode) {
-      displayCards.sort((a, b) => (collectionMatch(b).score ?? -1) - (collectionMatch(a).score ?? -1));
-    }
+    const displayCards = orderCollectionCards(visibleSource, window.cardListSortMode);
     const visibleCards = displayCards.slice(0, page * CARD_PAGE_SIZE);
 
     const html = visibleCards.map(card => {

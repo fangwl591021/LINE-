@@ -323,7 +323,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
           <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
           <div class="market-collection-shortcuts" data-collection-shortcuts role="group" aria-label="我的名片冊" hidden>
-            <button type="button" data-collection-sort="latest">最新收藏</button><button type="button" data-collection-sort="match">配對排名</button>
+            <button type="button" data-collection-sort="latest" aria-haspopup="dialog">最新收藏</button><button type="button" data-collection-sort="match" aria-haspopup="dialog">配對排名</button>
           </div>
         </div>
         <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
@@ -403,6 +403,32 @@ window.openAllianceMarket = function(parent, restored = {}) {
     document.body.append(box);
     box.showModal();
     return { box,body,header:heading };
+  }
+  async function openCollection(mode,opener) {
+    let chat;
+    try { chat = getClient(); }
+    catch (error) { return window.showToast?.(error.message,true); }
+    const {box,body} = detail('我的名片冊','×',{kind:'collection',opener});
+    const scope = new AbortController();
+    const isCurrent = () => {
+      if (!box.open || !dialog.open) return false;
+      if (chat.current()) return true;
+      box.close();
+      return false;
+    };
+    box.addEventListener('close',() => { scope.abort(); body.replaceChildren(); },{once:true});
+    document.addEventListener('visibilitychange',isCurrent,{signal:scope.signal});
+    window.addEventListener('focus',isCurrent,{signal:scope.signal});
+    window.addEventListener('pagehide',() => box.close(),{signal:scope.signal});
+    const status = element('p','載入收藏名片中…');
+    status.setAttribute('role','status');
+    body.append(status);
+    try {
+      const {mountAllianceCollection} = await import('./alliance-collection.js?v=1');
+      if (isCurrent()) mountAllianceCollection(body,{mode,isCurrent});
+    } catch {
+      if (isCurrent()) status.textContent = '暫時無法開啟名片冊，請重新開啟。';
+    }
   }
   const readPublicCard = (chat, handle, recommendation = false) => chat.request('/market/card?'+new URLSearchParams({handle,...(recommendation ? {recommendation:'1'} : {})}));
   async function openElectronicCard(person, opener) {
@@ -954,17 +980,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
   $('[data-open]').onclick = () => applyFilters('shops');
   productStreet.onclick = () => applyFilters('products');
   $('[data-online]').onclick = () => applyFilters('online');
-  $('[data-private]').onclick = () => external(() => window.goPage?.('card'));
+  $('[data-private]').onclick = event => openCollection('latest',event.currentTarget);
   collectionShortcuts.querySelectorAll('[data-collection-sort]').forEach(button => {
-    button.onclick = () => {
-      if (typeof window.goPage !== 'function') return;
-      try { getClient(); }
-      catch (error) { return window.showToast?.(error.message,true); }
-      external(() => {
-        window.cardListSortMode = button.dataset.collectionSort;
-        window.goPage('card');
-      });
-    };
+    button.onclick = event => openCollection(button.dataset.collectionSort,event.currentTarget);
   });
   $('.market-search').onsubmit = event => {
     event.preventDefault();
