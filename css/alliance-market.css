@@ -269,6 +269,7 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-upload-message { margin:0; }
 .market-upload-message:empty { display:none; }
 .market-filters { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0 10px; }
+.market-filters [data-online] { padding-inline:8px; font-size:13px; }
 .market-collection-shortcuts { display:flex; gap:8px; }
 .market-filters button[aria-pressed="true"] { background:#f1d597; color:#16392d; }
 .market-scroll [data-status] { margin:0 0 6px; color:#f8e7bd; }

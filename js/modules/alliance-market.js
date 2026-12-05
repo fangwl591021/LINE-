@@ -331,7 +331,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       </section>
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
           <div class="market-collection-shortcuts" data-collection-shortcuts role="group" aria-label="我的名片冊" hidden>
             <button type="button" data-collection-sort="latest" aria-haspopup="dialog">最新收藏</button><button type="button" data-collection-sort="match" aria-haspopup="dialog">配對排名</button>
           </div>
