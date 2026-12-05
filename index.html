@@ -281,7 +281,7 @@
 <link rel="stylesheet" href="css/dealer-account.css?v=1">
 <script src="js/modules/dealer-account.js?v=3" defer></script>
 <link rel="stylesheet" href="css/alliance-quest.css?v=5">
-<script type="module" src="js/modules/alliance-quest.js?v=8"></script>
+<script type="module" src="js/modules/alliance-quest.js?v=9"></script>
 <link rel="stylesheet" href="css/alliance-market.css?v=24">
 <script type="module" src="js/modules/alliance-market.js?v=40"></script>
 <link rel="stylesheet" href="css/home-discovery-20261110.css?v=11">
@@ -1567,7 +1567,10 @@
             <span class="home-quick-icon material-symbols-outlined text-sky-500 icon-filled">mail</span>
             <span class="home-quick-label !text-[13px]">&#25910;&#20449;&#22846;</span>
           </button>
-          <button type="button" onclick="window.openHomeZodiacFortune?.()" class="home-quick-circle group"><span class="home-quick-icon material-symbols-outlined text-amber-500">nights_stay</span><span class="home-quick-label">星座運勢</span></button>
+          <button id="home-alliance-quest-entry" type="button" class="home-quick-circle group" aria-haspopup="dialog">
+            <span class="home-quick-icon material-symbols-outlined text-amber-500" aria-hidden="true">flag</span>
+            <span class="home-quick-label">商盟征途</span>
+          </button>
         </div>
         <div id="home-onboarding-ai-list" class="hidden"></div>
         <div id="home-sales-assistant-list" class="hidden"></div>

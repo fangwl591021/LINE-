@@ -11,12 +11,15 @@ try { playwright = require('playwright'); } catch {
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const index = read('index.html');
 const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)?.[0];
+const homeServices = index.match(/<section id="home-ai-services"[\s\S]*?<\/section>/)?.[0];
 
 test('member-area entry loads the alliance scene scripts', () => {
   assert.ok(entry?.includes('商盟征途'));
   assert.match(index,/details-profile-registration[\s\S]+?<button id="alliance-quest-entry"/);
   assert.match(index,/<script type="module" src="js\/modules\/alliance-quest\.js\?v=\d+"/);
   assert.match(index,/href="css\/alliance-quest\.css\?v=\d+"/);
+  assert.match(homeServices,/<button id="home-alliance-quest-entry"[\s\S]+?商盟征途<\/span>/);
+  assert.doesNotMatch(homeServices,/星座運勢/);
 });
 
 async function serveMusicFiles(page) {
@@ -42,8 +45,8 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     nextPage:1
   };
   await page.route('https://fixture.test/**', route => route.fulfill({
-    contentType:'text/html',
-    body:`<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">${entry}</html>`
+    contentType:'text/html; charset=utf-8',
+    body:`<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">${entry}${homeServices}</html>`
   }));
   await page.route('https://profile.line-scdn.net/avatar', route => route.abort());
   await serveMusicFiles(page);
@@ -119,6 +122,13 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByRole('button',{name:'返回',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
   assert.equal(await page.evaluate(() => document.activeElement.id),'alliance-quest-entry');
+  const homeOpener = page.locator('#home-ai-services').getByRole('button',{name:'商盟征途',exact:true});
+  await homeOpener.tap();
+  const homeDialog = page.getByRole('dialog',{name:'商盟征途'});
+  await homeDialog.getByRole('heading',{name:'我的測試帳號'}).waitFor();
+  await homeDialog.getByRole('button',{name:'返回',exact:true}).tap();
+  await homeDialog.waitFor({state:'detached'});
+  assert.equal(await page.evaluate(() => document.activeElement.id),'home-alliance-quest-entry');
   await opener.tap();
   await page.getByRole('button',{name:'志明',exact:true}).waitFor();
   await page.evaluate(() => { window.token = 'token-2'; });

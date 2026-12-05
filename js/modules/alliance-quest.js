@@ -1,8 +1,8 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=2';
 
 (() => {
-  const entry = document.getElementById('alliance-quest-entry');
-  if (!entry) return;
+  const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
+  if (!entries.length) return;
   const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone:'Asia/Taipei', dateStyle:'medium' });
   const numberFormat = new Intl.NumberFormat('zh-TW');
   let scene;
@@ -119,8 +119,9 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
     return window.liff?.isLoggedIn?.() ? window.liff.getAccessToken?.() : '';
   }
 
-  function open() {
+  function open(event) {
     if (scene?.open) return;
+    const opener = event.currentTarget;
     const dialog = scene = node('dialog','','alliance-dialog');
     dialog.setAttribute('aria-labelledby','alliance-title');
     dialog.innerHTML = `
@@ -153,7 +154,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
       session.abort();
       dialog.remove();
       if (scene === dialog) scene = null;
-      entry.focus({ preventScroll:true });
+      if (opener.isConnected) opener.focus({ preventScroll:true });
     }, { once:true });
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
@@ -272,5 +273,5 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=2';
     attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
     void load();
   }
-  entry.addEventListener('click',open);
+  entries.forEach(entry => entry.addEventListener('click',open));
 })();
