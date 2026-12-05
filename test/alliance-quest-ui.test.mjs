@@ -13,9 +13,10 @@ const index = read('index.html');
 const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)?.[0];
 const homeServices = index.match(/<section id="home-ai-services"[\s\S]*?<\/section>/)?.[0];
 
-test('member-area entry loads the alliance scene scripts', () => {
+test('the settings entry sits above the member number and both entries load the alliance scene', () => {
   assert.ok(entry?.includes('商盟征途'));
-  assert.match(index,/details-profile-registration[\s\S]+?<button id="alliance-quest-entry"/);
+  assert.match(index,/<div id="page-admin-settings"[^>]*>\s*<div[^>]*>\s*<h2[^>]*>設定與參數<\/h2>\s*<\/div>\s*<button id="alliance-quest-entry"[\s\S]*?<\/button>\s*<div[^>]*>[\s\S]*?id="profile-member-number"/);
+  assert.equal([...index.matchAll(/id="alliance-quest-entry"/g)].length,1);
   assert.match(index,/<script type="module" src="js\/modules\/alliance-quest\.js\?v=\d+"/);
   assert.match(index,/href="css\/alliance-quest\.css\?v=\d+"/);
   assert.match(homeServices,/<button id="home-alliance-quest-entry"[\s\S]+?商盟征途<\/span>/);
