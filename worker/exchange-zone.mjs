@@ -119,6 +119,7 @@ function firstHttpsIn(value) {
 export function publicCard(row) {
   if (Number(row?.card_available) !== 1) return null;
   const config = cardConfig(row?.card_custom_config);
+  const fax = row?.card_fax;
   const configuredButtons = Array.isArray(config.buttons)
     ? config.buttons
     : (Array.isArray(config.footerBtns) ? config.footerBtns : []);
@@ -126,12 +127,15 @@ export function publicCard(row) {
     label: text(button?.l || button?.label, 40) || '聯絡',
     url: actionUrl(button?.u || button?.url),
     color: color(button?.c || button?.color)
-  })).filter((button) => button.url && !CardLinks.phoneButtonError(button));
-  const phone = customButtons.some(({url}) => /^tel:/i.test(url))
-    ? null
-    : CardLinks.recognized({mobile: row?.card_mobile, officePhone: row?.card_office_phone})[0];
+  })).filter((button) => button.url && !CardLinks.phoneButtonError(button)
+    && (!/^tel:/i.test(button.url) || CardLinks.recognized({mobile: button.url.slice(4), fax}).length));
+  const phones = customButtons.some(({url}) => /^tel:/i.test(url))
+    ? []
+    : CardLinks.recognized({mobile: row?.card_mobile, officePhone: row?.card_office_phone, fax});
+  const mobile = phones.find(({u}) => /^tel:(?:09|\+8869)\d{8}$/.test(u));
+  const phone = mobile || phones[0];
   const automaticButtons = [
-    ...(phone ? [{ label: phone.l, url: phone.u, color: phone.c }] : []),
+    ...(phone ? [{ label: mobile ? '行動電話' : '公司電話', url: phone.u, color: phone.c }] : []),
     { label: '電子信箱', url: emailUrl(row?.card_email), color: '#0f766e' },
     { label: '官方網站', url: firstHttpsIn(row?.card_website || row?.card_socials), color: '#7c3aed' },
     { label: '查看地圖', url: text(row?.card_address, 300) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text(row.card_address, 300))}` : '', color: '#1e293b' }
@@ -235,6 +239,7 @@ function withoutCard(row) {
     card_services: '',
     card_mobile: '',
     card_office_phone: '',
+    card_fax: '',
     card_email: '',
     card_website: '',
     card_socials: '',
@@ -251,7 +256,7 @@ async function withPublicCard(db, row) {
   try {
     const card = await db.prepare(`
       SELECT c.row_id, c.name, c.company_name, c.title, c.department, c.services,
-             c.mobile, c.office_phone, c.email, c.website, c.socials, c.address,
+             c.mobile, c.office_phone, c.fax, c.email, c.website, c.socials, c.address,
              c.image_url, c.custom_config
       FROM card_contacts c
       WHERE c.row_id = ?1
@@ -276,6 +281,7 @@ async function withPublicCard(db, row) {
       card_services: card.services || '',
       card_mobile: card.mobile || '',
       card_office_phone: card.office_phone || '',
+      card_fax: card.fax || '',
       card_email: card.email || '',
       card_website: card.website || '',
       card_socials: card.socials || '',

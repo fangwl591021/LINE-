@@ -32,7 +32,7 @@ export async function peerCard(db, room, cardMemberJoin, ownCard) {
   // This read-only POP selects a public version independently of private drafts or AI review.
   if (!row) return null;
   const projection = { card_available: 1 };
-  for (const field of ['name','company_name','title','department','services','image_url','mobile','office_phone','email','website','socials','address','custom_config']) projection['card_' + field] = row[field];
+  for (const field of ['name','company_name','title','department','services','image_url','mobile','office_phone','fax','email','website','socials','address','custom_config']) projection['card_' + field] = row[field];
   return publicCard(projection);
 }
 
