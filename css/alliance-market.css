@@ -227,22 +227,18 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
   position:absolute;
   z-index:1;
   transform:translate(-50%,-50%);
+  min-width:116px;
   min-height:44px;
-  padding:6px 15px;
-  border:1px solid #d3a46d;
-  border-radius:7px;
-  background:
-    radial-gradient(circle at 7px 50%,#e1b878 1px,#3f2517 1.5px 2.5px,transparent 3px),
-    radial-gradient(circle at calc(100% - 7px) 50%,#e1b878 1px,#3f2517 1.5px 2.5px,transparent 3px),
-    repeating-linear-gradient(177deg,#f0bc7724 0 1px,#2d170e40 2px,#efbb7c14 3px,transparent 5px 10px),
-    linear-gradient(168deg,#88532d,#53331f);
+  padding:6px 14px;
+  border:0;
+  background:transparent url("../assets/alliance-market-wood-sign-v1.webp") center/100% 100% no-repeat;
   color:#fff0cf;
-  font-weight:800;
+  font:800 16px/1.25 "Noto Serif TC","PMingLiU",serif;
   white-space:nowrap;
-  text-shadow:0 1px 2px #321d13;
-  box-shadow:inset 0 1px 0 #f2c08365,inset 0 -2px 0 #3c211c88,0 2px 0 #3c2619,0 4px 8px #140d0ac0;
+  text-shadow:0 1px 2px #1f1109,0 0 4px #241109;
+  filter:drop-shadow(0 2px 2px #150b06d9);
 }
-.market-map button:active { filter:brightness(1.12); }
+.market-map button:active { filter:drop-shadow(0 2px 2px #150b06d9) brightness(1.12); }
 .market-map [data-hall] { left:31%; top:34%; }
 .market-map [data-shops] { left:73%; top:65%; }
 .market-map [data-strategist] { left:74%; top:19%; }
