@@ -499,6 +499,8 @@ let cardOcrProgressCap = 92;
 
 function ensureCardOcrProgressPopup() {
   let popup = document.getElementById('card-ocr-progress-popup');
+  const host = window.getCollectedCardOverlayHost?.() || document.body;
+  if (popup && popup.parentElement !== host) host.appendChild(popup);
   if (popup) return popup;
 
   popup = document.createElement('div');
@@ -518,7 +520,7 @@ function ensureCardOcrProgressPopup() {
       <div class="mt-2 text-[12px] font-bold text-slate-400">請勿重複上傳或關閉頁面</div>
     </div>
   `;
-  document.body.appendChild(popup);
+  host.appendChild(popup);
   return popup;
 }
 

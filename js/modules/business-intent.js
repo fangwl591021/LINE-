@@ -306,14 +306,19 @@
   };
 
   window.startBusinessIntentRecommendation = async function() {
+    const overlay = window.getCollectedCardOverlayHost?.();
     try {
       const intent = await window.saveBusinessIntent({ silent: true });
-      if (!intent) return;
+      if (!intent || (overlay && window.getCollectedCardOverlayHost?.() !== overlay)) return;
       const query = buildIntentQuery(intent);
       window.pendingBusinessIntentMatchQuery = query;
       window.pendingBusinessIntent = intent;
       window.matchmakePoolScope = 'public';
-      window.goPage?.('matchmake');
+      if (overlay) {
+        if (!window.navigateFromCollectedCardRecommendation?.()) return;
+      } else {
+        window.goPage?.('matchmake');
+      }
       setTimeout(() => {
         const queryEl = document.getElementById('match-query');
         if (queryEl) queryEl.value = query;
@@ -364,8 +369,9 @@
     window.openCardDetail = function(card, ...args) {
       const result = original.call(this, card, ...args);
       setTimeout(() => {
+        if (window.currentCard !== card) return;
         window.renderBusinessIntent(card);
-        if (window.currentPage === 'card-detail') {
+        if (window.currentPage === 'card-detail' && !window.getCollectedCardOverlayHost?.()) {
           window.switchTab?.('personal');
           window.openPersonalDataPanel?.('info');
         }

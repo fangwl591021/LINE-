@@ -1880,7 +1880,9 @@
       return;
     }
 
+    const panel = window.getCollectedCardOverlayHost?.();
     await refreshCardLinksMode();
+    if (panel && (window.getCollectedCardOverlayHost?.() !== panel || window.currentCard !== card)) return;
     currentCardData = card;
     window.currentCard = card;
     wysiwygState.recordMode = true;
@@ -1892,7 +1894,15 @@
     }
     wysiwygState.cfg = getWysiwygConfig();
     writeCurrentCardConfig(wysiwygState.cfg);
-    ensureWysiwygModal().classList.remove('hidden');
+    const modal = ensureWysiwygModal();
+    if (panel && modal.parentElement !== panel) {
+      panel.appendChild(modal);
+      panel.addEventListener('close', () => {
+        closeMyCardWysiwyg();
+        modal.remove();
+      }, { once:true });
+    }
+    modal.classList.remove('hidden');
     renderMyCardWysiwyg();
   }
 
@@ -2475,6 +2485,9 @@
   }
 
   async function saveCardRecordWysiwyg() {
+    const card = currentCardData;
+    const panel = window.getCollectedCardOverlayHost?.();
+    const isCurrent = () => !panel || (window.getCollectedCardOverlayHost?.() === panel && window.currentCard === card);
     if (!canEditCardRecord(currentCardData)) {
       if (window.showToast) window.showToast('此名片已認領，編輯權限已轉交給認領者', true);
       return false;
@@ -2487,6 +2500,7 @@
 
     try {
       await checkCardLinksSaveMode();
+      if (!isCurrent()) return false;
       var cfg = wysiwygState.cfg || getWysiwygConfig();
       cfg.layoutStyle = normalizeWysiwygLayout(cfg.layoutStyle || 'landscape');
       cfg.cardVersion = layoutToCardVersion(cfg.layoutStyle);
@@ -2499,6 +2513,7 @@
         '自訂名片設定': rawCfg
       };
       var res = await window.fetchAPI('updateCard', { rowId: rowId, data: payloadData }, true);
+      if (!isCurrent()) return false;
       if (!res || res.error || res.success === false) {
         throw new Error((res && res.error) || '儲存失敗');
       }
@@ -2519,6 +2534,7 @@
         match.customConfig = rawCfg;
         match.custom_config = rawCfg;
       });
+      if (panel) window.openCardDetail?.(card);
       if (window.showToast) window.showToast('✅ 名片版面已儲存');
       return true;
     } catch (e) {

@@ -2868,11 +2868,15 @@ window.claimDailyPointCheckin = async function(btn) {
   }
 };
 
-window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
-  const app = document.getElementById('app') || document.body;
-  const loadingScreen = document.getElementById('loading-screen');
-  if (loadingScreen) loadingScreen.classList.add('hidden');
-  document.body.classList.remove('home-page');
+window.renderCardCoolReviewPage = async function(jobId, cardId = '', panel) {
+  const app = panel?.container || document.getElementById('app') || document.body;
+  const isCurrent = panel?.isCurrent || (() => true);
+  const closeReview = panel?.close || (() => window.closeActmasterLiffOrHome?.(80));
+  const returnLabel = panel ? '返回名片詳細資料' : '返回聊天室';
+  if (!panel) {
+    document.getElementById('loading-screen')?.classList.add('hidden');
+    document.body.classList.remove('home-page');
+  }
 
   const fieldDefs = [
     ['name', '姓名'],
@@ -2890,7 +2894,7 @@ window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
 
   const renderShell = (inner) => {
     app.innerHTML = `
-      <main class="min-h-screen bg-[#f8fafc] px-4 py-5 overflow-y-auto">
+      <main class="${panel ? '' : 'min-h-screen'} bg-[#f8fafc] px-4 py-5 overflow-y-auto">
         <section class="max-w-md mx-auto bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
           <div class="px-5 py-4 border-b border-slate-100">
             <div class="text-[12px] font-black text-blue-600 mb-1">收藏名片 OCR</div>
@@ -2907,6 +2911,8 @@ window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
 
   try {
     const draft = await window.fetchAPI('getCardCoolDraft', { jobId: String(jobId || ''), cardId: String(cardId || '') }, true);
+    if (!isCurrent()) return;
+    if (!draft || draft.success === false || draft.error) throw Error(draft?.error || '讀取失敗');
     const card = draft.card || {};
     const scannerName = draft.scanner && (draft.scanner.name || draft.scanner.userId) ? (draft.scanner.name || draft.scanner.userId) : '';
     const inputHtml = fieldDefs.map(([key, label]) => `
@@ -2924,12 +2930,15 @@ window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
       </label>
       <button id="btn-cardcool-confirm" class="w-full rounded-2xl bg-blue-600 py-4 text-white text-[16px] font-black shadow-lg shadow-blue-600/20 active:scale-[0.99]">儲存並發送到聊天室</button>
       <button id="btn-cardcool-save-only" class="mt-3 w-full rounded-2xl bg-slate-900 py-4 text-white text-[16px] font-black active:scale-[0.99]">只儲存修改</button>
-      <button id="btn-cardcool-close" class="mt-3 w-full rounded-2xl bg-slate-100 py-3 text-slate-600 text-[14px] font-black active:scale-[0.99]">返回聊天室</button>
+      <button id="btn-cardcool-close" class="mt-3 w-full rounded-2xl bg-slate-100 py-3 text-slate-600 text-[14px] font-black active:scale-[0.99]">${returnLabel}</button>
     `);
 
-    const closeBtn = document.getElementById('btn-cardcool-close');
-    if (closeBtn) closeBtn.onclick = () => window.closeActmasterLiffOrHome?.(80);
+    const closeBtn = app.querySelector('#btn-cardcool-close');
+    if (closeBtn) closeBtn.onclick = closeReview;
+    let saving = false;
     const saveDraft = async (pushToChat, confirmBtn) => {
+      if (saving || !isCurrent()) return;
+      saving = true;
       const oldText = confirmBtn ? confirmBtn.textContent : '';
       if (confirmBtn) {
         confirmBtn.disabled = true;
@@ -2937,15 +2946,18 @@ window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
       }
       try {
         const reviewed = {};
-        document.querySelectorAll('[data-cardcool-field]').forEach(el => {
+        app.querySelectorAll('[data-cardcool-field]').forEach(el => {
           reviewed[el.getAttribute('data-cardcool-field')] = el.value || '';
         });
-        await window.fetchAPI('confirmCardCoolDraft', {
+        const result = await window.fetchAPI('confirmCardCoolDraft', {
           jobId: String(jobId || ''),
           cardId: String(cardId || ''),
           card: reviewed,
           pushToChat
         }, true);
+        if (!result || result.success === false || result.error) throw Error(result?.error || '名片儲存失敗');
+        void panel?.onSaved?.();
+        if (!isCurrent()) return;
         renderShell(`
           <div class="py-10 text-center">
             <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
@@ -2953,25 +2965,29 @@ window.renderCardCoolReviewPage = async function(jobId, cardId = '') {
             </div>
             <h2 class="text-xl font-black text-slate-900">名片已儲存</h2>
             <p class="mt-2 text-sm font-bold text-slate-500">${pushToChat ? '已推送到 LINE 聊天室。' : '修改已保存，未推送聊天室。'}</p>
-            <button id="btn-cardcool-done-close" class="mt-6 w-full rounded-2xl bg-blue-600 py-4 text-white text-[16px] font-black">返回聊天室</button>
+            <button id="btn-cardcool-done-close" class="mt-6 w-full rounded-2xl bg-blue-600 py-4 text-white text-[16px] font-black">${returnLabel}</button>
           </div>
         `);
-        const doneClose = document.getElementById('btn-cardcool-done-close');
-        if (doneClose) doneClose.onclick = () => window.closeActmasterLiffOrHome?.(80);
-        if (pushToChat) window.closeActmasterLiffOrHome?.(1600);
+        const doneClose = app.querySelector('#btn-cardcool-done-close');
+        if (doneClose) doneClose.onclick = closeReview;
+        if (pushToChat && !panel) window.closeActmasterLiffOrHome?.(1600);
       } catch (e) {
+        if (!isCurrent()) return;
         if (confirmBtn) {
           confirmBtn.disabled = false;
           confirmBtn.textContent = oldText || (pushToChat ? '儲存並發送到聊天室' : '只儲存修改');
         }
         window.showToast?.(e.message || '名片儲存失敗', true);
+      } finally {
+        saving = false;
       }
     };
-    const confirmBtn = document.getElementById('btn-cardcool-confirm');
-    const saveOnlyBtn = document.getElementById('btn-cardcool-save-only');
+    const confirmBtn = app.querySelector('#btn-cardcool-confirm');
+    const saveOnlyBtn = app.querySelector('#btn-cardcool-save-only');
     if (confirmBtn) confirmBtn.onclick = () => saveDraft(true, confirmBtn);
     if (saveOnlyBtn) saveOnlyBtn.onclick = () => saveDraft(false, saveOnlyBtn);
   } catch (e) {
+    if (!isCurrent()) return;
     renderShell(`<div class="rounded-2xl bg-red-50 border border-red-100 px-4 py-5 text-center text-sm font-black text-red-600">${window.escapeHTML ? window.escapeHTML(e.message || '讀取失敗') : '讀取失敗'}</div>`);
   }
 };

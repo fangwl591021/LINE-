@@ -51,7 +51,7 @@ const Core = (function() {
 
     // Toast 通知
     window.showToast = function(msg, isError = false) {
-        const container = document.getElementById('toast-container');
+        const container = window.getCollectedCardOverlayHost?.()?.querySelector('[data-collected-card-toasts]') || document.getElementById('toast-container');
         if (!container) {
             console.log(`[Toast] ${isError ? 'ERR' : 'INFO'}: ${msg}`);
             return;

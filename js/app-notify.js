@@ -60,6 +60,12 @@
     active = true;
     ensureStyle();
     const item = queue.shift();
+    if (item.host && !item.host.open) {
+      active = false;
+      item.resolve(item.kind === 'prompt' ? null : false);
+      queueMicrotask(renderNext);
+      return;
+    }
     const type = classify(item.message, item.type);
 
     const layer = document.createElement('div');
@@ -100,12 +106,15 @@
     }
 
     const finish = value => {
+      item.host?.removeEventListener('close', cancelOnClose);
       document.removeEventListener('keydown', onKeyDown, true);
       layer.remove();
       active = false;
       item.resolve(value);
       queueMicrotask(renderNext);
     };
+    const cancelOnClose = () => finish(item.kind === 'prompt' ? null : false);
+    item.host?.addEventListener('close',cancelOnClose,{once:true});
 
     const onKeyDown = event => {
       if (event.key === 'Escape' && (item.kind === 'confirm' || item.kind === 'prompt')) {
@@ -139,7 +148,7 @@
     if (input) body.append(input);
     card.append(body, actions);
     layer.append(card);
-    document.body.append(layer);
+    (item.host || document.body).append(layer);
 
     requestAnimationFrame(() => {
       if (input) input.focus();
