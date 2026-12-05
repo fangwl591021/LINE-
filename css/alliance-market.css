@@ -348,6 +348,32 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-store-popup .store-shop.shop-points-theme { min-height:0; padding:12px; background:#f4f7f6; }
 .market-card-popup main { min-height:0; }
 .market-card-popup main p { margin:6px 0 0; }
+.market-collection-popup > .market-detail-body { padding:12px; }
+.market-collection-popup .market-filters { padding-top:0; }
+.market-collection-popup [role="status"]:empty { display:none; }
+.market-collection-popup .market-detail-body > button,.market-collection-popup [role="status"] button {
+  min-height:44px; padding:0 12px; border:1px solid #bba066; border-radius:10px; background:#fcf3df; color:#174131; font:inherit;
+}
+.market-collection-popup .market-detail-body > button { margin-top:10px; }
+.market-collection-popup [role="status"] button { margin-left:8px; }
+.market-collection-list { display:grid; gap:8px; }
+.market-collection-card { border:1px solid #c7a868; border-radius:12px; background:#fcf3df; color:#174131; }
+.market-collection-card summary {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:10px 12px; cursor:pointer; list-style:none;
+}
+.market-collection-card summary::-webkit-details-marker { display:none; }
+.market-collection-card summary > span { display:grid; min-width:0; }
+.market-collection-card summary::after { content:'›'; flex:none; color:#795421; font-size:18px; }
+.market-collection-card[open] summary::after { transform:rotate(90deg); }
+.market-collection-card small { color:#435849; }
+.market-collection-meta { margin-inline-start:auto; text-align:right; white-space:nowrap; }
+.market-collection-meta strong { font-variant-numeric:tabular-nums; }
+.market-collection-item-detail { border-top:1px solid #ddc89c; padding:12px; }
+.market-collection-item-detail img { display:block; width:100%; max-height:50dvh; object-fit:contain; }
+.market-collection-item-detail dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:0; }
+.market-collection-item-detail img + dl { margin-top:12px; }
+.market-collection-item-detail dt { font-weight:700; }
+.market-collection-item-detail dd { margin:0; white-space:pre-wrap; }
 .market-detail-body textarea {
   width:100%;
   margin:8px 0;
