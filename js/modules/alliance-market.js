@@ -20,6 +20,14 @@ function action(label, handler, className) {
   button.onclick = handler;
   return button;
 }
+function shuffledCards(items) {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [shuffled[index],shuffled[other]] = [shuffled[other],shuffled[index]];
+  }
+  return shuffled;
+}
 function avatar(person) {
   const span = element('span',Array.from(person.name||'會員')[0],'market-avatar');
   try {
@@ -313,9 +321,9 @@ window.openAllianceMarket = function(parent, restored = {}) {
       </section>
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist>諸葛神算</button>
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
         </div>
-        <p data-status role="status"></p><div class="market-results market-browse-grid"></div><button type="button" data-more hidden>載入更多</button>
+        <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
       </section>
     </div>`;
   const $ = selector => dialog.querySelector(selector);
@@ -782,7 +790,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     else void restoreRecommendations(restoredStrategy);
   }
   function personCard(person) {
-    const card = element('article','','market-person market-directory-card');
+    const card = element('article','','market-person');
     const copy = element('div');
     copy.append(element('h3',person.name));
     const business = [person.company,person.title].filter(Boolean).join('・');
@@ -791,6 +799,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     const heading = element('div','','market-person-heading');
     heading.append(avatar(person),copy);
     card.append(heading);
+    if (person.summary) card.append(element('p',person.summary,'market-summary'));
     const buttons = element('div','','market-actions');
     buttons.append(action('查看名片',event => openElectronicCard(person,event.currentTarget)),action('遞合作帖',() => openLetter(person),'market-primary'));
     if (person.shopId) buttons.append(action('看店面',event => openStorefront(person.shopId,event.currentTarget)));
@@ -848,6 +857,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     more.hidden = true;
     const online = filter==='online';
     const products = filter==='products';
+    const inCardHall = !teahouse.hidden;
+    rows.classList.toggle('market-product-grid',products);
     status.textContent = products ? '載入商品中…' : online ? '確認在線名單…' : '載入公開名片…';
     try {
       const params = new URLSearchParams();
@@ -857,7 +868,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
       if (cursor) params.set('after',cursor);
       const data = await readShopContent(() => products ? publicProducts(params) : getClient().request('/market?'+params));
       if (!dialog.open || ticket!==generation) return;
-      rows.append(...(products ? data.products.map(productCard) : data.items.map(personCard)));
+      if (products) rows.append(...data.products.map(productCard));
+      else rows.append(...(inCardHall ? shuffledCards(data.items) : data.items).map(personCard));
       cursor = data.next || '';
       more.hidden = !cursor;
       more.textContent = products ? '載入更多商品' : online ? '繼續搜尋在線會員' : '載入更多';
@@ -895,11 +907,13 @@ window.openAllianceMarket = function(parent, restored = {}) {
     $('[data-online]').setAttribute('aria-pressed',String(filter==='online'));
     return load(true);
   }
-  function enter(onlyShops, selected = onlyShops ? 'shops' : 'all') {
+  function enter(onlyShops) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
     shopScene.hidden = !onlyShops;
     productStreet.hidden = !onlyShops;
+    $('[data-open]').hidden = !onlyShops;
+    results.querySelector('[data-strategist]').hidden = !onlyShops;
     $('[data-online]').hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
@@ -909,7 +923,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     map.hidden = true;
     results.hidden = false;
     $('.market-scroll').scrollTop = 0;
-    const listing = applyFilters(selected);
+    const listing = applyFilters(onlyShops ? 'shops' : 'all');
     syncShopStreetMotion();
     return listing;
   }
@@ -961,7 +975,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const fromShops = restored.view==='shops' || restored.view==='strategist-shops';
   if (fromShops || restored.view==='hall' || restored.view==='strategist-hall') {
     if (typeof restored.query==='string') search.value = restored.query.slice(0,60);
-    void enter(fromShops,fromShops || restored.shops===true ? 'shops' : 'all').then(() => {
+    void enter(fromShops).then(() => {
       if (dialog.open && !results.hidden && Number.isFinite(restored.scroll)) $('.market-scroll').scrollTop = restored.scroll;
     });
   }
