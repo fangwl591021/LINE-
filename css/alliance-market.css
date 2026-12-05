@@ -244,6 +244,7 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-book { width:100%; margin-top:12px; }
 .market-book small { margin-left:6px; color:#f1e3c6; font-size:12px; font-weight:400; }
 .market-filters { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0 10px; }
+.market-collection-shortcuts { display:flex; gap:8px; }
 .market-filters button[aria-pressed="true"] { background:#f1d597; color:#16392d; }
 .market-scroll [data-status] { margin:0 0 6px; color:#f8e7bd; }
 .market-scroll [data-status]:empty { margin:0; }
