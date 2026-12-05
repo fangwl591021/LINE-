@@ -31,9 +31,20 @@ async function readSelf(db, actor, inviterIds, profile) {
     WITH invited AS (
       SELECT DISTINCT u.line_id,${fullRole('u.role')} AS full FROM users u WHERE ${visibleInvites('u')}
     ), credited AS (
-      SELECT DISTINCT o.order_id,o.paid_at FROM partner_bonus_deal_confirmations d JOIN orders o ON o.order_id=d.order_id
+      SELECT o.order_id,o.paid_at FROM partner_bonus_deal_confirmations d JOIN orders o ON o.order_id=d.order_id
       WHERE d.recruiter_uid IN (SELECT value FROM json_each(?1)) AND o.payment_status='paid'
         AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')
+      UNION
+      -- Owner-verified historical imports contribute to the personal display only.
+      SELECT o.order_id,o.paid_at FROM bonus_transactions b JOIN orders o ON o.order_id=b.order_id
+      WHERE b.beneficiary_id IN (SELECT value FROM json_each(?1)) AND b.source_user_id=o.buyer_id
+        AND b.bonus_type='legacy_manual_direct' AND b.status IN ('review_required','frozen','payable','paid')
+        AND o.payment_status='paid' AND o.order_type='tenant_annual_fee'
+        AND CASE WHEN json_valid(b.raw_json) THEN
+          json_extract(b.raw_json,'$.source')='admin_legacy_import_v1'
+          AND json_extract(b.raw_json,'$.qualification')='owner_confirmed_for_these_orders'
+          ELSE 0 END
+        AND NOT EXISTS(SELECT 1 FROM partner_bonus_deal_confirmations d WHERE d.order_id=o.order_id)
     )
     SELECT u.name,u.role,u.industry,u.member_number,u.member_joined_at,${fullRole('u.role')} AS full,
       (SELECT s.name FROM store_shop_stores s WHERE s.owner_uid=u.line_id AND s.status='active'
