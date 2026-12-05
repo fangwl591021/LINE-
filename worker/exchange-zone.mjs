@@ -2,6 +2,7 @@ import { getExchangeZoneLikeState, hydrateExchangeZoneLikes, toggleExchangeZoneL
 import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { exchangeInteractionError } from './island-interaction-access.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
+import { CardLinks } from './card-links.mjs';
 
 const MAX_POSTS = 50;
 const PUBLISH_COST = 10;
@@ -104,11 +105,6 @@ function actionUrl(value) {
   }
 }
 
-function telephoneUrl(value) {
-  const normalized = text(value, 50).replace(/[^0-9+#*]/g, '');
-  return normalized.length >= 5 ? `tel:${normalized}` : '';
-}
-
 function emailUrl(value) {
   const normalized = text(value, 180);
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) ? `mailto:${normalized}` : '';
@@ -123,6 +119,7 @@ function firstHttpsIn(value) {
 export function publicCard(row) {
   if (Number(row?.card_available) !== 1) return null;
   const config = cardConfig(row?.card_custom_config);
+  const fax = row?.card_fax;
   const configuredButtons = Array.isArray(config.buttons)
     ? config.buttons
     : (Array.isArray(config.footerBtns) ? config.footerBtns : []);
@@ -130,9 +127,15 @@ export function publicCard(row) {
     label: text(button?.l || button?.label, 40) || '聯絡',
     url: actionUrl(button?.u || button?.url),
     color: color(button?.c || button?.color)
-  })).filter((button) => button.url);
+  })).filter((button) => button.url && !CardLinks.phoneButtonError(button)
+    && (!/^tel:/i.test(button.url) || CardLinks.recognized({mobile: button.url.slice(4), fax}).length));
+  const phones = customButtons.some(({url}) => /^tel:/i.test(url))
+    ? []
+    : CardLinks.recognized({mobile: row?.card_mobile, officePhone: row?.card_office_phone, fax});
+  const mobile = phones.find(({u}) => /^tel:(?:09|\+8869)\d{8}$/.test(u));
+  const phone = mobile || phones[0];
   const automaticButtons = [
-    { label: '行動電話', url: telephoneUrl(row?.card_mobile || row?.card_office_phone), color: '#3b82f6' },
+    ...(phone ? [{ label: mobile ? '行動電話' : '公司電話', url: phone.u, color: phone.c }] : []),
     { label: '電子信箱', url: emailUrl(row?.card_email), color: '#0f766e' },
     { label: '官方網站', url: firstHttpsIn(row?.card_website || row?.card_socials), color: '#7c3aed' },
     { label: '查看地圖', url: text(row?.card_address, 300) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text(row.card_address, 300))}` : '', color: '#1e293b' }
@@ -236,6 +239,7 @@ function withoutCard(row) {
     card_services: '',
     card_mobile: '',
     card_office_phone: '',
+    card_fax: '',
     card_email: '',
     card_website: '',
     card_socials: '',
@@ -252,7 +256,7 @@ async function withPublicCard(db, row) {
   try {
     const card = await db.prepare(`
       SELECT c.row_id, c.name, c.company_name, c.title, c.department, c.services,
-             c.mobile, c.office_phone, c.email, c.website, c.socials, c.address,
+             c.mobile, c.office_phone, c.fax, c.email, c.website, c.socials, c.address,
              c.image_url, c.custom_config
       FROM card_contacts c
       WHERE c.row_id = ?1
@@ -277,6 +281,7 @@ async function withPublicCard(db, row) {
       card_services: card.services || '',
       card_mobile: card.mobile || '',
       card_office_phone: card.office_phone || '',
+      card_fax: card.fax || '',
       card_email: card.email || '',
       card_website: card.website || '',
       card_socials: card.socials || '',

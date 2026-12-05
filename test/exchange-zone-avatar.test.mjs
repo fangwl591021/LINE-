@@ -14,7 +14,7 @@ function fixture(t) {
   sql.exec(`
     CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT);
     CREATE TABLE card_contacts(row_id TEXT,name TEXT,company_name TEXT,title TEXT,department TEXT,services TEXT,
-      mobile TEXT,office_phone TEXT,email TEXT,website TEXT,socials TEXT,address TEXT,image_url TEXT,custom_config TEXT,
+      mobile TEXT,office_phone TEXT,fax TEXT,email TEXT,website TEXT,socials TEXT,address TEXT,image_url TEXT,custom_config TEXT,
       source_type TEXT,visibility TEXT,line_id TEXT,owner_user_id TEXT,profile_user_id TEXT);
     CREATE TABLE exchange_zone_posts(post_id INTEGER PRIMARY KEY,post_handle TEXT,title TEXT,body TEXT,contact_tags_json TEXT,
       author_user_id TEXT,card_row_id TEXT,published_at TEXT,created_at TEXT,status TEXT);
@@ -39,8 +39,8 @@ function fixture(t) {
   function add(n, { authorId = uid(n), status = 'published', card = true, visibility = 'public', cover = 'https://example.test/card-cover-' + n } = {}) {
     const lineId = uid(n), rowId = 'internal-member-' + n, handle = 'post-' + n, cardId = 'card-' + n;
     sql.prepare('INSERT OR IGNORE INTO users VALUES(?,?,?)').run(rowId, lineId, '合成會員' + n);
-    if (card) sql.prepare('INSERT INTO card_contacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
-      cardId, '名片姓名' + n, '合成公司', '顧問', '', '合成服務', '', '', '', '', '', '', cover, '{}',
+    if (card) sql.prepare('INSERT INTO card_contacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+      cardId, '名片姓名' + n, '合成公司', '顧問', '', '合成服務', '', '', '', '', '', '', '', cover, '{}',
       'self_profile', visibility, lineId, lineId, lineId);
     sql.prepare('INSERT INTO exchange_zone_posts VALUES(?,?,?,?,?,?,?,?,?,?)').run(n, handle, '合成交流' + n,
       '合成貼文內容，不涉及正式會員', '["合作邀約"]', authorId, card ? cardId : null, '2026-10-25', '2026-10-25', status);
