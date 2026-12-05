@@ -315,7 +315,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
           <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false">已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>目前在線名單</button><button type="button" data-strategist>諸葛神算</button>
         </div>
-        <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
+        <p data-status role="status"></p><div class="market-results market-browse-grid"></div><button type="button" data-more hidden>載入更多</button>
       </section>
     </div>`;
   const $ = selector => dialog.querySelector(selector);
@@ -782,7 +782,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     else void restoreRecommendations(restoredStrategy);
   }
   function personCard(person) {
-    const card = element('article','','market-person');
+    const card = element('article','','market-person market-directory-card');
     const copy = element('div');
     copy.append(element('h3',person.name));
     const business = [person.company,person.title].filter(Boolean).join('・');
@@ -791,7 +791,6 @@ window.openAllianceMarket = function(parent, restored = {}) {
     const heading = element('div','','market-person-heading');
     heading.append(avatar(person),copy);
     card.append(heading);
-    if (person.summary) card.append(element('p',person.summary,'market-summary'));
     const buttons = element('div','','market-actions');
     buttons.append(action('查看名片',event => openElectronicCard(person,event.currentTarget)),action('遞合作帖',() => openLetter(person),'market-primary'));
     if (person.shopId) buttons.append(action('看店面',event => openStorefront(person.shopId,event.currentTarget)));
@@ -849,7 +848,6 @@ window.openAllianceMarket = function(parent, restored = {}) {
     more.hidden = true;
     const online = filter==='online';
     const products = filter==='products';
-    rows.classList.toggle('market-product-grid',products);
     status.textContent = products ? '載入商品中…' : online ? '確認在線名單…' : '載入公開名片…';
     try {
       const params = new URLSearchParams();
