@@ -283,7 +283,20 @@ async function prepareBusinessCardImage(file,sideLabel='正面',purpose='collect
   return {file:processed,jobId:job.id,metadata};
 }
 
-function ensureModal(id){let modal=document.getElementById(id);if(modal)return modal;modal=document.createElement('div');modal.id=id;modal.style.cssText='position:fixed;inset:0;z-index:13000;background:rgba(15,23,42,.68);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';document.body.appendChild(modal);return modal}
+function ensureModal(id){
+  let modal=document.getElementById(id);
+  if(modal)return modal;
+  modal=document.createElement('div');
+  modal.id=id;
+  modal.style.cssText='position:fixed;inset:0;z-index:13000;background:rgba(15,23,42,.68);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';
+  const host=window.getCollectedCardOverlayHost?.();
+  (host||document.body).appendChild(modal);
+  if(host){
+    const state=scanState;
+    host.addEventListener('close',()=>{if(scanState===state)finishScan();},{once:true});
+  }
+  return modal;
+}
 function closeModal(id){document.getElementById(id)?.remove()}
 function clearScanError(){const box=document.getElementById('ak-scan-error');if(box){box.textContent='';box.style.display='none'}}
 function showScanError(message){

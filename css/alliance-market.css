@@ -325,8 +325,8 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-detail { width:min(calc(100% - 24px),520px); max-height:90dvh; border:1px solid #b3975a; border-radius:16px; background:#fff5e0; }
 .market-detail header { justify-content:space-between; padding:8px 12px; }
 .market-detail-body { overflow:auto; padding:16px; overflow-wrap:anywhere; }
-.market-detail-body h4 { margin:0 0 8px; font-size:21px; }
-.market-detail-body p { margin:0 0 12px; white-space:pre-wrap; }
+.market-detail:not(.market-collected-card-popup,.market-card-review-popup) > .market-detail-body h4 { margin:0 0 8px; font-size:21px; }
+.market-detail:not(.market-collected-card-popup,.market-card-review-popup) > .market-detail-body p { margin:0 0 12px; white-space:pre-wrap; }
 .market-content-popup {
   border-color:#d9e1eb;
   background:#eef2f7;
@@ -357,24 +357,22 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-collection-popup .market-detail-body > button { margin-top:10px; }
 .market-collection-popup [role="status"] button { margin-left:8px; }
 .market-collection-list { display:grid; gap:8px; }
-.market-collection-card { border:1px solid #c7a868; border-radius:12px; background:#fcf3df; color:#174131; }
-.market-collection-card summary {
-  display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; padding:10px 12px; cursor:pointer; list-style:none;
-}
-.market-collection-card summary::-webkit-details-marker { display:none; }
-.market-collection-card summary > span { display:grid; min-width:0; }
-.market-collection-card summary::after { content:'›'; flex:none; color:#795421; font-size:18px; }
-.market-collection-card[open] summary::after { transform:rotate(90deg); }
+.market-collection-card { display:flex; align-items:stretch; border:1px solid #c7a868; border-radius:12px; background:#fcf3df; color:#174131; }
+.market-collection-open { display:flex; align-items:center; gap:8px; flex:1; min-width:0; min-height:56px; padding:9px 12px; text-align:start; }
+.market-collection-open > span { display:grid; min-width:0; }
+.market-collection-open::after { content:'›'; margin-inline-start:auto; flex:none; color:#795421; font-size:18px; }
 .market-collection-card small { color:#435849; }
-.market-collection-meta { margin-inline-start:auto; text-align:right; white-space:nowrap; }
+.market-collection-meta { display:grid; align-content:center; padding:6px 10px; text-align:right; white-space:nowrap; }
+.market-collection-meta button { display:grid; justify-items:end; align-content:center; min-height:44px; }
 .market-collection-meta strong { font-variant-numeric:tabular-nums; }
-.market-collection-item-detail { border-top:1px solid #ddc89c; padding:12px; }
-.market-collection-item-detail img { display:block; width:100%; max-height:50dvh; object-fit:contain; }
-.market-collection-item-detail dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; margin:0; }
-.market-collection-item-detail img + dl { margin-top:12px; }
-.market-collection-item-detail dt { font-weight:700; }
-.market-collection-item-detail dd { margin:0; white-space:pre-wrap; }
-.market-detail-body textarea {
+.market-collected-card-popup,.market-card-review-popup { overflow:visible; }
+.market-collected-card-popup > header,.market-card-review-popup > header { border-radius:15px 15px 0 0; }
+.market-collected-card-popup > .market-detail-body,.market-card-review-popup > .market-detail-body { border-radius:0 0 16px 16px; background:#fff; }
+.market-collected-card-popup #page-card-detail { margin:0; animation:none; }
+.market-collected-card-popup #page-card-detail > :first-child { display:none; }
+.market-collected-card-popup #business-intent-actions { position:static; width:100%; max-width:none; transform:none; }
+.market-collected-card-toasts { position:fixed; inset:4rem 0 auto; z-index:20000; display:grid; justify-items:center; pointer-events:none; }
+.market-detail:not(.market-collected-card-popup,.market-card-review-popup) > .market-detail-body textarea {
   width:100%;
   margin:8px 0;
   padding:8px;

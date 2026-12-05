@@ -410,17 +410,12 @@
     return orderCollectionCards(getHarvestCards(cards), mode).map(card => {
       const match = collectionMatch(card);
       return {
+        card,
         name: getCardTitle(card),
         business: [card['公司名稱'] || card.companyName, card['職稱'] || card.title].map(safeText).filter(Boolean).join('・'),
         date: formatCardListTime(getCardUpdatedAt(card)),
-        image: getCardImageUrl(card),
-        services: safeText(card['服務項目'] || card.services),
-        mobile: safeText(card['手機號碼'] || card.mobile),
-        phone: safeText(card['公司電話'] || card.officePhone),
-        email: safeText(card['電子郵件'] || card.email),
         score: match.score,
-        scoreLabel: match.label,
-        reason: match.score === null ? '' : safeText(match.reason)
+        scoreLabel: match.label
       };
     });
   };
@@ -483,7 +478,14 @@
 
   window.showCollectedCardMatch = function (rowId) {
     const card = getCardListSource().find(item => getCardRowId(item) === safeText(rowId));
-    if (!card) return;
+    if (card) showCollectedCardMatch(card);
+  };
+
+  window.showAllianceCollectionMatch = function (card) {
+    if (isHarvestCard(card)) showCollectedCardMatch(card);
+  };
+
+  function showCollectedCardMatch(card) {
     ensureCollectionMatchStyles();
     $("collected-card-match-dialog")?.remove();
     const match = collectionMatch(card);
@@ -500,7 +502,7 @@
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     document.body.appendChild(dialog);
     dialog.showModal();
-  };
+  }
 
   function updateLocalCard(rowId, payloadData) {
     if (!rowId || !payloadData) return;
@@ -696,6 +698,10 @@
       showToast("缺少名片 ID", true);
       return;
     }
+    if (embeddedDetail) {
+      if (embeddedDetail.isCurrent() && embeddedDetail.rowId === id && canEditCard(window.currentCard)) embeddedDetail.review(id);
+      return;
+    }
     const params = new URLSearchParams(window.location.search || "");
     params.set("mode", "cardcool-review");
     params.set("cardId", id);
@@ -718,14 +724,69 @@
     }
   };
 
+  let embeddedDetail = null;
+  window.getCollectedCardOverlayHost = () => embeddedDetail?.isCurrent()
+    ? document.querySelector('.market-card-review-popup[open]') || embeddedDetail.host
+    : null;
+  window.navigateFromCollectedCardRecommendation = () => embeddedDetail?.navigateToRecommendation() || false;
+
+  window.mountCollectedCardDetail = function (card, options) {
+    const page = $("page-card-detail");
+    const rowId = getCardRowId(card);
+    if (!page || !rowId || !isHarvestCard(card) || !options.isCurrent() || embeddedDetail) return false;
+
+    const marker = document.createComment("card-detail-position");
+    const hidden = page.classList.contains("hidden");
+    const editToggle = $("personal-edit-toggle");
+    const editWasHidden = editToggle?.hidden;
+    const previous = [window.currentCard, window.currentCardRowId, window.cardDetailReturnPage];
+    page.before(marker);
+    options.body.append(page);
+    page.classList.remove("hidden");
+    embeddedDetail = { ...options, rowId };
+    options.body.addEventListener("click", event => {
+      if (!options.isCurrent()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, { capture:true });
+    options.host.addEventListener("close", () => {
+      embeddedDetail = null;
+      page.classList.toggle("hidden", hidden);
+      if (editToggle) editToggle.hidden = editWasHidden;
+      marker.replaceWith(page);
+      $("detail-fields")?.replaceChildren();
+      $("card-fate-tags-grid")?.replaceChildren();
+      CARD_EDITABLE_FIELDS.forEach(fieldName => {
+        const field = $("edit-" + fieldName);
+        if (field) field.value = "";
+      });
+      for (const field of page.querySelectorAll("#tab-content-business textarea")) field.value = "";
+      if (options.sameSession()) {
+        [window.currentCard, window.currentCardRowId, window.cardDetailReturnPage] = previous;
+        if (!hidden && previous[0]) window.openCardDetail(previous[0]);
+      } else {
+        window.currentCard = null;
+        window.currentCardRowId = null;
+      }
+    }, { once: true });
+    window.openCardDetail(card);
+    window.switchTab?.("info");
+    return true;
+  };
+
   window.openCardDetail = function (card) {
     if (!card) return;
+    const panel = embeddedDetail;
+    if (panel && (!panel.isCurrent() || getCardRowId(card) !== panel.rowId || !isHarvestCard(card))) return;
 
     window.currentCard = card;
     window.currentCardRowId = getCardRowId(card);
     window.cardDetailReturnPage = window.currentPage || "card";
 
     const canEdit = canEditCard(card);
+    const editToggle = $("personal-edit-toggle");
+    if (panel && editToggle) editToggle.hidden = !canEdit;
     const personalEditSection = $("personal-edit-section");
     const tabEcard = $("tab-ecard");
     const btnDelete = $("btn-delete-card");
@@ -814,7 +875,7 @@
           <div class="text-[12px] font-black text-blue-700 mb-3">收藏名片匯入${scanner ? `｜掃描者：${escapeHTML(scanner)}` : ""}</div>
           <div class="grid grid-cols-2 gap-2">
             <button type="button"
-                    onclick="window.openCardCoolReviewForCard('${escapeJS(rowId)}')"
+                    data-edit-cardcool onclick="window.openCardCoolReviewForCard('${escapeJS(rowId)}')"
                     class="rounded-2xl bg-blue-600 py-3 text-[13px] font-black text-white active:scale-[0.98]">
               編輯收藏名片
             </button>
@@ -872,12 +933,15 @@
       }
     }
 
-    if (typeof window.goPage === "function") {
+    if (panel) {
+      panel.onCard(card);
+    } else if (typeof window.goPage === "function") {
       window.goPage("card-detail");
     }
   };
 
   window.returnFromCardDetail = function () {
+    if (embeddedDetail) return embeddedDetail.host.close();
     const returnPage = window.cardDetailReturnPage || "card";
     if (typeof window.goPage === "function") window.goPage(returnPage);
     if (returnPage === "admin-settings" && typeof window.focusMyECardSection === "function") {
@@ -1059,6 +1123,8 @@
 
   window.saveCardEdit = async function () {
     if (!window.currentCard) return;
+    const panel = embeddedDetail;
+    if (panel && !panel.isCurrent()) return;
 
     if (!canEditCard(window.currentCard)) {
       showToast("權限不足，無法儲存此名片", true);
@@ -1093,6 +1159,7 @@
 
       const res = await window.fetchAPI("updateCard", { rowId, data: payloadData }, true);
       assertApiSuccess(res, "儲存失敗");
+      if (panel && !panel.isCurrent()) return;
 
       updateLocalCard(rowId, payloadData);
 
@@ -1116,25 +1183,29 @@
 
   window.deleteCard = async function () {
     if (!window.currentCard) return;
+    const panel = embeddedDetail;
+    if (panel && !panel.isCurrent()) return;
 
     if (!canEditCard(window.currentCard)) {
       showToast("權限不足，無法刪除此名片", true);
       return;
     }
 
+    const rowId = window.currentCard.rowId || window.currentCard["rowId"];
     if (!await window.appConfirm("確定要刪除這張名片嗎？此操作無法還原！", {
       type: "warning",
       title: "刪除名片",
       danger: true,
       okText: "刪除",
-      cancelText: "取消"
+      cancelText: "取消",
+      host: panel?.host
     })) return;
-
-    const rowId = window.currentCard.rowId || window.currentCard["rowId"];
+    if (panel && !panel.isCurrent()) return;
 
     try {
       const res = await window.fetchAPI("deleteCard", { rowId }, true);
       assertApiSuccess(res, "刪除失敗");
+      if (panel && !panel.isCurrent()) return;
 
       showToast("✅ 已刪除名片");
 
@@ -1152,7 +1223,10 @@
 
       window.currentCard = null;
 
-      if (typeof window.goPage === "function") {
+      if (panel) {
+        panel.onDelete(rowId);
+        panel.host.close();
+      } else if (typeof window.goPage === "function") {
         window.goPage("card");
       }
 
