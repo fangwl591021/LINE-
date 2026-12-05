@@ -78,14 +78,15 @@ test('leaving/hiding cancels late requests and returning reloads; successful sav
   const old=f.window.loadHomeMemberEvents(),oldRelease=resolve,forced=f.window.loadHomeMemberEvents({force:true});assert.ok(f.calls[3].init.signal.aborted);resolve(Response.json({success:true,sessions:[]}));await forced;oldRelease(Response.json({success:true,sessions:[event()]}));await old;assert.equal(f.cards().length,0);f.listeners.pagehide();
   assert.match(ui,/cancel-event[\s\S]*?loadHomeMemberEvents\(\{force:true\}\)/);assert.match(ui,/const result=await api\(eventId[\s\S]*?loadHomeMemberEvents\(\{force:true\}\)/);
 });
-test('homepage thumbnail matches official 4:3 cover without changing list or detail/full-image containment',()=>{
+test('homepage and event list fill 4:3 thumbnails while the detail and full image keep their original ratio',()=>{
   assert.match(home,/aspect-\[4\/3\][\s\S]*?w-full h-full object-cover/);
   assert.match(css,/\.me-home-card \.me-thumbnail\{[^}]*position:relative;[^}]*height:auto;min-height:0;aspect-ratio:4\/3/);
   assert.match(css,/\.me-home-card \.me-thumbnail-image\{[^}]*position:absolute;inset:0;width:100%;height:100%;[^}]*object-fit:cover/);
-  assert.match(css,/(?:^|\n)\.me-thumbnail-image\{[^}]*height:180px;object-fit:contain/);
+  assert.match(css,/(?:^|\n)\.me-thumbnail-image\{[^}]*height:180px;object-fit:cover/);
+  assert.match(css,/\.me-card-grid \.me-thumbnail-image\{[^}]*aspect-ratio:4\/3/);
   assert.match(css,/\.me-cover\{width:100%;height:auto;object-fit:contain/);
   assert.match(css,/\.me-full-dm\{[^}]*width:100%;height:auto;object-fit:contain/);
-  assert.match(html,/member-hosted-events\.css\?v=5/);
+  assert.match(html,/member-hosted-events\.css\?v=6\b/);
 });
 test('protected thumbnail uses bearer/no-store blob and releases it on departure; full/deadline buttons do not post',async()=>{
   assert.match(css,/\.me-home-card \[hidden\]\{display:none!important\}/);
