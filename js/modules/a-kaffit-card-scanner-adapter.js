@@ -289,9 +289,9 @@ function ensureModal(id){
   modal=document.createElement('div');
   modal.id=id;
   modal.style.cssText='position:fixed;inset:0;z-index:13000;background:rgba(15,23,42,.68);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';
-  const host=window.getCollectedCardOverlayHost?.();
+  const host=scanState.panel?.host || window.getCollectedCardOverlayHost?.();
   (host||document.body).appendChild(modal);
-  if(host){
+  if(host&&!scanState.panel){
     const state=scanState;
     host.addEventListener('close',()=>{if(scanState===state)finishScan();},{once:true});
   }
@@ -306,8 +306,21 @@ function showScanError(message){
 }
 
 function releasePreviews(state=scanState){for(const url of state.previewUrls||[])URL.revokeObjectURL(url);state.previewUrls=[];}
-function finishScan(){scanState.archive?.cancel();scanState.back?.archive?.cancel();releasePreviews();closeModal('akaffit-scan-draft');closeModal('akaffit-card-review');scanState={};}
-function actorStillMatches(state){return state===scanState&&state.actorId===String(window.currentUserProfile?.userId||'')&&(!state.existing||window.canEditCardRecord?.(state.existing));}
+function finishScan(outcome={}){
+  const state=scanState;
+  state.archive?.cancel();
+  state.back?.archive?.cancel();
+  releasePreviews(state);
+  closeModal('akaffit-scan-draft');
+  closeModal('akaffit-card-review');
+  scanState={};
+  if(state.panel){
+    state.panel.host.removeEventListener('close',state.onPanelClose);
+    window.hideCardOcrProgress?.();
+    state.panel.onFinish(outcome);
+  }
+}
+function actorStillMatches(state){return state===scanState&&state.actorId===String(window.currentUserProfile?.userId||'')&&(!state.panel||state.panel.isCurrent())&&(!state.existing||window.canEditCardRecord?.(state.existing));}
 function previewImage(state,file,url,label){if(file){url=URL.createObjectURL(file);(state.previewUrls||=[]).push(url);}return url?'<figure style="margin:8px 0"><figcaption style="font-weight:800;margin-bottom:6px">'+label+'</figcaption><img src="'+escapeHtml(url)+'" alt="'+label+'" style="display:block;width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#f1f5f9"></figure>':'';}
 const scanButtonStyle='min-height:48px;border:0;border-radius:14px;padding:10px 14px;font-weight:800;cursor:pointer';
 function refreshImageUploadStatus(state){
@@ -346,6 +359,7 @@ function setScanBusy(modal,busy){
 }
 async function selectSide(input,side,state){
   const file=input.files?.[0];input.value='';if(!file||state.busy)return;
+  if(!actorStillMatches(state)){showScanError('登入或名片權限已變更，請重新開啟');return;}
   state.busy=true;const modal=document.getElementById('akaffit-scan-draft');setScanBusy(modal,true);clearScanError();
   let prepared;
   try{
@@ -355,7 +369,7 @@ async function selectSide(input,side,state){
     else{state.archive?.cancel();Object.assign(state,{file,processedFile:prepared.file,jobId:prepared.jobId,archive:prepared.archive,frontUrl:'',frontLoadFailed:false,savedFrontUrl:''});}
     state.busy=false;showPreparedDraft();
     observeImageArchive(state,prepared.archive);
-  }catch(error){prepared?.archive?.cancel();state.busy=false;setScanBusy(modal,false);showScanError(error.message||'圖片處理失敗');}
+  }catch(error){prepared?.archive?.cancel();if(scanState!==state)return;state.busy=false;setScanBusy(modal,false);showScanError(error.message||'圖片處理失敗');}
 }
 function reviewFields(card){return FIELD_MAP.map(([key,label])=>{const control=key==='服務項目'||key==='社群其他'?'<textarea data-ak-field="'+escapeHtml(key)+'" rows="4" style="box-sizing:border-box;width:100%;padding:11px;border:1px solid #dbe3ee;border-radius:12px;font:inherit;line-height:1.55">'+escapeHtml(card[key]||'')+'</textarea>':'<input data-ak-field="'+escapeHtml(key)+'" value="'+escapeHtml(card[key]||'')+'" style="box-sizing:border-box;width:100%;padding:11px;border:1px solid #dbe3ee;border-radius:12px;font:inherit">';return '<label style="display:block;margin:9px 0;font-weight:800;color:#334155">'+label+control+'</label>';}).join('');}
 function readReviewFields(root){const card={};root.querySelectorAll('[data-ak-field]').forEach(input=>{const key=input.dataset.akField;if(!key.startsWith('社群'))card[key]=input.value.trim();});const social=serializeSocialReviewFields(root);if(social)card['社群帳號']=social;return card;}
@@ -378,10 +392,11 @@ async function runOcrAndReview(){
   const modal=document.getElementById('akaffit-scan-draft');state.busy=true;clearScanError();setScanBusy(modal,true);
   const button=document.querySelector('#ak-start-ocr');if(button)button.textContent='AI 辨識中…';
   try{
-    window.showCardOcrProgress?.('名片正反面辨識中');
+    window.showCardOcrProgress?.('名片正反面辨識中',state.panel?.host);
     window.setCardOcrProgressStage?.(25,'AI 正在同時辨識文字、名片外框與業種...');
     const front=await loadExistingFront(state),dataUrl=await fileToDataUrl(front);
     const backUrl=state.back?await fileToDataUrl(state.back.processedFile):'';
+    if(!actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
     const [ocr,frontQr,backQr]=await Promise.all([
       window.fetchAPI('recognizeCardWithGPT4o',{base64Image:dataUrl,...(backUrl?{base64BackImage:backUrl}:{}),deferImageUpload:true},true),
       detectLineQrUrl(front),state.back?detectLineQrUrl(state.back.processedFile):Promise.resolve('')
@@ -394,9 +409,10 @@ async function runOcrAndReview(){
     const cropReview={front:state.existing&&state.frontUrl?{mode:'unchanged'}:reviewCropStatus(localization,automaticCrop)};
     let backCrop=null;
     if(state.back){const loc=unwrapOcr(ocr).backCardLocalization;if(!loc)throw new Error('缺少背面辨識結果，請重新辨識');const normalized=normalizedVisionLocalization(loc);const automaticBack=normalized.incomplete?null:await tryReviewCrop(state.back.processedFile,normalized);backCrop=automaticBack||state.back.processedFile;cropReview.back=reviewCropStatus(normalized,automaticBack);}
+    if(!actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
     Object.assign(state,{ocr,localization,cropFile,backCrop,cropReview,qrLineUrl:frontQr||backQr,useOriginalImage,savedFrontUrl:'',savedBackUrl:'',cropConfirmed:{front:Boolean(state.existing&&state.frontUrl),back:!state.back}});
     state.busy=false;window.hideCardOcrProgress?.();closeModal('akaffit-scan-draft');showReview();
-  }catch(error){state.busy=false;window.hideCardOcrProgress?.();if(state.frontLoadFailed)showPreparedDraft();setScanBusy(modal,false);showScanError(error?.message||'名片辨識失敗');if(button)button.textContent='重新送出';}
+  }catch(error){if(scanState!==state)return;state.busy=false;window.hideCardOcrProgress?.();if(state.frontLoadFailed)showPreparedDraft();setScanBusy(modal,false);showScanError(error?.message||'名片辨識失敗');if(button)button.textContent='重新送出';}
 }
 async function tryReviewCrop(file,localization){
   // Canvas/decoder failures must not discard the successful OCR or be called OCR failures.
@@ -471,7 +487,7 @@ async function saveReviewedCard(modal){
   if(unresolved){errorBox.textContent='請先調整'+(unresolved==='front'?'正面':'背面')+'裁切；若原圖已是完整名片，請明確選擇保留原圖。';return;}
   if(state.cropConfirmed&&(!state.cropConfirmed.front||!state.cropConfirmed.back)){errorBox.textContent='請先逐面確認圖片完整；若位置不正確，點「調整裁切」。';return;}
   if(state.back&&!state.backCrop){errorBox.textContent='背面圖片尚未準備完成，請返回調整';return;}
-  state.busy=true;errorBox.textContent='';setScanBusy(modal,true);button.textContent='儲存中…';
+  state.busy=true;state.panel?.onSaving(true);errorBox.textContent='';setScanBusy(modal,true);button.textContent='儲存中…';
   try{
     if([state.archive,state.back?.archive].some(task=>task&&task.status!=='completed'))button.textContent='照片上傳中…';
     await ensureImageArchives(state);
@@ -495,15 +511,20 @@ async function saveReviewedCard(modal){
       ?await window.fetchAPI('updateCard',{rowId,data:card},true)
       :await window.fetchAPI('saveCard',{...card,rowId:state.newRowId,userId:'',creatorId:state.actorId,'建檔者ID':state.actorId,'建檔人/備註':'掃描建立 by '+(window.currentUser?.name||'')},true);
     if(!result||result.success===false||result.error||(!state.existing&&!result.rowId))throw new Error(result?.error||'儲存失敗');
-    if(!actorStillMatches(state)){finishScan();return;}
+    if(!actorStillMatches(state)){if(scanState===state)finishScan();return;}
     if(state.existing){
       const stored=result.data||result;
       const savedConfig=stored['自訂名片設定']||stored.customConfig||stored.custom_config||card['自訂名片設定'];
       const updated={...state.existing,...card,...stored,'自訂名片設定':savedConfig,customConfig:savedConfig,custom_config:savedConfig};
       for(const list of [window.allCards,window.cardListRenderSource])if(Array.isArray(list)){const index=list.findIndex(c=>(c.rowId||c.row_id)===rowId);if(index>=0)list[index]={...list[index],...updated};}
       finishScan();window.openCardDetail?.(updated);window.showToast?.('背面與合併資料已儲存至原名片');
-    }else{finishScan();window.showToast?.('客戶名片建立成功，業種對應已儲存');window.refreshPointBalanceBadge?.();window.goPage?.('card');window.loadCardData?.({force:true});}
-  }catch(error){state.busy=false;setScanBusy(modal,false);button.textContent=label;errorBox.textContent=error.message||'名片儲存失敗';refreshImageUploadStatus(state);}
+    }else{
+      finishScan({saved:true});
+      window.refreshPointBalanceBadge?.();
+      if(!state.panel){window.showToast?.('客戶名片建立成功，業種對應已儲存');window.goPage?.('card');window.loadCardData?.({force:true});}
+    }
+  }catch(error){if(scanState!==state)return;state.busy=false;setScanBusy(modal,false);button.textContent=label;errorBox.textContent=error.message||'名片儲存失敗';refreshImageUploadStatus(state);}
+  finally{state.panel?.onSaving(false);}
 }
 window.renderCollectedCardSides=function(card){
   const images=collectionImages(card),editable=window.canEditCardRecord?.(card);
@@ -545,20 +566,33 @@ window.openCollectedCardBack=function(){
 };
 window.__A_KAFFIT_FULL_CARD_WORKFLOW__=true;
 window.prepareBusinessCardImage=prepareBusinessCardImage;
-window.recognizeCard=async function(input){
-  const file=input?.files?.[0];if(!file)return;input.value='';if(scanState.busy)return;
-  finishScan();const state=scanState={actorId:String(window.currentUserProfile?.userId||''),newRowId:'CARD_'+crypto.randomUUID(),previewUrls:[],back:null,busy:true};
-  window.showCardOcrProgress?.('名片辨識準備中');
+window.recognizeCard=async function(input,panel){
+  const file=input?.files?.[0];if(!file)return;input.value='';
+  if(scanState.busy){panel?.onFinish({error:'另一張名片仍在處理中，請稍後重試。'});return;}
+  if(panel&&!panel.isCurrent()){panel.onFinish({});return;}
+  finishScan();const state=scanState={panel,actorId:String(window.currentUserProfile?.userId||''),newRowId:'CARD_'+crypto.randomUUID(),previewUrls:[],back:null,busy:true};
+  if(panel){
+    state.onPanelClose=()=>{if(scanState===state)finishScan();};
+    panel.host.addEventListener('close',state.onPanelClose,{once:true});
+  }
+  window.showCardOcrProgress?.('名片辨識準備中',panel?.host);
   window.setCardOcrProgressStage?.(5,'照片已收到，正在準備辨識...');
   let prepared;
   try{
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(!actorStillMatches(state))throw new Error('登入已變更，請重新開啟');
     window.setCardOcrProgressStage?.(8,'正在準備名片預覽...');
     prepared=await prepareBusinessCardImage(file,'正面','collection',{deferUpload:true});
     if(!actorStillMatches(state))throw new Error('登入已變更，請重新開啟');
     Object.assign(state,{file,processedFile:prepared.file,jobId:prepared.jobId,archive:prepared.archive,busy:false});
     window.hideCardOcrProgress?.();showPreparedDraft();
     observeImageArchive(state,prepared.archive);
-  }catch(error){prepared?.archive?.cancel();state.busy=false;window.hideCardOcrProgress?.();window.showToast?.(error.message||'名片圖片處理失敗',true);}
+  }catch(error){
+    prepared?.archive?.cancel();
+    if(scanState!==state)return;
+    const message=error.message||'名片圖片處理失敗';
+    if(panel){finishScan({error:message});return;}
+    state.busy=false;window.hideCardOcrProgress?.();window.showToast?.(message,true);
+  }
 };
 if(!installIndustryFilterBridge())setTimeout(installIndustryFilterBridge,0);

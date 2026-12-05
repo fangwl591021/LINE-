@@ -302,6 +302,16 @@ window.openAllianceMarket = function(parent, restored = {}) {
         <video class="market-shop-motion" loop muted playsinline preload="none" aria-hidden="true"></video>
         <button class="market-shop-motion-toggle" type="button" aria-label="播放好店街動畫" hidden>▶</button>
       </div>
+      <section class="market-upload" aria-label="收藏名片上傳" hidden>
+        <header><h3>收藏名片</h3><button type="button" data-tutorial-open="collection" aria-haspopup="dialog">操作教學</button></header>
+        <div class="market-upload-actions">
+          <button type="button" data-market-upload="camera">拍照掃描</button>
+          <button type="button" data-market-upload="gallery">相簿上傳</button>
+          <input type="file" data-market-file="camera" accept="image/*" capture="environment" hidden>
+          <input type="file" data-market-file="gallery" accept="image/*" hidden>
+        </div>
+        <p class="market-upload-message" role="status"></p>
+      </section>
       <form class="market-search"><input aria-label="搜尋姓名、公司或專長" placeholder="搜尋姓名、公司或專長" type="search" maxlength="60"><button>搜尋</button></form>
       <section data-map>
         <div class="market-map" aria-label="集市地圖">
@@ -336,6 +346,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
   const productStreet = $('[data-product-street]');
   const collectionShortcuts = $('[data-collection-shortcuts]');
+  const upload = $('.market-upload'), uploadMessage = $('.market-upload-message');
   const popups = new Set();
   let client, productRequest, generation = 0, filter = 'all', query = '', cursor = '', loading = false;
   const slowContentRequests = new Set();
@@ -375,6 +386,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     title.textContent = '商盟集市';
     teahouse.hidden = true;
     shopScene.hidden = true;
+    upload.hidden = true;
     syncShopStreetMotion();
     map.hidden = false;
     results.hidden = true;
@@ -409,6 +421,49 @@ window.openAllianceMarket = function(parent, restored = {}) {
     document.body.append(box);
     box.showModal();
     return { box,body,header:heading };
+  }
+  for (const button of upload.querySelectorAll('[data-market-upload]')) {
+    const input = upload.querySelector(`[data-market-file="${button.dataset.marketUpload}"]`);
+    let pickerClient;
+    button.onclick = () => {
+      uploadMessage.textContent = '';
+      if (!window.__A_KAFFIT_FULL_CARD_WORKFLOW__) {
+        uploadMessage.textContent = '名片掃描正在載入，請稍後再試。';
+        return;
+      }
+      try { pickerClient = getClient(); }
+      catch (error) { uploadMessage.textContent = error.message; return; }
+      input.click();
+    };
+    input.addEventListener('cancel',() => { pickerClient = null; });
+    input.addEventListener('change',() => {
+      const session = pickerClient;
+      pickerClient = null;
+      if (!input.files?.length) return;
+      if (upload.hidden || !session?.current()) {
+        input.value = '';
+        uploadMessage.textContent = '登入狀態已變更，請重新開啟名片會館。';
+        return;
+      }
+      const {box,body,header} = detail('上傳收藏名片','×',{kind:'upload',opener:button});
+      const scope = new AbortController();
+      const isCurrent = () => box.open && !upload.hidden && session.current();
+      const checkSession = () => { if (!isCurrent()) box.close(); };
+      const close = header.querySelector('button');
+      body.append(element('p','正在準備名片照片…'));
+      box.addEventListener('close',() => scope.abort(),{once:true});
+      box.addEventListener('cancel',event => { if (close.disabled) event.preventDefault(); });
+      window.addEventListener('focus',checkSession,{signal:scope.signal});
+      window.addEventListener('pagehide',() => box.close(),{signal:scope.signal});
+      void window.recognizeCard(input,{
+        host:box,isCurrent,
+        onSaving(saving) { close.disabled = saving; },
+        onFinish({saved,error}) {
+          if (isCurrent() && (saved || error)) uploadMessage.textContent = saved ? '已儲存至收藏名片。' : error;
+          box.close();
+        }
+      });
+    });
   }
   async function openCollection(mode,opener) {
     let chat;
@@ -1008,6 +1063,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
     teahouse.hidden = onlyShops;
     shopScene.hidden = !onlyShops;
+    upload.hidden = onlyShops;
     productStreet.hidden = !onlyShops;
     $('[data-open]').hidden = !onlyShops;
     results.querySelector('[data-strategist]').hidden = !onlyShops;

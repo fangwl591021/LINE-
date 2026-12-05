@@ -497,9 +497,9 @@ let cardOcrProgressTimer = null;
 let cardOcrProgressValue = 0;
 let cardOcrProgressCap = 92;
 
-function ensureCardOcrProgressPopup() {
+function ensureCardOcrProgressPopup(requestedHost) {
   let popup = document.getElementById('card-ocr-progress-popup');
-  const host = window.getCollectedCardOverlayHost?.() || document.body;
+  const host = requestedHost || popup?.parentElement || window.getCollectedCardOverlayHost?.() || document.body;
   if (popup && popup.parentElement !== host) host.appendChild(popup);
   if (popup) return popup;
 
@@ -541,8 +541,9 @@ function updateCardOcrProgress(percent, message, title) {
   if (percentEl) percentEl.textContent = cardOcrProgressValue + '%';
 }
 
-function showCardOcrProgress(title) {
+function showCardOcrProgress(title, host = window.getCollectedCardOverlayHost?.() || document.body) {
   clearInterval(cardOcrProgressTimer);
+  ensureCardOcrProgressPopup(host);
   cardOcrProgressValue = 3;
   cardOcrProgressCap = 92;
   updateCardOcrProgress(3, '正在壓縮並上傳名片照片...', title || '名片辨識中');
@@ -565,8 +566,8 @@ function hideCardOcrProgress(doneMessage) {
 
   if (doneMessage) updateCardOcrProgress(100, doneMessage);
 
+  const popup = document.getElementById('card-ocr-progress-popup');
   setTimeout(() => {
-    const popup = document.getElementById('card-ocr-progress-popup');
     if (popup) {
       popup.classList.add('hidden');
       popup.classList.remove('flex');
