@@ -1,4 +1,4 @@
-import { attachAllianceMusic } from './alliance-music.mjs?v=2';
+import { attachAllianceMusic } from './alliance-music.mjs?v=3';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');

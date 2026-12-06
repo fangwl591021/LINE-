@@ -48,6 +48,9 @@
 }
 .market-shop-scene { position:relative; margin-bottom:12px; }
 .market-shop-scene .market-scene { margin:0; }
+.market-shop-audio-credit { display:block; margin:-6px 0 12px; color:#e8d6b1; }
+.market-shop-audio-credit a { color:inherit; text-decoration:underline; }
+.market-shop-scene[hidden] + .market-shop-audio-credit { display:none; }
 .market-shop-motion {
   position:absolute;
   inset:1px;
