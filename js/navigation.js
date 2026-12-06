@@ -63,6 +63,7 @@ window.goPage = function(page, isInitLoad = false) {
   if (page === 'admin-settings') {
     window.renderProfileMemberNumber();
     void window.loadMemberLineContact?.();
+    void window.loadMemberResidenceRegion?.();
   }
 
   if (!isInitLoad) {
@@ -91,8 +92,7 @@ window.goPage = function(page, isInitLoad = false) {
         if (pn && !(pn.dataset.userTouched === '1' && String(pn.value || '').trim())) pn.value = currentUser.name || '';
         const pp = document.getElementById('profile-phone');
         if (pp && !(pp.dataset.userTouched === '1' && String(pp.value || '').trim())) pp.value = String(currentUser.phone || '').replaceAll(String.fromCharCode(8203), '').replaceAll("'", "");
-        const pi = document.getElementById('profile-industry');
-        if (pi && !(pi.dataset.userTouched === '1' && String(pi.value || '').trim())) pi.value = currentUser.industry || '';
+        window.syncProfileRegistrationIndustry?.(currentUser.industry);
         const pb = document.getElementById('profile-birthday');
         if (pb && !(pb.dataset.userTouched === '1' && String(pb.value || '').trim())) pb.value = currentUser.birthday || '';
       }

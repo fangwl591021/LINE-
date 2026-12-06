@@ -19,6 +19,7 @@ import { handlePartnerOnboarding } from './worker/partner-onboarding-ai.mjs';
 import { handleStoreConsumptionJournal } from './worker/store-consumption-journal.mjs';
 import { handleMemberChat, processMemberChatNotifications, processMemberDirectoryMatches } from './worker/member-chat.mjs';
 import { handleAllianceQuest } from './worker/alliance-quest.mjs';
+import { handleMemberProfileRegion } from './worker/member-profile-region.mjs';
 import { handleActivityShortLink } from './worker/activity-short-links.mjs';
 import { handleAiAdvance, processAiAdvanceReminders } from './worker/ai-advance.mjs';
 import { handleMemberEvents } from './worker/member-hosted-events.mjs';
@@ -480,6 +481,8 @@ export default {
     if (memberChatResponse) return memberChatResponse;
     const allianceQuestResponse = await handleAllianceQuest(request, env);
     if (allianceQuestResponse) return allianceQuestResponse;
+    const memberProfileRegion = await handleMemberProfileRegion(request,env);
+    if (memberProfileRegion) return memberProfileRegion;
     const onboardingResponse = await handlePartnerOnboarding(request, env, storeInviteProfileView);
     if (onboardingResponse) return onboardingResponse;
     const journalResponse = await handleStoreConsumptionJournal(request, env);

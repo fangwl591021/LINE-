@@ -785,7 +785,7 @@
           case 'registration': {
             if(standalone){location.assign(loginLink());break;}
             const version=epoch;
-            const module=await import('./store-registration-popup.js?v=3');
+            const module=await import('./store-registration-popup.js?v=3&region=1');
             const isCurrent=()=>version===epoch&&root.isConnected&&!standalone&&window.currentPage==='store-shop';
             if(isCurrent())module.openStoreRegistrationPopup({standalone,isCurrent});
             break;

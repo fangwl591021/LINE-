@@ -28,11 +28,13 @@ export function openStoreRegistrationPopup({isCurrent=()=>true,standalone=false}
   for(const key of inputs) {
     const input=document.getElementById('profile-'+key);if(!input)continue;
     if(changedOwner){input.value='';delete input.dataset.userTouched;}
-    if(input.dataset.userTouched!=='1')input.value=String(info[key]||'').replace(key==='phone'?/[\u200b']/g:/$^/g,'');
+    if(key==='industry'&&window.syncProfileRegistrationIndustry)window.syncProfileRegistrationIndustry(info.industry);
+    else if(input.dataset.userTouched!=='1')input.value=String(info[key]||'').replace(key==='phone'?/[\u200b']/g:/$^/g,'');
   }
   if(changedOwner){const agree=document.getElementById('profile-privacy-agree');if(agree)agree.checked=false;}
   panel.dataset.storeRegistrationOwner=owner;panel.open=true;
   window.prepareRegistrationInputs?.();
+  void window.loadMemberResidenceRegion?.();
   let closed=false,timer;
   const current=()=>!closed&&isCurrent()&&owner===window.currentUserProfile?.userId&&!!window.liff?.isLoggedIn?.();
   function cleanup(){

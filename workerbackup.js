@@ -3,6 +3,7 @@ import { findAlliancePartnerEvidence } from './worker/alliance-match-relevance.m
 import { dealerCrmFollowups } from './worker/dealer-crm-followups.mjs';
 import { deliverMemberCredits, verifyRegistrationActor, writeRegistrationWithCredits } from './worker/member-shopping-credit.mjs';
 import { findMemberReferrer } from './worker/member-number.mjs';
+import { normalizeResidenceRegion } from './worker/member-profile-region.mjs';
 import { createTenantReceivable, markPartnerV2OrderPaid, updatePartnerV2OrderStatus } from './worker/partner-bonus-v2.mjs';
 import { generateCardBusinessCopy } from './worker/card-business-copy.mjs';
 import { createCommercePointService } from './worker/store-commerce-mother.mjs';
@@ -10817,6 +10818,13 @@ const D1WriteModule = {
     if (!user) return { success: false, error: 'Missing userId' };
     if (options.rewardActor && options.rewardActor !== user.line_id) return {success:false,error:'會員身分不符'};
     const data = payload.data || payload.profile || payload;
+    const residenceChanged = options.rewardActor && payload.memberRegistrationForm === true && Object.hasOwn(data,'residenceRegion');
+    const writeRegion = residenceChanged || Boolean(user.region && user.region !== '未命名');
+    if (residenceChanged) {
+      const region = normalizeResidenceRegion(data.residenceRegion);
+      if (region===null) return {success:false,error:'請從選單選擇居住地區'};
+      user.region = region;
+    }
     const existing = await D1ReadModule.first(env, 'SELECT * FROM users WHERE line_id = ? OR row_id = ? LIMIT 1', [user.line_id, user.line_id]);
     if (!existing && !user.industry) user.industry = '服務業';
     if (options.createOnly && existing) {
@@ -10836,6 +10844,7 @@ const D1WriteModule = {
       && user.referrer_id !== user.line_id;
     if (existing) {
       ['name','industry','gender','phone','birthday','region','address','socials','store_id','referrer_id','network_id','tg_token','tg_chat_id'].forEach(key => {
+        if (key==='region' && residenceChanged) return;
         if (user[key] === '' || user[key] === undefined || user[key] === null || user[key] === '未命名') user[key] = existing[key] || '';
       });
       const existingHardAdminId = SecurityModule.hasHardAdminId(user.line_id, existing);
@@ -10873,7 +10882,7 @@ const D1WriteModule = {
       ON CONFLICT(line_id) DO UPDATE SET
         ${writeExpiry ? "crm_annual_fee_expire_at=excluded.crm_annual_fee_expire_at," : ""}
         name=excluded.name,industry=excluded.industry,gender=excluded.gender,phone=excluded.phone,birthday=excluded.birthday,
-        region=excluded.region,address=excluded.address,socials=excluded.socials,
+        region=${writeRegion ? 'excluded.region' : 'users.region'},address=excluded.address,socials=excluded.socials,
         role=users.role,
         store_id=excluded.store_id,
         referrer_id=CASE WHEN ${options.rewardActor ? '1' : '0'} AND COALESCE(users.referrer_id,'')<>'' THEN users.referrer_id ELSE excluded.referrer_id END,
