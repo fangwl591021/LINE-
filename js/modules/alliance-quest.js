@@ -1,4 +1,4 @@
-import { attachAllianceMusic } from './alliance-music.mjs?v=4';
+import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 
 (() => {
@@ -328,7 +328,7 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
     document.body.append(dialog);
     dialog.showModal();
     window.trackAllianceMemberChatUnread?.(dialog);
-    attachAllianceMusic(dialog, dialog.querySelector('[data-music]'),'battle');
+    attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
     void load();
   }
   entries.forEach(entry => entry.addEventListener('click',() => open(entry)));

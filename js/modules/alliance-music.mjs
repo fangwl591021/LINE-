@@ -2,7 +2,6 @@ const controls = new Map();
 const players = new Map();
 const sources = {
   music: new URL('../../assets/alliance-market-city-gates-v2.mp3', import.meta.url).href,
-  battle: new URL('../../assets/alliance-map-battle-effects-v1.wav', import.meta.url).href,
   street: new URL('../../assets/alliance-market-shop-ambience-v1.mp3', import.meta.url).href
 };
 let enabled = true;
@@ -16,8 +15,7 @@ function activeScene() {
 }
 
 function updateControls() {
-  const scene = activeScene();
-  const action = players.get(scene === 'battle' ? 'music' : scene)?.paused === false ? '關閉' : '播放';
+  const action = players.get(activeScene())?.paused === false ? '關閉' : '播放';
   for (const {button, scene} of controls.values()) {
     button.textContent = action + (scene === 'street' ? '音效' : '配樂');
   }
@@ -37,18 +35,14 @@ function playerFor(scene) {
 
 function syncPlayback() {
   const scene = activeScene();
+  const player = scene ? playerFor(scene) : undefined;
   const canPlay = enabled && !document.hidden;
-  const active = new Set();
-  if (scene) active.add(playerFor(scene === 'battle' ? 'music' : scene));
-  if (scene === 'battle') active.add(playerFor('battle'));
   for (const other of players.values()) {
-    if (!other.paused && (!active.has(other) || !canPlay)) other.pause();
+    if (!other.paused && (other !== player || !canPlay)) other.pause();
   }
-  if (canPlay) {
+  if (canPlay && player?.paused) {
     // Start in the same call as the entry click, while mobile browsers allow sound.
-    for (const player of active) {
-      if (player.paused) void player.play().catch(updateControls);
-    }
+    void player.play().catch(updateControls);
   }
   updateControls();
 }
@@ -58,7 +52,7 @@ export function attachAllianceMusic(dialog, button, scene = 'music') {
   const control = {button, scene};
   controls.set(dialog, control);
   button.onclick = () => {
-    enabled = players.get(control.scene === 'battle' ? 'music' : control.scene)?.paused ?? true;
+    enabled = players.get(activeScene())?.paused ?? true;
     syncPlayback();
   };
   dialog.addEventListener('close', () => {
