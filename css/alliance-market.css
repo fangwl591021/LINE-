@@ -529,7 +529,8 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-detail > .market-detail-body :is(.market-advisor-search,.market-advisor-summary,.market-advisor-advice) h4 { color:#174131; font-size:17px; }
 .market-advisor-search form { padding:0; border:0; }
 .market-advisor-search small { display:block; margin-top:7px; color:#4a5c4e; }
-.market-advisor-search-status:empty,.market-advisor-event-results:empty { display:none; }
+.market-advisor-search-status:empty,.market-advisor-event-results:empty,.market-advisor-event-sources:empty { display:none; }
+.market-advisor-event-sources a { display:inline-flex; align-items:center; min-height:44px; color:#174131; text-decoration:underline; }
 .market-detail > .market-detail-body .market-advisor-search-status { margin:10px 0 0; }
 .market-advisor-event {
   margin-top:8px;

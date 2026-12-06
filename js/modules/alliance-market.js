@@ -1,6 +1,6 @@
 import { createChatClient } from './member-chat.js?v=19';
 import { attachAllianceMusic } from './alliance-music.mjs?v=3';
-import { advisorEventSearch } from './alliance-advisor-events.mjs?v=1';
+import { advisorEventSearch } from './alliance-advisor-events.mjs?v=2';
 
 let proactiveCache;
 const HIGH_MATCH_SCORE = 70;

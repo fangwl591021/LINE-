@@ -12,6 +12,7 @@ const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const index = read('index.html');
 const entry = index.match(/<button id="alliance-quest-entry"[\s\S]*?<\/button>/)?.[0];
 const homeServices = index.match(/<section id="home-ai-services"[\s\S]*?<\/section>/)?.[0];
+const exchangeHeader = index.match(/<div id="page-exchange-zone"[\s\S]*?<\/header>/)?.[0];
 
 test('the settings entry sits above the member number and both entries load the alliance scene', () => {
   assert.ok(entry?.includes('商盟征途'));
@@ -47,7 +48,8 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   };
   await page.route('https://fixture.test/**', route => route.fulfill({
     contentType:'text/html; charset=utf-8',
-    body:`<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">${entry}${homeServices}</html>`
+    body:`<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1"><style>.hidden{display:none}</style>${entry}${homeServices}
+      ${exchangeHeader}<div id="exchange-zone-chat"></div><div id="exchange-zone-feed"></div></aside></div></html>`
   }));
   await page.route('https://profile.line-scdn.net/avatar', route => route.abort());
   await serveMusicFiles(page);
@@ -58,7 +60,9 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     window.token = 'token-1';
     window.Config = {WORKER_URL:'https://worker.fixture.test/'};
     window.liff = {isLoggedIn:() => Boolean(window.token),getAccessToken:() => window.token};
-    window.openExchangeZone = options => { window.exchangeOptions = options; };
+    window.currentUserProfile = {userId:'synthetic-member'};
+    window.fetchAPI = async () => ({access:{allowed:true,mode:'open'}});
+    window.openExchangeMemberChat = async tab => { window.openedExchangeTab = tab; };
     window.readAdvisorMemberEvents = async () => [{
       id:'member-test',title:'台北 AI 創業茶會',category:'交流聯誼',status:'active',location:'台北市大安區',startsAt:'2099-12-08T03:00:00Z'
     }];
@@ -68,6 +72,9 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     window.openMemberEvents = (view,id,options) => { window.advisorActivity = {view,id,parent:options.parent.getAttribute('aria-label')}; };
     window.fetch = async (url, options) => {
       if (window.token !== options.headers.Authorization.slice(7)) throw Error('Wrong account');
+      if (url.pathname === '/v1/alliance-quest/line-audience') {
+        return Response.json({followers:2368,date:'2026-12-04'});
+      }
       if (url.pathname === '/v1/alliance-quest/events/web') {
         window.advisorSearch = JSON.parse(options.body);
         return Response.json({events:[{title:'網路創業人脈聚會',date:'2099-12-09',url:'https://www.accupass.com/event/12345',location:'台北市'}]});
@@ -81,6 +88,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     };
   },payload);
   await page.addScriptTag({content:read('js/modules/contract-organization.js')});
+  await page.addScriptTag({content:read('js/modules/exchange-zone-core.js')});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-market.js'});
   const opener = page.locator('#alliance-quest-entry');
@@ -88,6 +96,9 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByRole('heading',{name:'我的測試帳號'}).waitFor();
   const mine = page.getByRole('button',{name:'我的征途'});
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
+  await page.getByText('2,368 人',{exact:true}).waitFor();
+  assert.deepEqual(await page.locator('.alliance-city-mark').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
+  assert.ok(await page.locator('.alliance-city').evaluate(map=>map.getBoundingClientRect().bottom < map.nextElementSibling.getBoundingClientRect().top));
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
   await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','已完成','已完成']);
@@ -116,6 +127,8 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.deepEqual(await page.evaluate(()=>window.advisorActivity),{view:'catalog',id:'member-test',parent:'諸葛神算'});
   assert.equal(await page.evaluate(()=>window.advisorSearch),undefined);
   await advisor.getByRole('button',{name:'搜尋網路活動',exact:true}).tap();
+  const direct = advisor.getByRole('link',{name:'到 ACCUPASS 活動通搜尋'});
+  assert.equal(new URL(await direct.getAttribute('href')).searchParams.get('q'),'台北 AI 創業交流活動');
   await advisor.getByText('網路創業人脈聚會',{exact:true}).waitFor();
   assert.deepEqual(await page.evaluate(()=>window.advisorSearch),{query:'台北 AI 創業交流活動'});
   assert.equal(await advisor.getByRole('link',{name:/活動原頁/}).getAttribute('href'),'https://www.accupass.com/event/12345');
@@ -196,7 +209,18 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await opener.tap();
   await page.getByRole('button',{name:'情報區',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
-  assert.deepEqual(await page.evaluate(()=>window.exchangeOptions),{tab:'threads'});
+  const exchange = page.locator('#page-exchange-zone');
+  const back = exchange.getByRole('button',{name:/返回上頁/});
+  await back.waitFor();
+  assert.equal(await page.evaluate(()=>window.openedExchangeTab),'threads');
+  await back.tap();
+  await exchange.waitFor({state:'hidden'});
+  await page.getByRole('heading',{name:'我的測試帳號'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'情報區',exact:true}).evaluate(button=>document.activeElement===button),true);
+  await page.getByRole('button',{name:'情報區',exact:true}).tap();
+  await exchange.locator('#exchange-zone-panel-close').tap();
+  await exchange.waitFor({state:'hidden'});
+  assert.equal(await page.locator('.alliance-dialog').count(),0);
 });
 
 test('phone starts shared music and shows the strategist portrait before the greeting', {skip:!playwright}, async t => {

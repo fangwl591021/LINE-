@@ -10,6 +10,7 @@
     access: { mode: 'private', allowed: false, canManage: false, canPublish: false, publishCost: 10, publishDays: 0, contactTags: [] },
     panelOpen: false,
     panelTrigger: null,
+    panelBack: null,
     panelCloseTimer: null,
     drawerOpen: false,
     lastTrigger: null,
@@ -157,6 +158,9 @@
     if (!root || !panel) return;
     if (state.panelCloseTimer) clearTimeout(state.panelCloseTimer);
     state.panelTrigger = document.activeElement;
+    state.panelBack = typeof options.onBack === 'function' ? options.onBack : null;
+    const back = document.getElementById('exchange-zone-panel-back');
+    if (back) back.hidden = !state.panelBack;
     state.panelOpen = true;
     state.listScope = 'public';
     root.classList.remove('hidden');
@@ -191,11 +195,13 @@
     }
   };
 
-  window.closeExchangeZonePanel = function() {
+  window.closeExchangeZonePanel = function({returnToPrevious = false} = {}) {
     const root = document.getElementById('page-exchange-zone');
     const panel = document.getElementById('exchange-zone-panel');
     if (!root || !panel || !state.panelOpen) return;
     if (window.closeExchangeMemberChat?.({ confirm: true }) === false) return;
+    const onBack = returnToPrevious ? state.panelBack : null;
+    state.panelBack = null;
     if (state.drawerOpen) window.closeExchangeZoneDrawer?.();
     state.panelOpen = false;
     state.listRequest++;
@@ -203,8 +209,10 @@
     document.body.classList.remove('overflow-hidden');
     state.panelCloseTimer = setTimeout(() => {
       root.classList.add('hidden');
-      if (state.panelTrigger && typeof state.panelTrigger.focus === 'function') state.panelTrigger.focus();
+      const trigger = state.panelTrigger;
       state.panelTrigger = null;
+      if (onBack) onBack();
+      else trigger?.focus?.();
     }, 210);
   };
 
@@ -667,6 +675,7 @@
     document.getElementById('exchange-zone-drawer-close')?.addEventListener('click', () => window.closeExchangeZoneDrawer());
     document.getElementById('exchange-zone-drawer-backdrop')?.addEventListener('click', () => window.closeExchangeZoneDrawer());
     document.getElementById('exchange-zone-panel-close')?.addEventListener('click', () => window.closeExchangeZonePanel());
+    document.getElementById('exchange-zone-panel-back')?.addEventListener('click', () => window.closeExchangeZonePanel({returnToPrevious:true}));
     document.getElementById('exchange-zone-panel-backdrop')?.addEventListener('click', () => window.closeExchangeZonePanel());
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;

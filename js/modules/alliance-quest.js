@@ -36,7 +36,16 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     return Number.isFinite(date.getTime()) ? dateFormat.format(date) : '';
   }
 
-  function renderPerson(target, person, ownActions) {
+  function showAudience(city, audience) {
+    const badge = city.querySelector('.alliance-city-audience');
+    if (!badge) return;
+    const known = Number.isSafeInteger(audience?.followers) && audience.followers>=0;
+    const count = known ? numberFormat.format(audience.followers)+' 人' : '統計暫未取得';
+    badge.replaceChildren(node('span','LINE@ 累計好友'),node('strong',count));
+    if (known && audience.date) badge.append(node('small','截至 '+audience.date.replaceAll('-','/')));
+  }
+
+  function renderPerson(target, person, ownActions, audience) {
     const isSelf = Boolean(ownActions);
     const joinDate = formatDate(person.joinedAt);
     const profile = node('section','','alliance-card alliance-profile');
@@ -96,7 +105,17 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     timeline.append(node('li',paidDate?'最近一筆認列成交的收款日 '+paidDate:'目前沒有已認列的成交紀錄'));
     records.append(timeline);
 
-    const city = node('div','',isSelf?'alliance-city alliance-city-own':'alliance-city');
+    const city = node('div','','alliance-city');
+    const map = node('div','','alliance-city-map');
+    map.setAttribute('role','img');
+    map.setAttribute('aria-label','三國疆域示意圖，藍旗魏國洛陽、綠旗蜀國成都、紅旗吳國建業。');
+    for (const [name,placement] of [['魏・洛陽','wei'],['蜀・成都','shu'],['吳・建業','wu']]) {
+      const mark = node('span',name,'alliance-city-mark alliance-city-mark-'+placement);
+      mark.setAttribute('aria-hidden','true');
+      map.append(mark);
+    }
+    city.append(map,node('span','','alliance-city-audience'));
+    showAudience(city,audience);
     if (isSelf) {
       target.replaceChildren(city,profile,ownActions,journey,performance,records);
       if (!person.referrals && typeof window.showInviteLink === 'function') {
@@ -119,9 +138,8 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     return window.liff?.isLoggedIn?.() ? window.liff.getAccessToken?.() : '';
   }
 
-  function open(event) {
+  function open(opener, scrollTop) {
     if (scene?.open) return;
-    const opener = event.currentTarget;
     const dialog = scene = node('dialog','','alliance-dialog');
     dialog.setAttribute('aria-labelledby','alliance-title');
     dialog.innerHTML = `
@@ -149,7 +167,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     const selfSlot = dialog.querySelector('[data-self]');
     const session = new AbortController();
     let selected, pending = false, nextPage = 0;
-    let token;
+    let token, audience, audienceRequest;
     dialog.addEventListener('close', () => {
       session.abort();
       dialog.remove();
@@ -181,7 +199,11 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
       messages.onclick = () => {
         if (currentToken() !== token) return dialog.close();
         if (typeof window.openExchangeZone !== 'function') return window.showToast?.('交流專區尚未載入，請稍後再試。',true);
-        dialog.addEventListener('close',() => void window.openExchangeZone({tab:'threads'}),{once:true});
+        const previousScroll = detail.scrollTop;
+        const onBack = () => {
+          if (opener.isConnected && currentToken() === token) open(opener,previousScroll);
+        };
+        dialog.addEventListener('close',() => void window.openExchangeZone({tab:'threads',onBack}),{once:true});
         dialog.close();
       };
       advisor.onclick = () => {
@@ -205,7 +227,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         selected?.setAttribute('aria-pressed','false');
         selected = button;
         button.setAttribute('aria-pressed','true');
-        renderPerson(detail,person,isSelf?ownActions(person):null);
+        renderPerson(detail,person,isSelf?ownActions(person):null,audience);
         window.syncMemberChatUnread?.();
       };
       return button;
@@ -215,6 +237,22 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
       const list = person.full ? full : other;
       list.hidden = false;
       list.append(memberButton(person));
+    }
+
+    async function loadAudience(base,access) {
+      try {
+        const response = await fetch(new URL('/v1/alliance-quest/line-audience',base),{
+          headers:{Authorization:'Bearer '+access},cache:'no-store',signal:session.signal
+        });
+        if (!response.ok) return;
+        const figures = await response.json();
+        if (!dialog.open || session.signal.aborted || currentToken()!==access) return;
+        audience = figures;
+        const city = detail.querySelector('.alliance-city');
+        if (city) showAudience(city,audience);
+      } catch {
+        // The map and member profile can load when the statistics service is unavailable.
+      }
     }
 
     async function load() {
@@ -233,6 +271,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         token = access;
         const base = window.Config?.WORKER_URL || (typeof WORKER_URL === 'undefined' ? '' : WORKER_URL);
         if (!base) throw Error('邀約服務尚未載入，請重新開啟。');
+        audienceRequest ??= loadAudience(base,access);
         const url = new URL('/v1/alliance-quest',base);
         if (nextPage) url.searchParams.set('page',nextPage);
         const response = await fetch(url,{ headers:{ Authorization:'Bearer '+access },cache:'no-store',signal:request.signal });
@@ -247,6 +286,8 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
           selfSlot.replaceChildren(button);
           dialog.querySelector('[data-empty]').hidden = data.items.length > 0;
           button.click();
+          detail.scrollTop = scrollTop ?? 0;
+          if (scrollTop!==undefined) detail.querySelector('[data-alliance-unread-button]')?.focus({preventScroll:true});
         }
         data.items.forEach(appendMember);
         nextPage = Number.isSafeInteger(data.nextPage) ? data.nextPage : null;
@@ -282,5 +323,5 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
     void load();
   }
-  entries.forEach(entry => entry.addEventListener('click',open));
+  entries.forEach(entry => entry.addEventListener('click',() => open(entry)));
 })();

@@ -4,8 +4,10 @@ import { validMemberNameSql } from './member-display-name.mjs';
 import { isMemberNumber } from './member-number.mjs';
 import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
 import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
+import { readAllianceLineAudience } from './alliance-line-audience.mjs';
 
 const PATH = '/v1/alliance-quest';
+const AUDIENCE_PATH = PATH+'/line-audience';
 const PAGE_SIZE = 24;
 const UID = /^U[0-9a-f]{32}$/i;
 const headers = {
@@ -84,9 +86,32 @@ async function verifiedProfile(request, fetcher) {
   return UID.test(profile.userId ?? '') ? profile : null;
 }
 
+async function audienceResponse(request,env,fetcher) {
+  if (request.method==='OPTIONS') return new Response(null,{status:204,headers});
+  if (request.method!=='GET') return reply({error:'僅提供官方帳號好友統計查詢'},405);
+  const url = new URL(request.url);
+  if (url.search) return reply({error:'查詢條件不正確'},400);
+  try {
+    const profile = await verifiedProfile(request,fetcher);
+    if (!profile) return reply({error:'請先從 LINE 登入'},401);
+    const cache = globalThis.caches?.default;
+    const key = new Request(url.origin+'/_alliance-line-audience-cache-v1');
+    const cached = await cache?.match(key).catch(()=>null);
+    if (cached) return reply(await cached.json());
+    const audience = await readAllianceLineAudience(env,fetcher);
+    if (cache && audience) {
+      await cache.put(key,Response.json(audience,{headers:{'Cache-Control':'public, max-age=14400'}})).catch(()=>{});
+    }
+    return reply(audience || {followers:null});
+  } catch {
+    return reply({followers:null});
+  }
+}
+
 export async function handleAllianceQuest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
   if (url.pathname === ALLIANCE_EVENT_SEARCH_PATH) return handleAllianceEventSearch(request,env,fetcher,verifiedProfile);
+  if (url.pathname === AUDIENCE_PATH) return audienceResponse(request,env,fetcher);
   if (url.pathname !== PATH) return null;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'GET') return reply({ error: '僅提供邀約與戰績查詢' }, 405);
