@@ -29,10 +29,13 @@ async function serveMusicFiles(page) {
     const path = new URL(route.request().url()).pathname.slice(1);
     return route.fulfill({contentType:'text/javascript',body:read(path)});
   });
-  await page.route(/^https:\/\/fixture\.test\/assets\/alliance-market-(?:city-gates-v2|shop-ambience-v1)\.mp3$/,route => route.fulfill({
-    contentType:'audio/mpeg',
-    body:readFileSync(new URL('..'+new URL(route.request().url()).pathname,import.meta.url))
-  }));
+  await page.route(/^https:\/\/fixture\.test\/assets\/alliance-(?:market-(?:city-gates-v2|shop-ambience-v1)\.mp3|map-battle-effects-v1\.wav|quest-three-kingdoms-v1\.webp)$/,route => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({
+      contentType:path.endsWith('.webp')?'image/webp':path.endsWith('.wav')?'audio/wav':'audio/mpeg',
+      body:readFileSync(new URL('..'+path,import.meta.url))
+    });
+  });
 }
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
@@ -97,6 +100,15 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const mine = page.getByRole('button',{name:'我的征途'});
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   await page.getByText('2,368 人',{exact:true}).waitFor();
+  await page.getByText('商盟總人口數',{exact:true}).waitFor();
+  await page.waitForFunction(() => {
+    const map = document.querySelector('.alliance-battle-map');
+    return map?.getContext('2d').getImageData(0,0,map.width,map.height).data.some((value,index)=>index%4===3 && value>0);
+  });
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('.alliance-battle-map').waitFor({state:'hidden'});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.locator('.alliance-battle-map').waitFor();
   assert.deepEqual(await page.locator('.alliance-city-mark').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
   assert.ok(await page.locator('.alliance-city').evaluate(map=>map.getBoundingClientRect().bottom < map.nextElementSibling.getBoundingClientRect().top));
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
@@ -260,12 +272,15 @@ test('phone starts shared music and shows the strategist portrait before the gre
   const journey = page.getByRole('dialog',{name:'商盟征途'});
   await journey.getByRole('button',{name:'關閉配樂'}).waitFor();
   await page.waitForFunction(() => audioInstances[0].currentTime > 0 && !audioInstances[0].paused);
+  await page.waitForFunction(() => audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
+  assert.match(await page.evaluate(()=>audioInstances[1].currentSrc),/alliance-map-battle-effects-v1\.wav$/);
   assert.equal(await journey.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-market-city-gates-v2\.mp3$/);
 
   await journey.getByRole('button',{name:'商盟集市'}).tap();
   const market = page.getByRole('dialog',{name:'商盟集市'});
   await market.getByRole('button',{name:'關閉配樂'}).waitFor();
+  await page.waitForFunction(() => audioInstances[1].paused && !audioInstances[0].paused);
   await market.getByRole('button',{name:'諸葛神算',exact:true}).tap();
   const strategist = page.getByRole('dialog',{name:'諸葛神算'});
   const caption = strategist.locator('.market-kongming-caption');
@@ -293,16 +308,16 @@ test('phone starts shared music and shows the strategist portrait before the gre
   await market.getByRole('button',{name:'播放配樂'}).waitFor();
   await market.getByRole('button',{name:/返回/}).tap();
   await journey.getByRole('button',{name:'播放配樂'}).waitFor();
-  assert.equal(await page.evaluate(() => audioInstances.length),1);
+  assert.equal(await page.evaluate(() => audioInstances.length),2);
   await journey.getByRole('button',{name:'返回',exact:true}).tap();
   await page.waitForFunction(() => !audioInstances[0].getAttribute('src'));
   await opener.tap();
   await journey.getByRole('button',{name:'播放配樂'}).waitFor();
-  assert.equal(await page.evaluate(() => audioInstances[1].paused),true);
+  assert.equal(await page.evaluate(() => audioInstances[2].paused && audioInstances[3].paused),true);
   await journey.getByRole('button',{name:'播放配樂'}).tap();
-  await page.waitForFunction(() => audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
+  await page.waitForFunction(() => audioInstances[2].currentTime > 0 && audioInstances[3].currentTime > 0);
   await journey.getByRole('button',{name:'返回',exact:true}).tap();
-  await page.waitForFunction(() => audioInstances[1].paused && !audioInstances[1].getAttribute('src'));
+  await page.waitForFunction(() => audioInstances.every(audio => audio.paused && !audio.getAttribute('src')));
 });
 
 test('the shop street plays its own recorded audio and honors mute, visibility and return', {skip:!playwright}, async t => {
@@ -339,9 +354,9 @@ test('the shop street plays its own recorded audio and honors mute, visibility a
   await market.getByRole('button',{name:'好店街',exact:true}).tap();
   await market.getByRole('button',{name:'關閉音效'}).waitFor();
   await credit.waitFor();
-  await page.waitForFunction(() => audioInstances[0].paused && audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
-  assert.match(await page.evaluate(() => audioInstances[1].currentSrc),/alliance-market-shop-ambience-v1\.mp3$/);
-  assert.equal(await page.evaluate(() => audioInstances[1].loop),true);
+  await page.waitForFunction(() => audioInstances[0].paused && audioInstances[1].paused && audioInstances[2].currentTime > 0 && !audioInstances[2].paused);
+  assert.match(await page.evaluate(() => audioInstances[2].currentSrc),/alliance-market-shop-ambience-v1\.mp3$/);
+  assert.equal(await page.evaluate(() => audioInstances[2].loop),true);
 
   await page.evaluate(() => {
     Object.defineProperty(document,'hidden',{value:true,configurable:true});
@@ -352,17 +367,17 @@ test('the shop street plays its own recorded audio and honors mute, visibility a
     delete document.hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.waitForFunction(() => audioInstances[0].paused && !audioInstances[1].paused);
+  await page.waitForFunction(() => audioInstances[0].paused && audioInstances[1].paused && !audioInstances[2].paused);
 
   await market.getByRole('button',{name:/返回/}).tap();
   await market.getByRole('button',{name:'關閉配樂'}).waitFor();
   await credit.waitFor({state:'hidden'});
-  await page.waitForFunction(() => !audioInstances[0].paused && audioInstances[1].paused);
+  await page.waitForFunction(() => !audioInstances[0].paused && audioInstances[1].paused && audioInstances[2].paused);
   await market.getByRole('button',{name:'好店街',exact:true}).tap();
   await market.getByRole('button',{name:'關閉音效'}).tap();
   await market.getByRole('button',{name:/返回/}).tap();
   await market.getByRole('button',{name:'播放配樂'}).waitFor();
-  assert.equal(await page.evaluate(() => audioInstances.length === 2 && audioInstances.every(audio => audio.paused)),true);
+  assert.equal(await page.evaluate(() => audioInstances.length === 3 && audioInstances.every(audio => audio.paused)),true);
   await market.getByRole('button',{name:/返回/}).tap();
   await journey.getByRole('button',{name:'返回',exact:true}).tap();
   await page.waitForFunction(() => audioInstances.every(audio => !audio.getAttribute('src')));
