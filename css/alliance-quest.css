@@ -198,8 +198,8 @@
   color:#fff3ce;
   font-weight: 700;
 }
-.alliance-person-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:0 0 10px; }
-.alliance-person-actions .alliance-primary { margin:0; padding-inline:4px; font-size:clamp(13px,3.5vw,15px); }
+.alliance-person-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:0 0 10px; }
+.alliance-person-actions .alliance-primary { margin:0; padding-inline:4px; font-size:clamp(13px,3.5vw,15px); white-space:nowrap; }
 .alliance-person-actions [data-alliance-unread-button] { position:relative; }
 .alliance-unread-count {
   position:absolute;

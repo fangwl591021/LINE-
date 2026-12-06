@@ -519,6 +519,18 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-strategist-rules h4 { margin:0 0 4px; color:#174131; font-size:15px; }
 .market-strategist-rules ul { margin:0; padding-inline-start:1.3em; }
 .market-strategist-rules li + li { margin-top:2px; }
+.market-advisor-summary,.market-advisor-advice {
+  margin-top:12px;
+  padding:12px;
+  border:1px solid #d9c299;
+  border-radius:12px;
+  background:#fff9eb;
+}
+.market-detail > .market-detail-body :is(.market-advisor-summary,.market-advisor-advice) h4 { color:#174131; font-size:17px; }
+.market-advisor-advice ol { margin:0; padding-inline-start:1.4em; }
+.market-advisor-advice li + li { margin-top:10px; }
+.market-advisor-advice li strong { color:#174131; }
+.market-detail > .market-detail-body .market-advisor-advice li p { margin:3px 0 0; }
 .market-recommend-heading { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
 .market-recommend-heading h4 { margin:0; font-size:19px; }
 .market-score { flex:none; color:#21523e; font-size:22px; }

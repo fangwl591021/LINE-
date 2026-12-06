@@ -24,7 +24,8 @@
     const badge=s.allianceButton.querySelector('[data-alliance-unread]');
     const count=s.allowed&&s.allianceCurrent?lastUnread:null;
     const text=count>0?badgeText(count):'';
-    const name=text?'我的訊息，未讀私訊 '+count+' 則':'我的訊息';
+    const label=s.allianceButton.dataset.allianceUnreadButton || '我的訊息';
+    const name=text?`${label}，未讀私訊 ${count} 則`:label;
     if(badge.textContent!==text)badge.textContent=text;
     if(badge.hidden!==!text)badge.hidden=!text;
     if(s.allianceButton.getAttribute('aria-label')!==name)s.allianceButton.setAttribute('aria-label',name);
