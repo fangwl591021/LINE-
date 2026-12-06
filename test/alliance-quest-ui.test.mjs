@@ -59,8 +59,19 @@ test('phone waterfall switches members and chapters, returns focus, and discards
     window.Config = {WORKER_URL:'https://worker.fixture.test/'};
     window.liff = {isLoggedIn:() => Boolean(window.token),getAccessToken:() => window.token};
     window.openExchangeZone = options => { window.exchangeOptions = options; };
+    window.readAdvisorMemberEvents = async () => [{
+      id:'member-test',title:'台北 AI 創業茶會',category:'交流聯誼',status:'active',location:'台北市大安區',startsAt:'2099-12-08T03:00:00Z'
+    }];
+    window.readAdvisorPublicActivities = async () => [{
+      id:'public-test',title:'AI 創業交流展',category:'活動',location:'新北市板橋區',startsAt:'2099-12-10T11:00'
+    }];
+    window.openMemberEvents = (view,id,options) => { window.advisorActivity = {view,id,parent:options.parent.getAttribute('aria-label')}; };
     window.fetch = async (url, options) => {
       if (window.token !== options.headers.Authorization.slice(7)) throw Error('Wrong account');
+      if (url.pathname === '/v1/alliance-quest/events/web') {
+        window.advisorSearch = JSON.parse(options.body);
+        return Response.json({events:[{title:'網路創業人脈聚會',date:'2099-12-09',url:'https://www.accupass.com/event/12345',location:'台北市'}]});
+      }
       if (url.pathname === '/v1/partner-applications/organization') {
         window.organizationPath = url.pathname+url.search;
         return Response.json({success:true,organization:{root:{name:data.self.name,number:data.self.memberNumber,children:[{name:'正式推薦人選',credited:true,children:[]}],hasChildren:true}}});
@@ -96,7 +107,18 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.deepEqual(await advisor.locator('.market-advisor-advice li strong').allTextContents(),[
     '跟進 1 位已加入、尚未開通的夥伴','挑一項「我的示例店」的主打商品','整理已奏效的成交做法'
   ]);
-  assert.equal(await advisor.locator('textarea').count(),0);
+  const question = advisor.getByRole('textbox',{name:'想找什麼樣的交流活動？'});
+  await question.fill('台北 AI 創業交流活動');
+  await advisor.getByRole('button',{name:'找站內活動',exact:true}).tap();
+  await advisor.getByText('台北 AI 創業茶會',{exact:true}).waitFor();
+  assert.equal(await advisor.getByText('AI 創業交流展',{exact:true}).count(),0);
+  await advisor.getByRole('button',{name:'查看活動',exact:true}).tap();
+  assert.deepEqual(await page.evaluate(()=>window.advisorActivity),{view:'catalog',id:'member-test',parent:'諸葛神算'});
+  assert.equal(await page.evaluate(()=>window.advisorSearch),undefined);
+  await advisor.getByRole('button',{name:'搜尋網路活動',exact:true}).tap();
+  await advisor.getByText('網路創業人脈聚會',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.advisorSearch),{query:'台北 AI 創業交流活動'});
+  assert.equal(await advisor.getByRole('link',{name:/活動原頁/}).getAttribute('href'),'https://www.accupass.com/event/12345');
   await advisor.getByRole('button',{name:/返回/}).tap();
   await advisor.waitFor({state:'detached'});
   assert.equal(await advisorButton.evaluate(button => document.activeElement===button),true);

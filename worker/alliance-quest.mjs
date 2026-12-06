@@ -3,6 +3,7 @@ import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
 import { isMemberNumber } from './member-number.mjs';
 import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
+import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
 
 const PATH = '/v1/alliance-quest';
 const PAGE_SIZE = 24;
@@ -85,6 +86,7 @@ async function verifiedProfile(request, fetcher) {
 
 export async function handleAllianceQuest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
+  if (url.pathname === ALLIANCE_EVENT_SEARCH_PATH) return handleAllianceEventSearch(request,env,fetcher,verifiedProfile);
   if (url.pathname !== PATH) return null;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'GET') return reply({ error: '僅提供邀約與戰績查詢' }, 405);

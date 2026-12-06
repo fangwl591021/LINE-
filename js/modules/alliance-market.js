@@ -1,5 +1,6 @@
 import { createChatClient } from './member-chat.js?v=19';
 import { attachAllianceMusic } from './alliance-music.mjs?v=3';
+import { advisorEventSearch } from './alliance-advisor-events.mjs?v=1';
 
 let proactiveCache;
 const HIGH_MATCH_SCORE = 70;
@@ -211,10 +212,10 @@ window.openAllianceAdvisor = function(parent,person,opener,isCurrent) {
     steps.append(step);
   }
   advice.append(element('h4','經營建議'),steps);
-  body.append(summary,advice);
+  body.append(advisorEventSearch({box,parent,isCurrent}),summary,advice);
   presentStrategist(panel,{
     profileName:person.name,
-    introduction:'我看過你目前的商盟進度，這三件事可以從這週開始做。'
+    introduction:'想拓展哪一類人脈？告訴我主題、地區或時間，我幫你找交流活動。'
   });
 };
 

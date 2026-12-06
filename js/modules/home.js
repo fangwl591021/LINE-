@@ -2356,7 +2356,7 @@ const HomeModule = (function() {
         list.className = 'space-y-4';
         list.innerHTML = homeActivityLoadMarkup_(failed);
     }
-    window.loadUserActivities = async function() {
+    window.loadUserActivities = async function({openInitial = true} = {}) {
         void window.loadHomeMemberEvents?.();
         const scope = homeActivitiesScope_();
         if (homeActivitiesRequest_?.scope === scope) return homeActivitiesRequest_.promise;
@@ -2377,7 +2377,7 @@ const HomeModule = (function() {
             homeActivitiesRenderedScope_ = scope;
             homeActivitiesLoadState_ = 'ready';
             window.renderHomeActivities();
-            window.openActivityFromUrlParam();
+            if (openInitial) window.openActivityFromUrlParam();
             return window.allActivities;
         } catch (e) {
             if (homeActivitiesRequest_ !== request || homeActivitiesScope_() !== scope) return [];
@@ -2389,6 +2389,23 @@ const HomeModule = (function() {
             if (homeActivitiesRequest_ === request) homeActivitiesRequest_ = undefined;
         } })();
         return request.promise;
+    };
+
+    window.readAdvisorPublicActivities = async function() {
+        const scope = homeActivitiesScope_();
+        const activities = await window.loadUserActivities({openInitial:false});
+        if (homeActivitiesScope_() !== scope || homeActivitiesRenderedScope_ !== scope || homeActivitiesLoadState_ !== 'ready') {
+            throw Error('平台活動暫時無法載入');
+        }
+        return activities.filter(a=>!a.seriesId && getPublicActivityStatus_(a)==='上架' && canSeePublicActivity_(a)).map(a=>({
+            id:getPublicActivityId_(a),
+            title:a.activityName || a.name || a.title || a['活動名稱'],
+            startsAt:a.startTime || a.start_time || a['開始時間'],
+            endsAt:a.endTime || a.end_time || a['結束時間'],
+            category:a.activityType || a.type || a['活動類型'],
+            location:a.location || a.place || a['活動地點'] || a['地點'],
+            description:a.description || a['活動說明']
+        }));
     };
 
     function recurringTaskTimeLabel_(task) {
