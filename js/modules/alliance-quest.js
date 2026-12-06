@@ -1,4 +1,5 @@
-import { attachAllianceMusic } from './alliance-music.mjs?v=3';
+import { attachAllianceMusic } from './alliance-music.mjs?v=4';
+import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -41,11 +42,30 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     if (!badge) return;
     const known = Number.isSafeInteger(audience?.followers) && audience.followers>=0;
     const count = known ? numberFormat.format(audience.followers)+' 人' : '統計暫未取得';
-    badge.replaceChildren(node('span','LINE@ 累計好友'),node('strong',count));
+    badge.replaceChildren(node('span','商盟總人口數'),node('strong',count));
     if (known && audience.date) badge.append(node('small','截至 '+audience.date.replaceAll('-','/')));
   }
 
-  function renderPerson(target, person, ownActions, audience) {
+  function createCity(signal) {
+    const city = node('div','','alliance-city');
+    const map = node('div','','alliance-city-map');
+    map.setAttribute('role','img');
+    map.setAttribute('aria-label','三國疆域示意圖，藍旗魏國洛陽、綠旗蜀國成都、紅旗吳國建業。三方行軍交戰。');
+    const animation = node('canvas','','alliance-battle-map');
+    animation.setAttribute('aria-hidden','true');
+    map.append(animation);
+    for (const [name,placement] of [['魏・洛陽','wei'],['蜀・成都','shu'],['吳・建業','wu']]) {
+      const mark = node('span',name,'alliance-city-mark alliance-city-mark-'+placement);
+      mark.setAttribute('aria-hidden','true');
+      map.append(mark);
+    }
+    city.append(map,node('span','','alliance-city-audience'));
+    showAudience(city);
+    attachAllianceBattleMap(animation,signal);
+    return city;
+  }
+
+  function renderPerson(target, person, ownActions, city) {
     const isSelf = Boolean(ownActions);
     const joinDate = formatDate(person.joinedAt);
     const profile = node('section','','alliance-card alliance-profile');
@@ -105,17 +125,6 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     timeline.append(node('li',paidDate?'最近一筆認列成交的收款日 '+paidDate:'目前沒有已認列的成交紀錄'));
     records.append(timeline);
 
-    const city = node('div','','alliance-city');
-    const map = node('div','','alliance-city-map');
-    map.setAttribute('role','img');
-    map.setAttribute('aria-label','三國疆域示意圖，藍旗魏國洛陽、綠旗蜀國成都、紅旗吳國建業。');
-    for (const [name,placement] of [['魏・洛陽','wei'],['蜀・成都','shu'],['吳・建業','wu']]) {
-      const mark = node('span',name,'alliance-city-mark alliance-city-mark-'+placement);
-      mark.setAttribute('aria-hidden','true');
-      map.append(mark);
-    }
-    city.append(map,node('span','','alliance-city-audience'));
-    showAudience(city,audience);
     if (isSelf) {
       target.replaceChildren(city,profile,ownActions,journey,performance,records);
       if (!person.referrals && typeof window.showInviteLink === 'function') {
@@ -166,8 +175,9 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     const other = dialog.querySelector('[data-other]');
     const selfSlot = dialog.querySelector('[data-self]');
     const session = new AbortController();
+    const city = createCity(session.signal);
     let selected, pending = false, nextPage = 0;
-    let token, audience, audienceRequest;
+    let token, audienceRequest;
     dialog.addEventListener('close', () => {
       session.abort();
       dialog.remove();
@@ -227,7 +237,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         selected?.setAttribute('aria-pressed','false');
         selected = button;
         button.setAttribute('aria-pressed','true');
-        renderPerson(detail,person,isSelf?ownActions(person):null,audience);
+        renderPerson(detail,person,isSelf?ownActions(person):null,city);
         window.syncMemberChatUnread?.();
       };
       return button;
@@ -247,9 +257,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         if (!response.ok) return;
         const figures = await response.json();
         if (!dialog.open || session.signal.aborted || currentToken()!==access) return;
-        audience = figures;
-        const city = detail.querySelector('.alliance-city');
-        if (city) showAudience(city,audience);
+        showAudience(city,figures);
       } catch {
         // The map and member profile can load when the statistics service is unavailable.
       }
@@ -320,7 +328,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     document.body.append(dialog);
     dialog.showModal();
     window.trackAllianceMemberChatUnread?.(dialog);
-    attachAllianceMusic(dialog, dialog.querySelector('[data-music]'));
+    attachAllianceMusic(dialog, dialog.querySelector('[data-music]'),'battle');
     void load();
   }
   entries.forEach(entry => entry.addEventListener('click',() => open(entry)));
