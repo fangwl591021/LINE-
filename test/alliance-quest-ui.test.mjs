@@ -80,7 +80,8 @@ test('phone waterfall switches members and chapters, returns focus, and discards
       }
       if (url.pathname === '/v1/alliance-quest/events/web') {
         window.advisorSearch = JSON.parse(options.body);
-        return Response.json({events:[{title:'網路創業人脈聚會',date:'2099-12-09',url:'https://www.accupass.com/event/12345',location:'台北市'}]});
+        return Response.json({events:[{title:'誠遠商務中心人脈交流餐會',date:'2026-12-17',time:'18:30–21:30',
+          url:'https://www.accupass.com/event/2611230514031623957339',location:'臺北市'}]});
       }
       if (url.pathname === '/v1/partner-applications/organization') {
         window.organizationPath = url.pathname+url.search;
@@ -138,12 +139,13 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await advisor.getByRole('button',{name:'查看活動',exact:true}).tap();
   assert.deepEqual(await page.evaluate(()=>window.advisorActivity),{view:'catalog',id:'member-test',parent:'諸葛神算'});
   assert.equal(await page.evaluate(()=>window.advisorSearch),undefined);
+  await question.fill('北部人脈交流');
   await advisor.getByRole('button',{name:'搜尋網路活動',exact:true}).tap();
   const direct = advisor.getByRole('link',{name:'到 ACCUPASS 活動通搜尋'});
-  assert.equal(new URL(await direct.getAttribute('href')).searchParams.get('q'),'台北 AI 創業交流活動');
-  await advisor.getByText('網路創業人脈聚會',{exact:true}).waitFor();
-  assert.deepEqual(await page.evaluate(()=>window.advisorSearch),{query:'台北 AI 創業交流活動'});
-  assert.equal(await advisor.getByRole('link',{name:/活動原頁/}).getAttribute('href'),'https://www.accupass.com/event/12345');
+  assert.equal(new URL(await direct.getAttribute('href')).searchParams.get('q'),'北部人脈交流');
+  await advisor.getByText('誠遠商務中心人脈交流餐會',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.advisorSearch),{query:'北部人脈交流'});
+  assert.equal(await advisor.getByRole('link',{name:/活動原頁/}).getAttribute('href'),'https://www.accupass.com/event/2611230514031623957339');
   await advisor.getByRole('button',{name:/返回/}).tap();
   await advisor.waitFor({state:'detached'});
   assert.equal(await advisorButton.evaluate(button => document.activeElement===button),true);

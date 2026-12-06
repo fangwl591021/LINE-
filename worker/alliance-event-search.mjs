@@ -1,6 +1,6 @@
 import { boundedJson, resolveMemberIdentity } from './member-chat.mjs';
 import { publicWebsiteUrl } from './partner-onboarding-ai.mjs';
-import { publicEventTopic, readPublicNetworkingEvents } from './alliance-public-event-catalogs.mjs';
+import { matchesPublicActivity, publicActivityCriteria, readPublicNetworkingEvents } from './alliance-public-event-catalogs.mjs';
 
 export const ALLIANCE_EVENT_SEARCH_PATH = '/v1/alliance-quest/events/web';
 const headers = {
@@ -126,8 +126,8 @@ export async function handleAllianceEventSearch(request,env,fetcher,verifiedProf
     const actor = await resolveMemberIdentity(db,profile.userId);
     const now = Date.now();
     const today = new Date(now+8*3600000).toISOString().slice(0,10);
-    const topic = publicEventTopic(query);
-    const publicList = topic ? await readPublicNetworkingEvents(topic,today,request.signal,fetcher) : [];
+    const criteria = publicActivityCriteria(query,now);
+    const publicList = await readPublicNetworkingEvents(query,criteria,now,request.signal,fetcher);
     if (publicList.length) return eventResults([],publicList);
     const apiKey = env.OPENAI_API_KEY?.trim();
     if (!apiKey) return eventResults(null,publicList);
@@ -138,7 +138,8 @@ export async function handleAllianceEventSearch(request,env,fetcher,verifiedProf
       WHERE next_allowed_at<=? AND (usage_day!=excluded.usage_day OR attempts<10)`)
       .bind('alliance-event-search:'+actor.user.line_id,today,now+15000,now).run();
     if (!allowance.meta?.changes) return reply({error:'網路搜尋請相隔 15 秒，每日最多 10 次。'},429);
-    const indexed = await searchIndex(query,today,apiKey,env.OPENAI_MODEL?.trim()||'gpt-4.1-mini',request.signal,fetcher).catch(()=>null);
+    const indexed = await searchIndex(query,today,apiKey,env.OPENAI_MODEL?.trim()||'gpt-4.1-mini',request.signal,fetcher)
+      .then(events=>events.filter(event=>matchesPublicActivity(event,criteria))).catch(()=>null);
     return eventResults(indexed,publicList);
   } catch (error) {
     if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
