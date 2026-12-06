@@ -40,7 +40,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const page = await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true});
   const basePerson = { industry:'餐飲',joinedAt:'2026-12-01',full:false,referrals:0,fullReferrals:0,creditedDeals:0 };
   const payload = {
-    self:{...basePerson,name:'我的測試帳號',memberNumber:'20261202001',referrals:3,fullReferrals:2,creditedDeals:1},
+    self:{...basePerson,name:'我的測試帳號',memberNumber:'20261202001',full:true,shop:'我的示例店',referrals:3,fullReferrals:2,creditedDeals:1},
     items:[{...basePerson,name:'若琳',shop:'青禾茶坊',full:true,referrals:12,fullReferrals:4,creditedDeals:3,publicCardId:'card-1',
       avatarUrl:'https://profile.line-scdn.net/avatar'}, {...basePerson,name:'志明',joinedAt:''}, {...basePerson,name:'家豪',full:true}],
     nextPage:1
@@ -53,6 +53,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await serveMusicFiles(page);
   await page.goto('https://fixture.test/');
   await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.addStyleTag({content:read('css/alliance-market.css')});
   await page.evaluate(data => {
     window.token = 'token-1';
     window.Config = {WORKER_URL:'https://worker.fixture.test/'};
@@ -64,12 +65,13 @@ test('phone waterfall switches members and chapters, returns focus, and discards
         window.organizationPath = url.pathname+url.search;
         return Response.json({success:true,organization:{root:{name:data.self.name,number:data.self.memberNumber,children:[{name:'正式推薦人選',credited:true,children:[]}],hasChildren:true}}});
       }
-      if (window.emptyInvites) return Response.json({...data,self:{...data.self,referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null});
+      if (window.emptyInvites) return Response.json({...data,self:{...data.self,full:false,shop:'',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null});
       return Response.json(url.searchParams.has('page') ? {items:[{...data.items[1],name:'新夥伴'}],nextPage:null} : data);
     };
   },payload);
   await page.addScriptTag({content:read('js/modules/contract-organization.js')});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-market.js'});
   const opener = page.locator('#alliance-quest-entry');
   await opener.tap();
   await page.getByRole('heading',{name:'我的測試帳號'}).waitFor();
@@ -77,9 +79,28 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
   await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();
-  assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','未完成','已完成']);
+  assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','已完成','已完成']);
   assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['3','2','1']);
-  await page.getByRole('button',{name:'我的組織圖'}).tap();
+  const buttons = page.locator('.alliance-person-actions button');
+  assert.deepEqual(await buttons.allTextContents(),['組織網','情報區','找軍師']);
+  assert.ok(await buttons.evaluateAll(items => items.every(button => {
+    const bounds = button.getBoundingClientRect();
+    return bounds.top===items[0].getBoundingClientRect().top && bounds.height>=44 && button.scrollWidth<=button.clientWidth;
+  })));
+  const advisorButton = page.getByRole('button',{name:'找軍師',exact:true});
+  const advisor = page.getByRole('dialog',{name:'諸葛神算'});
+  await advisorButton.tap();
+  await advisor.getByRole('heading',{name:'你的商盟現況'}).waitFor();
+  assert.match(await advisor.locator('.market-kongming-spoken').textContent(),/^我的測試帳號，你好！/);
+  assert.deepEqual(await advisor.locator('.alliance-metric dd').allTextContents(),['3','2','1']);
+  assert.deepEqual(await advisor.locator('.market-advisor-advice li strong').allTextContents(),[
+    '跟進 1 位已加入、尚未開通的夥伴','挑一項「我的示例店」的主打商品','整理已奏效的成交做法'
+  ]);
+  assert.equal(await advisor.locator('textarea').count(),0);
+  await advisor.getByRole('button',{name:/返回/}).tap();
+  await advisor.waitFor({state:'detached'});
+  assert.equal(await advisorButton.evaluate(button => document.activeElement===button),true);
+  await page.getByRole('button',{name:'組織網'}).tap();
   const org = page.getByRole('dialog',{name:'我的組織圖'});
   await org.getByText('正式推薦人選').waitFor();
   assert.equal(await page.evaluate(()=>window.organizationPath),'/v1/partner-applications/organization?depth=3');
@@ -113,7 +134,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.match(await page.locator('[aria-current=step]').innerText(),/結識/);
   assert.equal(await page.locator('.alliance-join-date').count(),0);
   assert.equal(await page.getByRole('link',{name:'查看會員名片',exact:true}).count(),0);
-  assert.equal(await page.getByRole('button',{name:'我的組織圖'}).count(),0);
+  assert.equal(await page.locator('.alliance-person-actions').count(),0);
   await page.getByRole('button',{name:'更多',exact:true}).tap();
   await page.getByRole('button',{name:'新夥伴',exact:true}).waitFor();
   await page.getByRole('button',{name:'家豪',exact:true}).tap();
@@ -139,7 +160,19 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await opener.tap();
   await page.getByText('暫無邀約').waitFor();
   assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['0','0','0']);
-  await page.getByRole('button',{name:'我的訊息',exact:true}).tap();
+  await advisorButton.tap();
+  await advisor.getByText('發出第一批邀約',{exact:true}).waitFor();
+  await advisor.getByText('整理一項代表性服務',{exact:true}).waitFor();
+  await advisor.getByText('把洽談變成可追蹤的下一步',{exact:true}).waitFor();
+  assert.equal(await advisor.getByText('我的示例店',{exact:false}).count(),0);
+  await page.evaluate(() => {
+    window.token = 'token-3';
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.locator('.market-detail[aria-label="諸葛神算"]').waitFor({state:'detached'});
+  await page.locator('.alliance-dialog').waitFor({state:'detached'});
+  await opener.tap();
+  await page.getByRole('button',{name:'情報區',exact:true}).tap();
   await page.locator('dialog').waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>window.exchangeOptions),{tab:'threads'});
 });
@@ -330,13 +363,13 @@ test('my messages shares the unread count, hides zero and clears the previous ac
   await page.locator('#alliance-quest-entry').tap();
   const unread = page.locator('[data-alliance-unread]');
   const button = page.locator('[data-alliance-unread-button]');
-  await page.getByRole('button',{name:'我的訊息，未讀私訊 4 則'}).waitFor();
+  await page.getByRole('button',{name:'情報區，未讀私訊 4 則'}).waitFor();
   assert.equal(await unread.textContent(),'4');
   assert.equal(await unread.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(188, 30, 46)');
   assert.equal(await page.evaluate(()=>window.unreadRequests),1);
   await page.evaluate(() => { window.unread=137; return window.refreshMemberChatUnread(); });
   assert.equal(await unread.textContent(),'99+');
-  assert.equal(await button.getAttribute('aria-label'),'我的訊息，未讀私訊 137 則');
+  assert.equal(await button.getAttribute('aria-label'),'情報區，未讀私訊 137 則');
   await page.evaluate(() => { window.unread=0; return window.refreshMemberChatUnread(); });
   assert.equal(await unread.isVisible(),false);
   await page.evaluate(() => { window.unread=2; return window.refreshMemberChatUnread(); });
@@ -347,6 +380,6 @@ test('my messages shares the unread count, hides zero and clears the previous ac
     return window.syncMemberChatUnread();
   });
   assert.equal(await unread.isVisible(),false);
-  assert.equal(await button.getAttribute('aria-label'),'我的訊息');
+  assert.equal(await button.getAttribute('aria-label'),'情報區');
   assert.equal(await page.evaluate(()=>window.unreadRequests),4);
 });

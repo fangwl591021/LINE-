@@ -20,6 +20,33 @@ function action(label, handler, className) {
   button.onclick = handler;
   return button;
 }
+function marketDetail(title, closeLabel, { parent,kind,opener } = {}) {
+  const box = element('dialog','','market-detail');
+  if (kind) box.classList.add('market-content-popup',`market-${kind}-popup`);
+  box.setAttribute('aria-label',title);
+  const header = element('header');
+  const close = action(closeLabel,() => box.close());
+  if (kind) {
+    close.setAttribute('aria-label',`關閉${title}`);
+    close.setAttribute('autofocus','');
+  }
+  header.append(element('h3',title),close);
+  const body = element('div','','market-detail-body');
+  box.append(header,body);
+  if (kind === 'collected-card' || kind === 'card-review') {
+    const toasts = element('div','','market-collected-card-toasts');
+    toasts.dataset.collectedCardToasts = '';
+    toasts.setAttribute('role','status');
+    box.append(toasts);
+  }
+  box.addEventListener('close',() => {
+    box.remove();
+    if (parent?.open && opener?.isConnected) opener.focus({preventScroll:true});
+  },{once:true});
+  document.body.append(box);
+  box.showModal();
+  return {box,body,header};
+}
 function shuffledCards(items) {
   const shuffled = [...items];
   for (let index = shuffled.length - 1; index > 0; index--) {
@@ -44,11 +71,10 @@ function avatar(person) {
   return span;
 }
 
-function strategistSpeech(box,caption,artworkReady) {
-  const profileName = window.currentUserProfile?.displayName;
+function strategistSpeech(box,caption,artworkReady,{profileName, introduction}) {
   const name = Array.from(typeof profileName==='string' ? profileName.trim().replace(/\s+/g,' ') : '').slice(0,24).join('');
   const greeting = name ? `${name}，你好！` : '你好！';
-  const message = `${greeting}告訴我你想找哪一類合作對象，我會先核對專業，再依分數推薦。`;
+  const message = greeting + introduction;
   const speech = element('p','','market-kongming-speech');
   const spoken = element('span',message,'market-kongming-spoken');
   const reserve = element('span',message,'market-kongming-reserve');
@@ -92,7 +118,7 @@ function strategistSpeech(box,caption,artworkReady) {
   return speech;
 }
 
-function kongmingScene(box) {
+function kongmingScene(box,speech) {
   const scene = element('div','','market-kongming');
   const artwork = element('div','','market-kongming-art');
   artwork.setAttribute('aria-hidden','true');
@@ -106,10 +132,91 @@ function kongmingScene(box) {
   const artworkReady = Promise.allSettled(Array.from(artwork.children,image => image.decode()));
   const caption = element('div','','market-kongming-caption');
   caption.setAttribute('data-waiting','');
-  caption.append(element('strong','諸葛神算'),strategistSpeech(box,caption,artworkReady));
+  caption.append(element('strong','諸葛神算'),strategistSpeech(box,caption,artworkReady,speech));
   scene.append(artwork,caption);
   return scene;
 }
+
+function presentStrategist({box,body,header}, {
+  profileName = window.currentUserProfile?.displayName,
+  introduction = '告訴我你想找哪一類合作對象，我會先核對專業，再依分數推薦。'
+} = {}) {
+  body.classList.add('market-strategist');
+  body.prepend(kongmingScene(box,{profileName,introduction}));
+  const music = element('button','播放配樂');
+  music.type = 'button';
+  music.dataset.music = '';
+  header.classList.add('market-strategist-header');
+  header.insertBefore(music,header.querySelector('button'));
+  attachAllianceMusic(box,music);
+}
+
+function operatingAdvice(person) {
+  const toFollowUp = Math.max(0,person.referrals - person.fullReferrals);
+  let network = ['發出第一批邀約','這週先找 3 位熟悉的客戶或同業。用專屬邀約連結邀請，並說明你想一起嘗試的合作。'];
+  if (toFollowUp > 0) {
+    network = [`跟進 ${toFollowUp} 位已加入、尚未開通的夥伴`,'先挑最有合作意願的一位，問對方目前卡在哪一步，再約一個跟進日期。'];
+  } else if (person.fullReferrals > 0) {
+    network = ['讓已開通的夥伴開始互推','先約一位已開通的夥伴，各選一項適合彼此客群的商品或服務，試做一週相互推薦。'];
+  }
+
+  let offer = ['整理一項代表性服務','用一句話說明你服務誰、能解決什麼問題，再準備一個實例讓合作方容易介紹你。'];
+  if (person.shop) {
+    offer = [`挑一項「${person.shop}」的主打商品`,'先檢查照片、價格、購物金折抵和交付方式，再請一位合作夥伴試著向客人推薦。'];
+  } else if (person.full) {
+    offer = ['準備第一項上架商品','從你最常成交的商品或服務開始，備好照片、價格、折抵方式和交付說明。'];
+  }
+
+  let deals = ['把洽談變成可追蹤的下一步','每次談完記下合作需求、負責人和回覆日期。到期先確認對方是否願意做一次小規模試合作。'];
+  if (person.creditedDeals > 0) {
+    deals = ['整理已奏效的成交做法','回顧一筆認列成交，記下邀約對象、提案和成交前最後一步，再用相同做法跟進下一位適合的夥伴。'];
+  } else if (person.fullReferrals > 0) {
+    deals = ['確認第一筆成交進度','若已有付款，先核對訂單的收款狀態和推薦歸屬。仍在洽談時，約好下一次聯絡與確認時間。'];
+  }
+  return [network,offer,deals];
+}
+
+window.openAllianceAdvisor = function(parent,person,opener,isCurrent) {
+  if (!isCurrent()) return;
+  const panel = marketDetail('諸葛神算','‹ 返回',{parent,opener});
+  const {box,body} = panel;
+  const session = new AbortController();
+  const options = {signal:session.signal};
+  const checkSession = () => {
+    if (isCurrent()) return;
+    box.close();
+    if (parent.open) parent.close();
+  };
+  box.addEventListener('close',() => session.abort(),{once:true});
+  parent.addEventListener('close',() => box.close(),{...options,once:true});
+  document.addEventListener('visibilitychange',checkSession,options);
+  window.addEventListener('focus',checkSession,options);
+  window.addEventListener('pagehide',() => box.close(),options);
+
+  const summary = element('section','','market-advisor-summary');
+  const facts = element('p',[person.admin ? '總管' : person.full ? '雙向店家' : '會員',person.industry,person.shop].filter(Boolean).join(' · '));
+  const counters = element('dl','','alliance-counters');
+  const count = new Intl.NumberFormat('zh-TW');
+  for (const [label,value] of [['成功邀約',person.referrals],['雙向開通',person.fullReferrals],['認列成交',person.creditedDeals]]) {
+    const metric = element('div','','alliance-metric');
+    metric.append(element('dt',label),element('dd',count.format(value)));
+    counters.append(metric);
+  }
+  summary.append(element('h4','你的商盟現況'),facts,counters);
+  const advice = element('section','','market-advisor-advice');
+  const steps = element('ol');
+  for (const [title,description] of operatingAdvice(person)) {
+    const step = element('li');
+    step.append(element('strong',title),element('p',description));
+    steps.append(step);
+  }
+  advice.append(element('h4','經營建議'),steps);
+  body.append(summary,advice);
+  presentStrategist(panel,{
+    profileName:person.name,
+    introduction:'我看過你目前的商盟進度，這三件事可以從這週開始做。'
+  });
+};
 
 function attachShopStreetMotion(scene,dialog,shouldYieldNetwork) {
   const video = scene.querySelector('video');
@@ -396,33 +503,11 @@ window.openAllianceMarket = function(parent, restored = {}) {
     $('.market-scroll').scrollTop = 0;
   }
   function detail(titleText, closeLabel = '關閉', {kind, opener} = {}) {
-    const box = element('dialog','','market-detail');
-    if (kind) box.classList.add('market-content-popup',`market-${kind}-popup`);
+    const panel = marketDetail(titleText,closeLabel,{parent:dialog,kind,opener});
+    const {box} = panel;
     popups.add(box);
-    box.setAttribute('aria-label',titleText);
-    const heading = element('header');
-    const close = action(closeLabel,() => box.close());
-    if (kind) {
-      close.setAttribute('aria-label',`關閉${titleText}`);
-      close.setAttribute('autofocus','');
-    }
-    heading.append(element('h3',titleText),close);
-    const body = element('div','','market-detail-body');
-    box.append(heading,body);
-    if (kind === 'collected-card' || kind === 'card-review') {
-      const toasts = element('div','','market-collected-card-toasts');
-      toasts.dataset.collectedCardToasts = '';
-      toasts.setAttribute('role','status');
-      box.append(toasts);
-    }
-    box.addEventListener('close',() => {
-      popups.delete(box);
-      box.remove();
-      if (dialog.open && opener?.isConnected) opener.focus({preventScroll:true});
-    },{once:true});
-    document.body.append(box);
-    box.showModal();
-    return { box,body,header:heading };
+    box.addEventListener('close',() => popups.delete(box),{once:true});
+    return panel;
   }
   for (const button of upload.querySelectorAll('[data-market-upload]')) {
     const input = upload.querySelector(`[data-market-file="${button.dataset.marketUpload}"]`);
@@ -708,8 +793,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     return verified.slice(0,5);
   }
   function openStrategist(restoredStrategy = undefined) {
-    const {box,body,header} = detail('諸葛神算','‹ 返回');
-    body.classList.add('market-strategist');
+    const panel = detail('諸葛神算','‹ 返回');
+    const {box,body} = panel;
     const form = element('form');
     form.noValidate = true;
     const label = element('label','你想找什麼合作對象？');
@@ -747,13 +832,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
     });
     const ranked = element('div','','market-results');
     form.append(label,inputError,buttons,status,nextStep);
-    body.append(kongmingScene(box),form,strategistRules(),heading,ranked);
-    const music = element('button','播放配樂');
-    music.type = 'button';
-    music.dataset.music = '';
-    header.classList.add('market-strategist-header');
-    header.insertBefore(music,header.querySelector('button'));
-    attachAllianceMusic(box,music);
+    body.append(form,strategistRules(),heading,ranked);
+    presentStrategist(panel);
     box.addEventListener('close',() => pending?.controller.abort(),{once:true});
     function showRequirement(code) {
       const registration = code==='MEMBER_REQUIRED' || code==='REGISTRATION_REQUIRED';

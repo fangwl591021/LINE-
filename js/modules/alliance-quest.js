@@ -159,18 +159,20 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
 
-    function ownActions() {
+    function ownActions(person) {
       const actions = node('nav','','alliance-person-actions');
       actions.setAttribute('aria-label','我的功能');
-      const organization = node('button','我的組織圖','alliance-primary');
-      const messages = node('button','我的訊息','alliance-primary');
-      messages.dataset.allianceUnreadButton = '';
+      const organization = node('button','組織網','alliance-primary');
+      const messages = node('button','情報區','alliance-primary');
+      const advisor = node('button','找軍師','alliance-primary');
+      advisor.setAttribute('aria-haspopup','dialog');
+      messages.dataset.allianceUnreadButton = '情報區';
       const unread = node('span','','alliance-unread-count');
       unread.dataset.allianceUnread = '';
       unread.hidden = true;
       unread.setAttribute('aria-hidden','true');
       messages.append(unread);
-      organization.type = messages.type = 'button';
+      organization.type = messages.type = advisor.type = 'button';
       organization.onclick = () => {
         if (currentToken() !== token) return dialog.close();
         if (typeof window.ContractOrganization?.member === 'function') window.ContractOrganization.member();
@@ -182,7 +184,14 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         dialog.addEventListener('close',() => void window.openExchangeZone({tab:'threads'}),{once:true});
         dialog.close();
       };
-      actions.append(organization,messages);
+      advisor.onclick = () => {
+        if (currentToken() !== token) return dialog.close();
+        if (typeof window.openAllianceAdvisor !== 'function') {
+          return window.showToast?.('諸葛神算尚未載入，請稍後再試。',true);
+        }
+        window.openAllianceAdvisor(dialog,person,advisor,() => dialog.open && currentToken() === token);
+      };
+      actions.append(organization,messages,advisor);
       return actions;
     }
 
@@ -196,7 +205,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=3';
         selected?.setAttribute('aria-pressed','false');
         selected = button;
         button.setAttribute('aria-pressed','true');
-        renderPerson(detail,person,isSelf?ownActions():null);
+        renderPerson(detail,person,isSelf?ownActions(person):null);
         window.syncMemberChatUnread?.();
       };
       return button;
