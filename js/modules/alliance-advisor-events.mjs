@@ -81,7 +81,7 @@ async function searchWeb(query,controller) {
   const token = window.liff?.isLoggedIn?.() && window.liff.getAccessToken?.();
   const base = window.Config?.WORKER_URL || window.WORKER_URL || window.Config?.API_URL;
   if (!token || !base) throw Error('請從 LINE 重新登入後，再搜尋網路活動。');
-  const timer = setTimeout(()=>controller.abort(),45000);
+  const timer = setTimeout(()=>controller.abort(),20000);
   try {
     const response = await fetch(new URL('/v1/alliance-quest/events/web',base),{
       method:'POST',credentials:'omit',cache:'no-store',signal:controller.signal,
@@ -157,6 +157,8 @@ export function advisorEventSearch({box,parent,isCurrent}) {
   const status = appendText(panel,'p','');
   status.setAttribute('role','status');
   status.className = 'market-advisor-search-status';
+  const sources = appendText(panel,'div','');
+  sources.className = 'market-advisor-event-sources';
   const results = appendText(panel,'div','');
   results.className = 'market-advisor-event-results';
   let pending;
@@ -168,6 +170,7 @@ export function advisorEventSearch({box,parent,isCurrent}) {
     platform.removeAttribute('aria-busy');
     web.removeAttribute('aria-busy');
     results.replaceChildren();
+    sources.replaceChildren();
     status.textContent = '';
   }
 
@@ -180,6 +183,17 @@ export function advisorEventSearch({box,parent,isCurrent}) {
       input.focus();
       return;
     }
+    if (useWeb) {
+      const publicQuery = query.replace(/(?:https?:\/\/|www\.)\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\bU[0-9a-f]{32}\b|(?:\+886[\s-]?|0)9(?:[\s-]?\d){8}/gi,' ').trim();
+      if (publicQuery) {
+        const url = new URL('https://www.accupass.com/search');
+        url.searchParams.set('q',publicQuery);
+        const link = appendText(sources,'a','到 ACCUPASS 活動通搜尋');
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+    }
     const controller = pending = new AbortController();
     const trigger = useWeb ? web : platform;
     trigger.disabled = true;
@@ -191,10 +205,10 @@ export function advisorEventSearch({box,parent,isCurrent}) {
       if (!current()) return;
       const cards = events.map(event=>resultCard(event,useWeb,box,parent,isCurrent));
       results.replaceChildren(...cards);
-      const coverage = partial ? '部分站內活動暫時無法讀取。' : '';
+      const coverage = partial ? (useWeb?'部分網路來源暫時無法讀取。':'部分站內活動暫時無法讀取。') : '';
       status.textContent = cards.length
         ? coverage+`找到 ${cards.length} 場${useWeb?'網路':'站內'}活動。`
-        : coverage+'目前找不到符合條件的活動。可調整地區、時間或關鍵字。';
+        : coverage+(useWeb?'目前未取得可確認的場次，可查看活動通的結果。':'目前找不到符合條件的活動。可調整地區、時間或關鍵字。');
     } catch (error) {
       if (current()) status.textContent = ['TimeoutError','AbortError'].includes(error.name)
         ? '搜尋逾時，請稍後再試。' : (error.message||'搜尋暫時無法完成。');

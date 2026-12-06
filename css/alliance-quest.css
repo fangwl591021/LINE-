@@ -130,11 +130,41 @@
   background: linear-gradient(160deg,#eee0be,#fbf3e1 60%,#f8ecd5);
 }
 .alliance-city {
-  height: clamp(105px,30vw,208px);
-  margin: 0 -10px -18px;
-  background: #204738 url("../assets/alliance-quest-city.webp") center 55% / cover no-repeat;
+  margin:0 -10px 12px;
 }
-.alliance-city-own { height:clamp(96px,25vw,170px); }
+.alliance-city-map {
+  position:relative;
+  aspect-ratio:5 / 2;
+  background:#cba86d url("../assets/alliance-quest-three-kingdoms-v1.webp") center / 100% 100% no-repeat;
+}
+.alliance-city-mark {
+  position:absolute;
+  transform:translate(-50%,-50%);
+  padding:2px 5px;
+  border:1px solid #f2ce83;
+  border-radius:5px;
+  color:#fff4d6;
+  font:800 clamp(10px,2.8vw,17px)/1.2 "Noto Serif TC","PMingLiU",serif;
+  white-space:nowrap;
+}
+.alliance-city-mark-wei { left:47%; top:17%; background:#193e6e; }
+.alliance-city-mark-shu { left:18%; top:52%; background:#194632; }
+.alliance-city-mark-wu { left:82%; top:59%; background:#762b22; }
+.alliance-city-audience {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:2px 8px;
+  padding:6px 12px;
+  border-block:1px solid #d8b56b;
+  color:#fff1c6;
+  background:#123c2e;
+  box-shadow:0 2px 8px #25211266;
+  font-size:12px;
+  line-height:1.35;
+}
+.alliance-city-audience strong { font-size:clamp(17px,4vw,25px); font-variant-numeric:tabular-nums; }
+.alliance-city-audience small { margin-inline-start:auto; font-size:10px; }
 .alliance-card,.alliance-message {
   position: relative;
   margin: 0 0 10px;

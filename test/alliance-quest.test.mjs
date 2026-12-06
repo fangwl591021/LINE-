@@ -93,12 +93,13 @@ test('advisor web research requires a verified member, shares a quota across ali
     assert.equal(body.tool_choice,'required');
     assert.deepEqual(Object.keys(JSON.parse(body.input)).sort(),['query','today']);
     assert.equal(JSON.parse(body.input).query,'台北創業交流');
-    const base = {title:'創業交流實作',date:future,url:source,location:'台北市',time:'19:00',organizer:'測試主辦',reason:'可與創業者交換經驗。'};
+    const row = (date,url)=>`${date} | 創業交流實作 | 19:00 | 台北市 | 測試主辦 | 可與創業者交換經驗。 | ${url}`;
     return Response.json({status:'completed',output:[
-      {type:'web_search_call',status:'completed',action:{sources:[{url:source},{url:'https://127.0.0.1/events/1'}]}},
-      {type:'message',content:[{type:'output_text',text:JSON.stringify({events:[base,base,
-        {...base,date:'2020-01-01'},{...base,date:'2099-02-31'},{...base,url:'https://www.accupass.com/event/unseen'},
-        {...base,url:'https://127.0.0.1/events/1'}]})}]}
+      {type:'web_search_call',status:'completed',action:{sources:[{url:source+'?utm_source=tool'},{url:'https://127.0.0.1/events/1'}]}},
+      {type:'message',content:[{type:'output_text',text:[
+        row(future,source.replace('www.','')+'?ref=listing'),row(future,source),row('2020-01-01',source),
+        row('2099-02-31',source),row(future,'https://www.accupass.com/event/unseen'),row(future,'https://127.0.0.1/events/1')
+      ].join('\n')}]}
     ]});
   };
   const request = (token,query) => handleAllianceQuest(new Request(path+'/events/web',{
@@ -113,6 +114,49 @@ test('advisor web research requires a verified member, shares a quota across ali
   assert.equal((await request('1',{query:'台北創業交流'})).status,429);
   assert.equal(calls,1);
   assert.equal(sql.prepare('SELECT actor_uid FROM partner_onboarding_ai_usage').get().actor_uid,'alliance-event-search:'+uid(1));
+});
+
+test('the three common web topics return current public readings without waiting for the model', async t => {
+  const {env,fetcher,sql} = fixture(t);
+  const future = new Date(Date.now()+3*86400000).toISOString().slice(0,10).replaceAll('-','/');
+  const page = `<ul class="list-unstyled"><li><a href="EventS.aspx?t=0&amp;id=155" class="title_xs_link">產業交流暨商機媒合會</a></li>
+    <li><a href="EventS.aspx?t=0&amp;id=155" class="title_xs_link">${future}</a></li><li class="content_01">企業主交流小聚</li></ul>`;
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><link rel="alternate" href="https://team.kktix.cc/events/ai-workshop"/>
+    <title>生成式 AI 工作坊</title><content type="html">時間：${future} 14:30(+0800)
+地點：台北市</content></entry></feed>`;
+  const upstream = async (url,options) => {
+    if (url.includes('ievents.iii.org.tw')) return new Response(page);
+    if (url.includes('kktix.com/events.atom')) return new Response(atom);
+    assert.ok(!url.includes('api.openai.com'));
+    return fetcher(url,options);
+  };
+  for (const [query,source] of [['商務交流','ievents'],['AI 學習','kktix.cc'],['人脈交流','ievents']]) {
+    const response = await handleAllianceQuest(new Request(path+'/events/web',{
+      method:'POST',headers:{Authorization:'Bearer 1','Content-Type':'application/json'},body:JSON.stringify({query})
+    }),env,upstream);
+    assert.equal(response.status,200);
+    assert.ok((await response.json()).events.some(event=>event.url.includes(source)),query);
+  }
+  assert.equal(sql.prepare('SELECT count(*) n FROM partner_onboarding_ai_usage').get().n,0);
+});
+
+test('Alliance map reads only LINE OA cumulative follower data and falls back to the latest ready day', async t => {
+  const {env,fetcher} = fixture(t);
+  env.LINE_CHANNEL_ACCESS_TOKEN = 'fixture-oa-token';
+  const dates = [];
+  const upstream = async (url,options) => {
+    if (!url.includes('/insight/followers')) return fetcher(url,options);
+    assert.equal(options.headers.Authorization,'Bearer fixture-oa-token');
+    dates.push(new URL(url).searchParams.get('date'));
+    return dates.length===1 ? Response.json({status:'unready',followers:null})
+      : Response.json({status:'ready',followers:2368,blocks:42,targetedReaches:1688});
+  };
+  const unauthorized = await handleAllianceQuest(new Request(path+'/line-audience'),env,upstream);
+  assert.equal(unauthorized.status,401);
+  const response = await handleAllianceQuest(new Request(path+'/line-audience',{headers:{Authorization:'Bearer 1'}}),env,upstream);
+  assert.equal(response.status,200);
+  assert.equal(dates.length,2);
+  assert.deepEqual(await response.json(),{followers:2368,date:dates[1].replace(/(\d{4})(\d\d)(\d\d)/,'$1-$2-$3')});
 });
 
 test('own referral roster uses canonical scope, sorts full merchants first, and exposes only summaries', async t => {

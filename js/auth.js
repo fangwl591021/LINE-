@@ -295,10 +295,27 @@ function trackManualInputField(id) {
   el.addEventListener('change', markTouched);
 }
 
+function assignRegistrationSelection(select, value) {
+  const legacy = select.querySelector('option[data-registration-legacy]');
+  if (legacy && legacy.value !== value) legacy.remove();
+  if (value && !Array.from(select.options).some(option => option.value === value)) {
+    const option = document.createElement('option');
+    option.dataset.registrationLegacy = '';
+    option.value = value;
+    option.textContent = '既有資料・' + value;
+    select.append(option);
+  }
+  select.value = value;
+}
+
 function setInputValueUnlessTouched(id, value) {
   const el = document.getElementById(id);
   if (!el) return;
   const next = String(value || '').trim();
+  if (el.tagName === 'SELECT') {
+    if (el.dataset.userTouched !== '1') assignRegistrationSelection(el, next);
+    return;
+  }
   if (!next) return;
   if (el.dataset.userTouched === '1' && String(el.value || '').trim()) return;
   el.value = id === 'profile-birthday' ? registrationBirthdayFromISO(next) : next;
@@ -317,6 +334,7 @@ window.prepareRegistrationInputs = function() {
     'profile-name',
     'profile-phone',
     'profile-industry',
+    'profile-region',
     'profile-birthday'
   ].forEach(trackManualInputField);
   window.renderPendingMotherRegistration?.(window.currentUserProfile?.userId || '');
@@ -943,6 +961,33 @@ async function loadMemberLineContact() {
   } catch { /* The optional field can be edited immediately and reloaded on focus. */ }
 }
 
+async function loadMemberResidenceRegion() {
+  const select = document.getElementById('profile-region');
+  if (!select) return;
+  const account = memberLineContactAccount();
+  if (select.dataset.regionOwner !== account.owner) {
+    select.dataset.regionOwner = account.owner;
+    delete select.dataset.regionLoadedFor;
+    delete select.dataset.userTouched;
+    assignRegistrationSelection(select, '');
+  }
+  if (!account.owner || !account.token || select.dataset.regionLoadedFor === account.owner || select.dataset.userTouched === '1') return;
+  trackManualInputField('profile-region');
+  try {
+    const base = window.Config?.WORKER_URL || window.WORKER_URL;
+    const response = await fetch(new URL('/v1/member-profile/region', base), {
+      headers: { Authorization: 'Bearer ' + account.token },
+      credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000)
+    });
+    const result = await response.json();
+    const active = memberLineContactAccount();
+    if (!response.ok || typeof result.region !== 'string' || active.owner !== account.owner ||
+        active.token !== account.token || select.dataset.userTouched === '1') return;
+    assignRegistrationSelection(select, result.region);
+    select.dataset.regionLoadedFor = account.owner;
+  } catch { /* Retry on the next visit or when the field receives focus. */ }
+}
+
 async function validateRegistrationLineContact(input, value) {
   const { normalizeLineContact } = await import('./modules/member-chat-line-contact.js?v=1');
   if (normalizeLineContact(value) !== null) return true;
@@ -954,6 +999,8 @@ async function validateRegistrationLineContact(input, value) {
 window.submitRegistration = async function() {
   const name = document.getElementById('reg-name').value.trim();
   const phone = document.getElementById('reg-phone').value.trim();
+  const industry = document.getElementById('reg-industry').value;
+  const residenceRegion = document.getElementById('reg-region')?.value || '';
   const emailInput = document.getElementById('reg-email');
   const email = emailInput?.value?.trim() || '';
   const lineContactInput = document.getElementById('reg-line-contact');
@@ -995,14 +1042,16 @@ window.submitRegistration = async function() {
       memberRegistrationForm: true,
       name: name,
       phone: phone,
-      industry: document.getElementById('reg-industry').value.trim(),
+      industry,
       birthday,
       '推薦人': refId,
       referrerId: referral.referrerId,
       networkId: referral.networkId
     };
 
-    const res = await window.fetchAPI('registerUser', payload, true);
+    const res = await window.fetchAPI('registerUser', {
+      ...payload, ...(residenceRegion ? { residenceRegion } : {})
+    }, true);
     const d1Info = res?.info || res?.user || res?.data?.info || (res?.isRegistered ? payload : null);
     if (res && (res.rowId || res.userId || res.isRegistered || d1Info)) {
       const nextInfo = { ...payload, ...(d1Info || {}) };
@@ -1051,6 +1100,9 @@ window.saveProfileRegistration = async function(event, options = {}) {
   if (email && !emailInput.reportValidity()) return false;
   const emailToken = saveEmail ? window.liff?.getAccessToken?.() : '';
   const industry = (document.getElementById('profile-industry')?.value || '').trim();
+  const regionInput = document.getElementById('profile-region');
+  const residenceRegion = regionInput?.value || '';
+  const saveRegion = regionInput?.dataset?.userTouched === '1' && regionInput.dataset.regionOwner === lineContactAccount.owner;
 
   if (!userId) { window.showToast('請先重新登入後再補完資料', true); return false; }
   if (!name || !phone) { window.showToast('真實姓名與手機號碼必填', true); return false; }
@@ -1093,7 +1145,7 @@ window.saveProfileRegistration = async function(event, options = {}) {
     if (!isCurrent()) return false;
     if (options.island && (!check || check.success === false || check.error || typeof check.isRegistered !== 'boolean')) throw new Error('會員狀態未確認，請稍後重試。');
     const action = check && check.isRegistered ? 'updateUserProfile' : 'registerUser';
-    const saved = await window.fetchAPI(action, payload, true);
+    const saved = await window.fetchAPI(action, { ...payload, ...(saveRegion ? { residenceRegion } : {}) }, true);
     if (!saved || saved.success === false || saved.error) throw new Error(saved?.error || '儲存失敗');
     if (!isCurrent()) return false;
 
@@ -1110,6 +1162,12 @@ window.saveProfileRegistration = async function(event, options = {}) {
       ? refreshed.info
       : { ...(window.currentUser || {}), ...payload, role: window.userRole || 'user' };
     window.applyRegisteredUserSession(info);
+    if (saveRegion && regionInput.value === residenceRegion &&
+        memberLineContactAccount().owner === lineContactAccount.owner) {
+      delete regionInput.dataset.userTouched;
+      regionInput.dataset.regionLoadedFor = lineContactAccount.owner;
+      if (!residenceRegion) assignRegistrationSelection(regionInput, '');
+    }
     try {
       localStorage.setItem('ACTMASTER_USER_' + userId, JSON.stringify({ info, savedAt: Date.now() }));
     } catch (e) {}
@@ -1163,6 +1221,8 @@ window.loadMemberApplicationEmail = async function(input) {
 
 window.editMemberLineContact = editMemberLineContact;
 window.loadMemberLineContact = loadMemberLineContact;
+window.loadMemberResidenceRegion = loadMemberResidenceRegion;
+window.syncProfileRegistrationIndustry = value => setInputValueUnlessTouched('profile-industry', value);
 
 window.submitClaimRegistration = async function() {
   const name = document.getElementById('claim-name').value.trim();

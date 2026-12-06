@@ -57,6 +57,24 @@ test('actual registration submits converted birthday with identity/referral/othe
   }
 });
 
+test('both forms show industry and residence dropdowns, and registration submits selected data', async () => {
+  for (const prefix of ['reg','profile']) {
+    const industry = html.match(new RegExp('<select id="' + prefix + '-industry"[^>]*>([^<]*(?:<option[^>]*>[^<]*</option>)*)</select>'))[1];
+    assert.match(industry, /行銷設計媒體/);
+    assert.match(industry, /<option value="其他行業">其他<\/option>/);
+    const region = html.match(new RegExp('<select id="' + prefix + '-region"[^>]*>([^<]*(?:<option[^>]*>[^<]*</option>)*)</select>'))[1];
+    assert.equal((region.match(/<option/g)||[]).length,24);
+    assert.match(region, /臺北市[\s\S]*連江縣[\s\S]*海外/);
+  }
+  const f = registration('1970-10-21');
+  f.elements['reg-industry'].value = '其他行業';
+  f.elements['reg-region'] = {value:'桃園市'};
+  await f.run();
+  assert.equal(f.calls[0][1].industry,'其他行業');
+  assert.equal(f.calls[0][1].residenceRegion,'桃園市');
+  assert.equal(Object.hasOwn(f.sessions[0],'residenceRegion'),false);
+});
+
 test('invalid input focuses the birthday field without requests or disabling submit', async () => {
   const f = registration('590231'); await f.run();
   assert.equal(f.calls.length, 0);
