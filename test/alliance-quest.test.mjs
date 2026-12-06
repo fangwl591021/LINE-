@@ -73,6 +73,7 @@ test('advisor event matching needs the requested city, day and topic in Taiwan t
     {...upcoming,id:'other-topic',title:'烘焙交流會'},{...upcoming,id:'ended',startsAt:'2026-12-05T02:00:00Z'},
     {...upcoming,id:'wrong-week',startsAt:'2026-12-15T10:00:00+08:00'}];
   assert.deepEqual(findAdvisorActivities(events,'下週臺北市的 AI 創業交流活動',now).map(event=>event.id),['match']);
+  assert.deepEqual(findAdvisorActivities(events,'下週北部 AI 人脈交流',now).map(event=>event.id),['match','other-city']);
   assert.deepEqual(findAdvisorActivities(events,'2026年12月10日 新北 烘焙',now),[]);
   assert.equal(findAdvisorActivities(events,'',now).length,4);
 });
@@ -84,6 +85,7 @@ test('advisor web research requires a verified member, shares a quota across ali
   const source = 'https://www.accupass.com/event/987654';
   const future = new Date(Date.now()+3*86400000).toISOString().slice(0,10);
   const upstream = async (url,options) => {
+    if (url.startsWith('https://www.accupass.com/search')) return new Response(null,{status:503});
     if (!url.startsWith('https://api.openai.com/')) return fetcher(url,options);
     calls++;
     assert.equal(options.headers.Authorization,'Bearer server-only-fixture');
@@ -98,7 +100,8 @@ test('advisor web research requires a verified member, shares a quota across ali
       {type:'web_search_call',status:'completed',action:{sources:[{url:source+'?utm_source=tool'},{url:'https://127.0.0.1/events/1'}]}},
       {type:'message',content:[{type:'output_text',text:[
         row(future,source.replace('www.','')+'?ref=listing'),row(future,source),row('2020-01-01',source),
-        row('2099-02-31',source),row(future,'https://www.accupass.com/event/unseen'),row(future,'https://127.0.0.1/events/1')
+        row('2099-02-31',source),row(future,'https://www.accupass.com/event/unseen'),row(future,'https://127.0.0.1/events/1'),
+        row(future,source).replace('台北市','高雄市')
       ].join('\n')}]}
     ]});
   };
@@ -125,6 +128,7 @@ test('the three common web topics return current public readings without waiting
     <title>生成式 AI 工作坊</title><content type="html">時間：${future} 14:30(+0800)
 地點：台北市</content></entry></feed>`;
   const upstream = async (url,options) => {
+    if (url.startsWith('https://www.accupass.com/search')) return new Response(null,{status:503});
     if (url.includes('ievents.iii.org.tw')) return new Response(page);
     if (url.includes('kktix.com/events.atom')) return new Response(atom);
     assert.ok(!url.includes('api.openai.com'));
@@ -137,6 +141,59 @@ test('the three common web topics return current public readings without waiting
     assert.equal(response.status,200);
     assert.ok((await response.json()).events.some(event=>event.url.includes(source)),query);
   }
+  assert.equal(sql.prepare('SELECT count(*) n FROM partner_onboarding_ai_usage').get().n,0);
+});
+
+test('北部人脈交流 returns matching public ACCUPASS cards without using the AI quota', async t => {
+  const {env,fetcher,sql} = fixture(t);
+  env.OPENAI_API_KEY = 'fixture-key';
+  const date = offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
+  const restaurant = {
+    eventIdNumber:'2611230514031623957339',name:'誠遠商務中心人脈交流餐會',
+    location:'Taipei City',eventPlaceType:'Offline',
+    startDateTime:date(3)+'T10:30:00Z',endDateTime:date(3)+'T13:30:00Z'
+  };
+  const build = (id,fields)=>({...restaurant,eventIdNumber:String(id).padStart(22,'3'),...fields});
+  const rows = [restaurant,
+    build(1,{location:'Kaohsiung City'}),
+    build(2,{name:'音樂會'}),
+    build(3,{name:'取消舉辦：人脈交流'}),
+    build(4,{startDateTime:date(-3)+'T09:00:00Z'}),
+    build(5,{location:'New Taipei City',startDateTime:date(4)+'T10:30:00Z'}),
+    build(6,{isExternalLink:true}),
+    build(7,{isAD:true})];
+  const publicRecord = '7:'+JSON.stringify(['$','Component',null,{children:[
+    '$','Cards',null,{initialSearchedEvents:rows}
+  ]}])+'\n';
+  const split = publicRecord.indexOf('initialSearchedEvents')+8;
+  const markup = [publicRecord.slice(0,split),publicRecord.slice(split)]
+    .map(record=>'<script>self.__next_f.push('+JSON.stringify([1,record])+')</script>').join('');
+  const searches = [];
+  const upstream = async (url,options) => {
+    if (url.includes('ievents.iii.org.tw') || url.includes('kktix.com/events.atom')) return new Response(null,{status:503});
+    if (url.startsWith('https://www.accupass.com/search')) {
+      searches.push(new URL(url).searchParams.get('q'));
+      assert.equal(options.headers.Authorization,undefined);
+      return new Response(markup);
+    }
+    assert.ok(!url.startsWith('https://api.openai.com/'));
+    return fetcher(url,options);
+  };
+  const query = text=>handleAllianceQuest(new Request(path+'/events/web',{
+    method:'POST',headers:{Authorization:'Bearer 1','Content-Type':'application/json'},body:JSON.stringify({query:text})
+  }),env,upstream);
+  const response = await query('北部人脈交流');
+  assert.equal(response.status,200);
+  const body = await response.json();
+  assert.equal(body.partial,false);
+  assert.deepEqual(body.events.map(event=>event.location),['臺北市','新北市']);
+  assert.equal(body.events[0].time,'18:30–21:30');
+  assert.equal(body.events[0].url,'https://www.accupass.com/event/'+restaurant.eventIdNumber);
+  const byDay = await query('北部人脈交流 '+date(4));
+  assert.deepEqual((await byDay.json()).events.map(event=>event.location),['新北市']);
+  const byCity = await query('臺北市人脈交流');
+  assert.deepEqual((await byCity.json()).events.map(event=>event.location),['臺北市']);
+  assert.deepEqual(searches,['北部人脈交流','北部人脈交流 '+date(4),'臺北市人脈交流']);
   assert.equal(sql.prepare('SELECT count(*) n FROM partner_onboarding_ai_usage').get().n,0);
 });
 
