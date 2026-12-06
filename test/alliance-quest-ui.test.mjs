@@ -28,9 +28,9 @@ async function serveMusicFiles(page) {
     const path = new URL(route.request().url()).pathname.slice(1);
     return route.fulfill({contentType:'text/javascript',body:read(path)});
   });
-  await page.route('https://fixture.test/assets/alliance-market-city-gates-v2.mp3',route => route.fulfill({
+  await page.route(/^https:\/\/fixture\.test\/assets\/alliance-market-(?:city-gates-v2|shop-ambience-v1)\.mp3$/,route => route.fulfill({
     contentType:'audio/mpeg',
-    body:readFileSync(new URL('../assets/alliance-market-city-gates-v2.mp3',import.meta.url))
+    body:readFileSync(new URL('..'+new URL(route.request().url()).pathname,import.meta.url))
   }));
 }
 
@@ -224,6 +224,69 @@ test('phone starts shared music and shows the strategist portrait before the gre
   await page.waitForFunction(() => audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
   await journey.getByRole('button',{name:'返回',exact:true}).tap();
   await page.waitForFunction(() => audioInstances[1].paused && !audioInstances[1].getAttribute('src'));
+});
+
+test('the shop street plays its own recorded audio and honors mute, visibility and return', {skip:!playwright}, async t => {
+  const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true});
+  await page.addInitScript(() => {
+    window.audioInstances = [];
+    const NativeAudio = window.Audio;
+    window.Audio = function () {
+      const audio = new NativeAudio();
+      audioInstances.push(audio);
+      return audio;
+    };
+  });
+  await page.route('https://fixture.test/**', route => route.fulfill({
+    contentType:'text/html',
+    body:'<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1">'+entry+'</html>'
+  }));
+  await serveMusicFiles(page);
+  await page.goto('https://fixture.test/');
+  await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.addStyleTag({content:read('css/alliance-market.css')});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-market.js'});
+
+  await page.locator('#alliance-quest-entry').tap();
+  const journey = page.getByRole('dialog',{name:'商盟征途'});
+  await journey.getByRole('button',{name:'商盟集市'}).tap();
+  const market = page.locator('.market-dialog');
+  const credit = market.locator('.market-shop-audio-credit');
+  await credit.waitFor({state:'hidden'});
+  await page.waitForFunction(() => audioInstances[0].currentTime > 0);
+  await market.getByRole('button',{name:'好店街',exact:true}).tap();
+  await market.getByRole('button',{name:'關閉音效'}).waitFor();
+  await credit.waitFor();
+  await page.waitForFunction(() => audioInstances[0].paused && audioInstances[1].currentTime > 0 && !audioInstances[1].paused);
+  assert.match(await page.evaluate(() => audioInstances[1].currentSrc),/alliance-market-shop-ambience-v1\.mp3$/);
+  assert.equal(await page.evaluate(() => audioInstances[1].loop),true);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => audioInstances.every(audio => audio.paused));
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => audioInstances[0].paused && !audioInstances[1].paused);
+
+  await market.getByRole('button',{name:/返回/}).tap();
+  await market.getByRole('button',{name:'關閉配樂'}).waitFor();
+  await credit.waitFor({state:'hidden'});
+  await page.waitForFunction(() => !audioInstances[0].paused && audioInstances[1].paused);
+  await market.getByRole('button',{name:'好店街',exact:true}).tap();
+  await market.getByRole('button',{name:'關閉音效'}).tap();
+  await market.getByRole('button',{name:/返回/}).tap();
+  await market.getByRole('button',{name:'播放配樂'}).waitFor();
+  assert.equal(await page.evaluate(() => audioInstances.length === 2 && audioInstances.every(audio => audio.paused)),true);
+  await market.getByRole('button',{name:/返回/}).tap();
+  await journey.getByRole('button',{name:'返回',exact:true}).tap();
+  await page.waitForFunction(() => audioInstances.every(audio => !audio.getAttribute('src')));
 });
 
 test('my messages shares the unread count, hides zero and clears the previous account', {skip:!playwright}, async t => {

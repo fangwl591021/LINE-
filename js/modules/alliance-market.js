@@ -1,5 +1,5 @@
 import { createChatClient } from './member-chat.js?v=19';
-import { attachAllianceMusic } from './alliance-music.mjs?v=2';
+import { attachAllianceMusic } from './alliance-music.mjs?v=3';
 
 let proactiveCache;
 const HIGH_MATCH_SCORE = 70;
@@ -302,6 +302,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
         <video class="market-shop-motion" loop muted playsinline preload="none" aria-hidden="true"></video>
         <button class="market-shop-motion-toggle" type="button" aria-label="播放好店街動畫" hidden>▶</button>
       </div>
+      <small class="market-shop-audio-credit">叫賣錄音由 <a href="https://openmuseum.tw/muse/digi_object/c5b8fcd90a3f1fce2b1f03398b48f295" target="_blank" rel="noopener noreferrer">吳燦政</a> 採錄 · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> · 剪輯混音</small>
       <section class="market-upload" aria-label="收藏名片上傳" hidden>
         <header><h3>收藏名片</h3><button type="button" data-tutorial-open="collection" aria-haspopup="dialog">操作教學</button></header>
         <div class="market-upload-actions">
@@ -384,6 +385,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     filter = 'all';
     setSearchMode(false);
     title.textContent = '商盟集市';
+    setSoundScene('music');
     teahouse.hidden = true;
     shopScene.hidden = true;
     upload.hidden = true;
@@ -1061,6 +1063,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   }
   function enter(onlyShops) {
     title.textContent = onlyShops ? '好店街' : '名片會館';
+    setSoundScene(onlyShops ? 'street' : 'music');
     teahouse.hidden = onlyShops;
     shopScene.hidden = !onlyShops;
     upload.hidden = onlyShops;
@@ -1128,8 +1131,8 @@ window.openAllianceMarket = function(parent, restored = {}) {
   },{once:true});
   document.body.append(dialog);
   dialog.showModal();
-  attachAllianceMusic(dialog,$('[data-music]'));
   const fromShops = restored.view==='shops' || restored.view==='strategist-shops';
+  const setSoundScene = attachAllianceMusic(dialog,$('[data-music]'),fromShops ? 'street' : 'music');
   if (fromShops || restored.view==='hall' || restored.view==='strategist-hall') {
     if (typeof restored.query==='string') search.value = restored.query.slice(0,60);
     void enter(fromShops).then(() => {
