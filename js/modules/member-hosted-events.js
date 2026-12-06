@@ -82,6 +82,14 @@
   function stopScope(scope){if(!scope)return;scope.closed=true;scope.controllers.forEach(c=>c.abort());scope.cleanups.splice(0).forEach(f=>f());}
   function resetHome(){stopScope(home.request?.scope);stopScope(home.media);home.request=null;home.media=null;home.actor=null;home.records=[];home.status='idle';document.querySelectorAll('[data-home-member-event]').forEach(el=>el.remove());}
   window.getHomeMemberEvents=()=>{let actor;try{actor=login();}catch{resetHome();return [];}if(!homeVisible()||!sameActor(actor,home.actor)){resetHome();return [];}return home.records.filter(e=>!closed(e));};
+  window.readAdvisorMemberEvents=async signal=>{
+    const scope={controllers:new Set(),cleanups:[],closed:false};
+    const stop=()=>stopScope(scope);
+    if(signal?.aborted)throw Error('活動搜尋已取消');
+    signal?.addEventListener('abort',stop,{once:true});
+    try{return (await api('/overview',undefined,scope)).sessions;}
+    finally{signal?.removeEventListener('abort',stop);}
+  };
   window.loadHomeMemberEvents=async({force=false}={})=>{
     let actor;try{actor=login();}catch{resetHome();return [];}
     if(!homeVisible()){resetHome();return [];}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { handleAllianceQuest } from '../worker/alliance-quest.mjs';
+import { findAdvisorActivities } from '../js/modules/alliance-advisor-events.mjs';
 
 const uid = n => 'U'+n.toString(16).padStart(32,'0');
 const path = 'https://line.test/v1/alliance-quest';
@@ -20,6 +21,7 @@ function fixture(t) {
     CREATE TABLE partner_bonus_deal_confirmations(order_id TEXT,recruiter_uid TEXT);
     CREATE TABLE bonus_transactions(order_id TEXT,beneficiary_id TEXT,source_user_id TEXT,bonus_type TEXT,status TEXT,raw_json TEXT);
     CREATE TABLE line_oa_threads(thread_id TEXT,user_id TEXT,source_type TEXT,picture_url TEXT,updated_at TEXT);
+    CREATE TABLE partner_onboarding_ai_usage(actor_uid TEXT PRIMARY KEY,usage_day TEXT,attempts INTEGER,next_allowed_at INTEGER);
   `);
   const add = (id,name,role='user',ref=1,date='2026-12-02') =>
     sql.prepare('INSERT INTO users VALUES (?,?,?,?,?,?,?,?)').run('row-'+id,uid(id),name,role,'餐飲',uid(ref),date,'20261202'+String(id).padStart(3,'0'));
@@ -47,7 +49,8 @@ function fixture(t) {
   function prepare(query,args=[]) {
     return {
       bind(...values) { return prepare(query,values); },
-      async all() { return { success:true, results:sql.prepare(query).all(...args) }; }
+      async all() { return { success:true, results:sql.prepare(query).all(...args) }; },
+      async run() { return { success:true,meta:sql.prepare(query).run(...args) }; }
     };
   }
   const env={ ACTMASTER_DB:{ prepare } };
@@ -60,8 +63,57 @@ function fixture(t) {
   const api = (query='',token='1',method='GET') => handleAllianceQuest(new Request(path+query,{
     method, headers:token ? { Authorization:'Bearer '+token } : {}
   }),env,fetcher);
-  return { sql,add,api };
+  return { sql,add,api,env,fetcher };
 }
+
+test('advisor event matching needs the requested city, day and topic in Taiwan time', () => {
+  const now = Date.parse('2026-12-06T01:00:00Z');
+  const upcoming = {id:'match',title:'AI 創業人脈茶會',startsAt:'2026-12-10T10:00:00+08:00',location:'臺北市大安區'};
+  const events = [upcoming,{...upcoming,id:'other-city',location:'新北市'},
+    {...upcoming,id:'other-topic',title:'烘焙交流會'},{...upcoming,id:'ended',startsAt:'2026-12-05T02:00:00Z'},
+    {...upcoming,id:'wrong-week',startsAt:'2026-12-15T10:00:00+08:00'}];
+  assert.deepEqual(findAdvisorActivities(events,'下週臺北市的 AI 創業交流活動',now).map(event=>event.id),['match']);
+  assert.deepEqual(findAdvisorActivities(events,'2026年12月10日 新北 烘焙',now),[]);
+  assert.equal(findAdvisorActivities(events,'',now).length,4);
+});
+
+test('advisor web research requires a verified member, shares a quota across aliases and renders only sourced upcoming events', async t => {
+  const {env,sql,fetcher} = fixture(t);
+  env.OPENAI_API_KEY = 'server-only-fixture';
+  let calls = 0;
+  const source = 'https://www.accupass.com/event/987654';
+  const future = new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+  const upstream = async (url,options) => {
+    if (!url.startsWith('https://api.openai.com/')) return fetcher(url,options);
+    calls++;
+    assert.equal(options.headers.Authorization,'Bearer server-only-fixture');
+    assert.equal(options.redirect,'manual');
+    const body = JSON.parse(options.body);
+    assert.equal(body.store,false);
+    assert.equal(body.tool_choice,'required');
+    assert.deepEqual(Object.keys(JSON.parse(body.input)).sort(),['query','today']);
+    assert.equal(JSON.parse(body.input).query,'台北創業交流');
+    const base = {title:'創業交流實作',date:future,url:source,location:'台北市',time:'19:00',organizer:'測試主辦',reason:'可與創業者交換經驗。'};
+    return Response.json({status:'completed',output:[
+      {type:'web_search_call',status:'completed',action:{sources:[{url:source},{url:'https://127.0.0.1/events/1'}]}},
+      {type:'message',content:[{type:'output_text',text:JSON.stringify({events:[base,base,
+        {...base,date:'2020-01-01'},{...base,date:'2099-02-31'},{...base,url:'https://www.accupass.com/event/unseen'},
+        {...base,url:'https://127.0.0.1/events/1'}]})}]}
+    ]});
+  };
+  const request = (token,query) => handleAllianceQuest(new Request(path+'/events/web',{
+    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(query)
+  }),env,upstream);
+  assert.equal((await request('expired',{query:'台北創業交流'})).status,401);
+  assert.equal((await request('1',{query:'台北創業交流',memberId:'row-5'})).status,400);
+  const response = await request('11',{query:'台北創業交流 0912-345-678 sample@domain.tw'});
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('Cache-Control'),/no-store/);
+  assert.deepEqual((await response.json()).events.map(event=>event.url),[source]);
+  assert.equal((await request('1',{query:'台北創業交流'})).status,429);
+  assert.equal(calls,1);
+  assert.equal(sql.prepare('SELECT actor_uid FROM partner_onboarding_ai_usage').get().actor_uid,'alliance-event-search:'+uid(1));
+});
 
 test('own referral roster uses canonical scope, sorts full merchants first, and exposes only summaries', async t => {
   const {sql,api} = fixture(t);

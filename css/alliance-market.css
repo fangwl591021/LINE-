@@ -519,14 +519,27 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-strategist-rules h4 { margin:0 0 4px; color:#174131; font-size:15px; }
 .market-strategist-rules ul { margin:0; padding-inline-start:1.3em; }
 .market-strategist-rules li + li { margin-top:2px; }
-.market-advisor-summary,.market-advisor-advice {
+.market-advisor-search,.market-advisor-summary,.market-advisor-advice {
   margin-top:12px;
   padding:12px;
   border:1px solid #d9c299;
   border-radius:12px;
   background:#fff9eb;
 }
-.market-detail > .market-detail-body :is(.market-advisor-summary,.market-advisor-advice) h4 { color:#174131; font-size:17px; }
+.market-detail > .market-detail-body :is(.market-advisor-search,.market-advisor-summary,.market-advisor-advice) h4 { color:#174131; font-size:17px; }
+.market-advisor-search form { padding:0; border:0; }
+.market-advisor-search small { display:block; margin-top:7px; color:#4a5c4e; }
+.market-advisor-search-status:empty,.market-advisor-event-results:empty { display:none; }
+.market-detail > .market-detail-body .market-advisor-search-status { margin:10px 0 0; }
+.market-advisor-event {
+  margin-top:8px;
+  padding:8px 10px;
+  border:1px solid #d9c299;
+  border-radius:9px;
+  background:#fffdf5;
+}
+.market-detail > .market-detail-body .market-advisor-event p { margin:4px 0; }
+.market-advisor-event a { display:inline-flex; align-items:center; min-height:44px; color:#174131; text-decoration:underline; }
 .market-advisor-advice ol { margin:0; padding-inline-start:1.4em; }
 .market-advisor-advice li + li { margin-top:10px; }
 .market-advisor-advice li strong { color:#174131; }
