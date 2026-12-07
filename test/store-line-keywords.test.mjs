@@ -45,18 +45,20 @@ test('only exact child keywords match; other mother keywords stay untouched',()=
  for(const value of ['我要店家專區','儀表板活動','會員分享','推薦好友','我的名片','店 家專區'])assert.equal(shopKeyword(event(value)),'');
  assert.equal(shopKeyword(event('儀錶板',A,{type:'postback'})),'');
 });
-test('廠商專區 sends three private entry links only to a verified full store account',async t=>{
+test('廠商專區 sends private entry links to a verified full store account or administrator',async t=>{
  const f=fixture(t),direct=event(' 廠商專區 ',A),other=event('我要廠商專區',D);
  const group=event('廠商專區',A,{source:{type:'group',userId:A},replyToken:'reply-group'});
  const sent=[];
  const related=[event('廠商專區',B),event('廠商專區',C),event('廠商專區',D),group,direct,direct,other];
  assert.deepEqual(await consumeShopKeywords(related,f.env,async request=>sent.push(request)),[other]);
- assert.equal(sent.length,1);
- assert.equal(sent[0].messages[0].altText,'廠商專區');
- assert.deepEqual(actions(sent[0].messages[0]).map(({label,uri})=>[label,new URL(uri).search]),[
-  ['訂單維護','?shopSection=chat-vendor-orders'],['交易紀錄','?shopSection=chat-vendor-transactions'],
-  ['個別金流設定','?shopSection=chat-vendor-payment'],
- ]);
+ assert.deepEqual(sent.map(message=>message.replyToken),['reply-'+B,'reply-'+A]);
+ for(const {messages:[message]} of sent){
+  assert.equal(message.altText,'廠商專區');
+  assert.deepEqual(actions(message).map(({label,uri})=>[label,new URL(uri).search]),[
+   ['訂單維護','?shopSection=chat-vendor-orders'],['交易紀錄','?shopSection=chat-vendor-transactions'],
+   ['個別金流設定','?shopSection=chat-vendor-payment'],
+  ]);
+ }
 });
 test('777 only replies in a verified private chat and links to the existing full application',async()=>{
  const env={POINT_LIFF_ID:'1660923784-vViMTZ1y'};

@@ -1134,7 +1134,7 @@
         const module=await import('./shop-product-checkout.js?v=2');
         if(version===epoch)await module.mountProductCheckout(content,productId,()=>version===epoch,qrToken);
       }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
-        if(!['store','店長'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用已開通雙向完整版的帳號登入');
+        if(!['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用雙向完整版或總管帳號登入');
         pageKind('commerce');
         const version=++epoch,module=await import('./store-commerce.js?v=11&orderDetail=1');
         if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});

@@ -1,5 +1,5 @@
 // Child-owned, display-only LINE keywords. Called only after signature verification.
-import {RETAIL_ROLES,storePlanForRole} from '../js/modules/store-cooperation-plans.mjs';
+import {RETAIL_ROLES,storePlanForRole,canAccessOwnVendorPortal} from '../js/modules/store-cooperation-plans.mjs';
 import {readAdminOverviewCounts} from './admin-overview-counts.mjs';
 import {storeChatOnboarding} from './store-chat-onboarding.mjs';
 const merchantRoles=RETAIL_ROLES;
@@ -115,7 +115,7 @@ export async function buildShopKeywordMessage(event,env,now){
   if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
   const db=env.ACTMASTER_DB;
   const rows=(await db.prepare('SELECT role FROM users WHERE line_id=? LIMIT 2').bind(event.source.userId).all()).results;
-  if(rows?.length!==1||storePlanForRole(rows[0].role).id!=='full')return null;
+  if(rows?.length!==1||!canAccessOwnVendorPortal(rows[0].role))return null;
   return card('廠商專區',['管理自己的店家訂單、交易與 SHOPLINE Payments 金流。'],[
    action('訂單維護',link(env,'chat-vendor-orders')),
    action('交易紀錄',link(env,'chat-vendor-transactions')),

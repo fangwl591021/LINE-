@@ -75,6 +75,38 @@ test('廠商金流 independently encrypts credentials and enforces shop and vers
  assert.equal((await f.call('/quote',f.cart(cardInput))).status,409);
 });
 
+test('administrator can maintain own store orders and payment settings while using the same ownership boundary',async t=>{
+ const f=await cardFixture(t);
+ const otherOrder=(await f.order(cardInput)).order;
+ await f.call('/shopline/start',{order_id:otherOrder.id});
+ f.sql.prepare("UPDATE users SET role='admin' WHERE line_id=?").run(C);
+ f.sql.exec(`INSERT INTO store_commerce_settings VALUES('shop-2',1,'測試','004','123456','測試',0,0,1,'now');
+  INSERT INTO store_shop_products(id,shop_id,title,price_cents,redeem_type,redeem_value,status,purchase_mode,updated_at,request_key)
+    VALUES('p2','shop-2','總管商品',10000,'none',0,'active','online','now','p2');`);
+ const ownCart={shop_id:'shop-2',items:[{id:'p2',quantity:1}],points_used:0};
+ const ownOrder=(await f.order(ownCart)).order;
+ const routedSettings=(await f.call('/shopline/settings?shop=shop',null,C)).settings;
+ assert.equal(routedSettings.shop_id,'shop-2');
+ assert.equal(routedSettings.merchant_id,'');
+ assert.equal((await f.call('/shopline/settings?shop=shop',configCard,C)).status,409);
+ const settingsInput={...configCard,merchant_id:'Admin-Own',shop_id:'shop'};
+ const saved=await f.call('/shopline/settings?shop=shop',settingsInput,C);
+ assert.equal(saved.status,200,saved.error);
+ assert.equal(saved.settings.shop_id,'shop-2');
+ assert.equal(saved.settings.checkout_enabled,false);
+ assert.equal((await f.call('/payment-options?shop_id=shop-2')).payments.includes('SHOPLINE'),false);
+ assert.equal((await f.call('/quote',f.cart({...cardInput,...ownCart}))).status,409);
+ assert(!JSON.stringify(saved).includes(configCard.api_key));
+ assert.equal((await f.call('/shopline/settings',null,A)).settings.merchant_id,configCard.merchant_id);
+ assert.deepEqual((await f.call('/orders?scope=merchant&shop=shop',null,C)).orders.map(order=>order.id),[ownOrder.id]);
+ assert.equal((await f.call('/orders/detail?scope=merchant&order_id='+otherOrder.id,null,C)).status,404);
+ assert.equal((await f.call('/shopline/transactions?shop=shop',null,C)).transactions.length,0);
+ f.sql.prepare("UPDATE users SET role='總管' WHERE line_id=?").run(C);
+ const reopened=await f.call('/shopline/settings',null,C);
+ assert.equal(reopened.settings.merchant_id,'Admin-Own');
+ assert.equal((await f.call('/shopline/settings',{...settingsInput,version:1,enabled:false,api_key:'',sign_key:''},C)).settings.enabled,false);
+});
+
 test('card checkout uses verified points and net cash, never creates two sessions or cross-shop records',async t=>{
  const f=await cardFixture(t);
  const quote=await f.call('/quote',f.cart(cardInput));

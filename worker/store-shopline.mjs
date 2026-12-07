@@ -1,4 +1,4 @@
-import {storePlanForRole,retailRoleSql} from '../js/modules/store-cooperation-plans.mjs';
+import {storePlanForRole,retailRoleSql,canAccessOwnVendorPortal,vendorRoleSql} from '../js/modules/store-cooperation-plans.mjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -46,9 +46,9 @@ async function decrypt(env,account) {
     await encryptionKey(env,'decrypt'),unbase64(cipher));
   return JSON.parse(decoder.decode(bytes));
 }
-function latestAccount(db,shop,owner) {
+function latestAccount(db,shop,owner,forCheckout=false) {
   return statement(db,`SELECT a.* FROM store_shopline_accounts a JOIN store_shop_stores s ON s.id=a.shop_id
-    JOIN users u ON u.line_id=s.owner_uid WHERE a.shop_id=? AND s.owner_uid=? AND ${fullRole}
+    JOIN users u ON u.line_id=s.owner_uid WHERE a.shop_id=? AND s.owner_uid=? AND ${forCheckout?fullRole:vendorRoleSql()}
     AND a.owner_uid=s.owner_uid AND a.version=(SELECT MAX(version) FROM store_shopline_accounts WHERE shop_id=s.id)`,shop,owner).first();
 }
 export async function publicStoreShortLink(request,db,code) {
@@ -66,7 +66,7 @@ export async function publicStoreShortLink(request,db,code) {
 }
 export async function checkoutAccount(db,env,shop) {
   if (!encryptionReady(env) || !providerOrigins[env.STORE_SHOPLINE_CHECKOUT_ENV]) return null;
-  const account=await latestAccount(db,shop.id,shop.owner_uid);
+  const account=await latestAccount(db,shop.id,shop.owner_uid,true);
   return activeCard(env,account)?account:null;
 }
 export function accountVersionGuard(db,shop,version) {
@@ -74,7 +74,7 @@ export function accountVersionGuard(db,shop,version) {
 }
 
 export async function merchantShopline(db,env,user,shop,data) {
-  if (storePlanForRole(user.role).id!=='full') reject('僅雙向完整版店家可維護個別金流',403);
+  if (!canAccessOwnVendorPortal(user.role)) reject('僅雙向完整版店家與總管可維護本人店家的金流',403);
   const latestVersion=async()=>((await statement(db,'SELECT COALESCE(MAX(version),0) AS version FROM store_shopline_accounts WHERE shop_id=?',shop.id).first()).version);
   if (data) {
     const prior=await latestAccount(db,shop.id,user.line_id);
@@ -90,7 +90,7 @@ export async function merchantShopline(db,env,user,shop,data) {
     const credentials=await encrypt(env,account,secrets);
     const result=await statement(db,`INSERT INTO store_shopline_accounts (shop_id,owner_uid,version,environment,merchant_id,credentials,enabled,created_at)
       SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
-       WHERE s.id=? AND s.owner_uid=? AND ${fullRole})
+       WHERE s.id=? AND s.owner_uid=? AND ${vendorRoleSql()})
       AND COALESCE((SELECT MAX(version) FROM store_shopline_accounts WHERE shop_id=?),0)=?
       AND NOT EXISTS(SELECT 1 FROM store_shopline_accounts WHERE environment=? AND merchant_id=? AND (shop_id!=? OR owner_uid!=?))`,
       shop.id,user.line_id,version,account.environment,account.merchant_id,credentials,Number(data.enabled),new Date().toISOString(),
@@ -101,18 +101,18 @@ export async function merchantShopline(db,env,user,shop,data) {
   return {
     shop_id:shop.id,shop_name:shop.name,merchant_id:account?.merchant_id||'',version:account?.version??await latestVersion(),
     environment:account?.environment||'production',enabled:!!account?.enabled,key_configured:!!account,
-    setup_available:encryptionReady(env),checkout_enabled:activeCard(env,account),
+    setup_available:encryptionReady(env),checkout_enabled:storePlanForRole(user.role).id==='full'&&activeCard(env,account),
   };
 }
 
 export async function merchantTransactions(db,user,shop,page) {
-  if (storePlanForRole(user.role).id!=='full') reject('僅雙向完整版店家可查詢交易紀錄',403);
+  if (!canAccessOwnVendorPortal(user.role)) reject('僅雙向完整版店家與總管可查詢本人店家的交易',403);
   const {results}=await statement(db,`SELECT p.order_id,p.state,p.trade_id,p.session_id,p.created_at,p.updated_at,
     o.total_cents,o.received_cents,a.environment FROM store_shopline_orders p
     JOIN store_commerce_orders o ON o.id=p.order_id JOIN store_shop_stores s ON s.id=p.shop_id
     JOIN users u ON u.line_id=s.owner_uid
     JOIN store_shopline_accounts a ON a.shop_id=p.shop_id AND a.version=p.account_version
-    WHERE p.shop_id=? AND s.owner_uid=? AND ${fullRole}
+    WHERE p.shop_id=? AND s.owner_uid=? AND ${vendorRoleSql()}
     ORDER BY p.created_at DESC,p.order_id DESC LIMIT 21 OFFSET ?`,shop.id,user.line_id,page*20).all();
   return {transactions:results.slice(0,20),has_more:results.length>20,page};
 }

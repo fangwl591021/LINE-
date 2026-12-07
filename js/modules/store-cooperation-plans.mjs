@@ -2,6 +2,9 @@
 export const RETAIL_ROLES = Object.freeze(['store','店長','admin','總管','redeem','扣點用戶']);
 export const ADMIN_ROLES = Object.freeze(['admin','總管']);
 export const FULL_ROLES = Object.freeze(['store','店長']);
+const STORE_VENDOR_ROLES = [...FULL_ROLES,...ADMIN_ROLES];
+export const canAccessOwnVendorPortal = role => STORE_VENDOR_ROLES.includes(String(role||'').trim().toLowerCase());
+export const vendorRoleSql = (column='u.role') => `lower(trim(${column})) IN (${STORE_VENDOR_ROLES.map(role=>"'"+role+"'").join(',')})`;
 const plans = Object.freeze({
   reward: Object.freeze({id:'reward',label:'贈點單位',annualFee:0,annualFeeWithTax:0,canGive:true,canRedeem:false,canManage:false,canOnline:false,canPickup:false,productLimit:0}),
   redeem: Object.freeze({id:'redeem',label:'折抵店家',annualFee:0,annualFeeWithTax:0,canGive:false,canRedeem:true,canManage:true,canOnline:true,canPickup:false,productLimit:1}),
