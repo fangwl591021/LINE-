@@ -40,7 +40,7 @@ test('invite leaderboard opens inside My Quest on a narrow phone, retries and ex
     attempts++;
     assert.equal(route.request().headers().authorization,'Bearer alliance-token');
     if(attempts===1)return route.fulfill({status:503,json:{error:'Unavailable'}});
-    return route.fulfill({json:{items:Array.from({length:10},(_,i)=>({rank:i+1,name:'合成會員 '+(i+1),invites:100-i}))}});
+    return route.fulfill({json:{myInviteCount:3,items:Array.from({length:10},(_,i)=>({rank:i+1,name:'合成會員 '+(i+1),invites:100-i}))}});
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(()=>{
@@ -59,6 +59,7 @@ test('invite leaderboard opens inside My Quest on a narrow phone, retries and ex
   assert.equal(await board.evaluate(el=>el.previousElementSibling.querySelector('h3').textContent),'我的合作戰績');
   const rows=board.locator('li');
   assert.equal(await rows.count(),3);
+  assert.match(await board.locator('.invite-leaderboard-personal').innerText(),/我的成功邀約[\s\S]*3 人/);
   assert.match(await rows.first().innerText(),/合成會員 1[\s\S]*100 人/);
   await board.getByRole('button',{name:'展開排行榜'}).tap();
   assert.equal(await rows.count(),10);
@@ -90,7 +91,8 @@ test('homepage also displays the invite leaderboard without opening Alliance Que
   await page.route('**/v1/alliance-quest/invite-leaderboard',route=>{
     assert.equal(route.request().headers().authorization,'Bearer home-token');
     reads++;
-    return route.fulfill({json:{items:Array.from({length:4},(_,i)=>({rank:i+1,name:'首頁會員 '+(i+1),invites:10-i}))}});
+    const items=reads===1?Array.from({length:4},(_,i)=>({rank:i+1,name:'首頁會員 '+(i+1),invites:10-i})):[];
+    return route.fulfill({json:{myInviteCount:15,items}});
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(()=>{
@@ -108,8 +110,13 @@ test('homepage also displays the invite leaderboard without opening Alliance Que
   assert.equal(await board.locator('li').count(),3);
   await board.getByRole('button',{name:'展開排行榜'}).tap();
   assert.equal(await board.locator('li').count(),4);
-  await page.locator('#page-home').evaluate(el=>el.classList.add('hidden'));
+  const home=page.locator('#page-home');
+  await home.evaluate(el=>el.classList.add('hidden'));
   assert.equal(await board.locator('li').count(),0);
+  await home.evaluate(el=>el.classList.remove('hidden'));
+  await board.scrollIntoViewIfNeeded();
+  await board.getByText('目前沒有符合公開條件的排名。').waitFor();
+  assert.match(await board.locator('.invite-leaderboard-personal').innerText(),/我的成功邀約[\s\S]*15 人/);
 });
 
 async function serveMusicFiles(page) {

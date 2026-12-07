@@ -43,7 +43,7 @@
       near=entry.isIntersecting;
       if(near&&!board&&visible()){
         try{
-          const {mountInviteLeaderboard}=await import('./invite-leaderboard.mjs?v=1');
+          const {mountInviteLeaderboard}=await import('./invite-leaderboard.mjs?v=2');
           board??=mountInviteLeaderboard(panel,()=>window.liff?.isLoggedIn?.()?window.liff.getAccessToken?.():'');
         }catch{
           panel.querySelector('[role="status"]').textContent='排行榜暫時無法載入。';

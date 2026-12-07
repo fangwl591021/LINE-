@@ -14,9 +14,10 @@ function fixture(t) {
     CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT,role TEXT,industry TEXT,referrer_id TEXT,member_joined_at TEXT,member_number TEXT);
     CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
     CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
+    CREATE TABLE member_chat_preferences(member_id TEXT,accepting INTEGER);
     CREATE TABLE card_contacts(row_id TEXT,line_id TEXT,profile_user_id TEXT,owner_user_id TEXT,
       source_type TEXT,visibility TEXT,pool_eligible INT,ai_review_status TEXT,archived_at TEXT,merged_into_row_id TEXT,updated_at TEXT,
-      name TEXT,english_name TEXT);
+      name TEXT,english_name TEXT,company_name TEXT,title TEXT,custom_config TEXT,tags TEXT,services TEXT);
     CREATE TABLE store_shop_stores(id TEXT,name TEXT,owner_uid TEXT,status TEXT,updated_at TEXT);
     CREATE TABLE orders(order_id TEXT,paid_at TEXT,payment_status TEXT,order_type TEXT,buyer_id TEXT DEFAULT '');
     CREATE TABLE partner_bonus_deal_confirmations(order_id TEXT,recruiter_uid TEXT);
@@ -39,7 +40,7 @@ function fixture(t) {
   add(15,'舊直接推薦','user',11);
   sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active')").run(uid(11),uid(1));
   sql.exec("INSERT INTO member_chat_blocks VALUES ('row-6','row-1')");
-  const card = sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile',?,1,'passed','','','2026-12-01','','')");
+  const card = sql.prepare("INSERT INTO card_contacts(row_id,line_id,profile_user_id,owner_user_id,source_type,visibility,pool_eligible,ai_review_status,archived_at,merged_into_row_id,updated_at,name,english_name) VALUES (?,?,'','','self_profile',?,1,'passed','','','2026-12-01','','')");
   card.run('public-card',uid(2),'public');
   card.run('private-card',uid(3),'private');
   sql.prepare("INSERT INTO store_shop_stores VALUES ('shop1','公開茶坊',?,'active','2026-12-01')").run(uid(2));
@@ -70,8 +71,11 @@ function fixture(t) {
 test('invite leaderboard counts direct verified invitations and displays only published names and scores', async t => {
   const {add,api,sql}=fixture(t);
   const endpoint='/invite-leaderboard';
-  const publish=sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile','public',1,'passed','','','2026-12-02',?,'')");
-  publish.run('p1',uid(1),'公開邀約者');
+  const publish=sql.prepare("INSERT INTO card_contacts(row_id,line_id,source_type,visibility,pool_eligible,ai_review_status,updated_at,name) VALUES (?,?,'self_profile','public',0,'pending','2026-12-02',?)");
+  add(11,'邀約者的舊帳號','user',0);
+  sql.prepare('UPDATE users SET row_id=? WHERE line_id=?').run(uid(111),uid(11));
+  add(16,'舊帳號資料列的直邀','user',111);
+  publish.run('p1',uid(111),'公開邀約者');
   publish.run('p2',uid(2),'公開店家');
   publish.run('p6',uid(6),'已封鎖');
   publish.run('p20',uid(20),'同分會員');
@@ -90,9 +94,10 @@ test('invite leaderboard counts direct verified invitations and displays only pu
   const response=await api(endpoint);
   assert.equal(response.status,200);
   assert.match(response.headers.get('Cache-Control'),/private, no-store/);
-  const {items}=await response.json();
+  const {items,myInviteCount}=await response.json();
+  assert.equal(myInviteCount,5);
   assert.deepEqual(items,[
-    {name:'公開邀約者',invites:4,rank:1},
+    {name:'公開邀約者',invites:5,rank:1},
     {name:'公開店家',invites:2,rank:2},
     {name:'同分會員',invites:2,rank:2},
     {name:'第三組會員',invites:1,rank:4},
@@ -100,6 +105,8 @@ test('invite leaderboard counts direct verified invitations and displays only pu
   assert.equal((await (await api()).json()).self.referrals,items[0].invites);
   sql.prepare("UPDATE card_contacts SET visibility='private' WHERE row_id='p1'").run();
   assert.equal((await (await api(endpoint)).json()).items.some(row=>row.name==='公開邀約者'),false);
+  sql.prepare("UPDATE card_contacts SET visibility='private'").run();
+  assert.deepEqual(await (await api(endpoint)).json(),{myInviteCount:5,items:[]});
 });
 
 test('advisor event matching needs the requested city, day and topic in Taiwan time', () => {

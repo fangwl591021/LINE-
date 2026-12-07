@@ -227,6 +227,8 @@
 .invite-leaderboard-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:2px 8px; margin:0 0 8px; }
 .invite-leaderboard-heading h3 { margin:0; color:#173d30; font-size:16px; font-weight:800; }
 .invite-leaderboard-heading span,.invite-leaderboard-status { color:#526052; font-size:13px; }
+.invite-leaderboard-personal { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:0 0 6px; padding:5px 8px; border-radius:7px; background:#f6ecd2; color:#174c38; font-size:13px; }
+.invite-leaderboard-personal strong { font-size:15px; font-variant-numeric:tabular-nums; }
 .invite-leaderboard ol { margin:0; padding:0; list-style:none; }
 .invite-leaderboard li { display:grid; grid-template-columns:1.7rem minmax(0,1fr) auto; align-items:center; gap:7px; min-height:37px; padding:4px 0; border-top:1px solid #e5d6b8; font-size:13px; }
 .invite-leaderboard li span { overflow-wrap:anywhere; }
