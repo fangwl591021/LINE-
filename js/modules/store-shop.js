@@ -420,7 +420,6 @@
       const version=++epoch; alert.textContent=''; content.innerHTML='<p role="status">載入店面中…</p>';
       const result=await api(`?shop=${encodeURIComponent(id)}`); if(version!==epoch||!initialProductCurrent()) return;
       const s=result.shop;
-      if (onStoreReady && (s?.id!==id || s.status!=='active')) throw Error('這家店目前無法走訪，請返回棋盤選擇其他店家。');
       viewedShop=s;viewedProducts=result.products;
       if(s.merchant_enabled===0)root.querySelector('.shop-notice').hidden=true;
       if(s.listing_only===1){
@@ -1119,7 +1118,12 @@
         const opened=await view(id);
         if(!initialProductCurrent())return;
         if(onStoreReady){
-          if(opened) onStoreReady(opened.id);
+          if(!opened)return;
+          if(opened.id!==id || opened.status!=='active'){
+            content.replaceChildren();
+            throw Error('這家店目前無法走訪，請返回棋盤選擇其他店家。');
+          }
+          onStoreReady(opened.id);
           return;
         }
         const params=window.readActmasterInitialParams?.()||sourceParams();

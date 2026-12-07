@@ -238,7 +238,7 @@ test('the three-city trade mission visits two distinct rendered shops and return
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true});
+  const page = await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true,reducedMotion:'no-preference'});
   const basePerson = { industry:'餐飲',joinedAt:'2026-12-01',full:false,referrals:0,fullReferrals:0,creditedDeals:0 };
   const payload = {
     self:{...basePerson,name:'我的測試帳號',memberNumber:'20261202001',full:true,shop:'我的示例店',referrals:3,fullReferrals:2,creditedDeals:1},
@@ -300,11 +300,12 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   await page.getByText('2,368 人',{exact:true}).waitFor();
   await page.getByText('商盟總人口數',{exact:true}).waitFor();
+  await page.bringToFront();
   await page.locator('.alliance-battle-map').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const map = document.querySelector('.alliance-battle-map');
     return map?.getContext('2d').getImageData(0,0,map.width,map.height).data.some((value,index)=>index%4===3 && value>0);
-  });
+  },null,{polling:150});
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.locator('.alliance-battle-map').waitFor({state:'hidden'});
   await page.emulateMedia({reducedMotion:'no-preference'});
