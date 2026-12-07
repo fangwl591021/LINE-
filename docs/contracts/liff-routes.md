@@ -181,6 +181,11 @@
 - 驗簽 follow 事件與登入可能先後抵達；事件 inbox 在 migration 0086 建立，依伺服器簽發的 challenge 時間及事件核對。先加好友但 webhook 尚未到達、LINE 缺少可確認事件、歷史資料不足或儲存故障時，不能宣稱已完成獎勵。現有 reply owner、會員與點數去重規則不變。
 - D1 migration 與邀請流程已發布；本機模擬的 OAuth state 不能證明 LINE 實機必定保留參數，真人 LINE 裝置與實際獎勵入帳仍須分別驗證。
 
+### 點數通首頁網域
+
+- `line.smartmenu.tw` 透過獨立的公開前端 Worker 讀取 GitHub Pages 正式版。支援新根路徑及舊 `/LINE-/` 路徑，兩者讀取同一持續發布來源。舊 GitHub Pages 網址繼續有效。
+- 只讀取公開網站的 HTML、JavaScript、CSS、資料與靜態媒體。使用者的查詢參數、Cookie 及授權標頭留在目前網站，API 呼叫沿用原 Worker。切換 LIFF Endpoint 只限已核對的點數通主應用，原本 LINE Login 頻道及功能參數延續使用。
+
 ### `net`
 
 用途：租戶或網路區域標記。
