@@ -51,7 +51,10 @@ body.home-page:not(.business-home-v2-active) #home-primary-shortcuts {order:4}
 body.home-page:not(.business-home-v2-active) #page-home>.home-teaching-row,
 body.home-page:not(.business-home-v2-active) #home-recent-activity {order:5}
 body.home-page:not(.business-home-v2-active) #home-ai-services {order:6}
+body.home-page:not(.business-home-v2-active) #home-invite-leaderboard,
 body.home-page:not(.business-home-v2-active) #home-feature-section {order:7}
+#home-invite-leaderboard li {border-color:#e5eee8}
+#home-invite-leaderboard .invite-leaderboard-action {background:#f3f9f6;border-color:#b7d4c9}
 .home-shop-categories {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(76px,1fr);gap:6px;overflow-x:auto;margin:9px 10px 0;padding:7px;background:#fff;border:1px solid #eaf0f6;border-radius:18px;scrollbar-width:thin}
 .home-shop-categories button {min-height:70px;border-radius:14px;background:#f5f0ff;color:#123147;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px}
 .home-shop-categories button:nth-child(6n+1) {background:#fff5eb}.home-shop-categories button:nth-child(6n+2){background:#fff0f7}.home-shop-categories button:nth-child(6n+3){background:#eaf5ff}.home-shop-categories button:nth-child(6n+4){background:#ebfaf5}.home-shop-categories button:nth-child(6n+5){background:#fff5e7}
