@@ -29,6 +29,11 @@ export async function serveLineWeb(request, fetcher = fetch) {
   const url = new URL(request.url);
   if (url.origin !== `https://${homeHost}`) return errorResponse(request, 404, '找不到頁面。');
   if (!['GET', 'HEAD'].includes(request.method)) return errorResponse(request, 405, '不支援此請求。', {Allow: 'GET, HEAD'});
+  if (url.pathname === '/.well-known/points-pass-liff-home') {
+    return new Response(null, {status: 204, headers: {
+      'Access-Control-Allow-Origin': 'https://fangwl591021.github.io', 'Cache-Control': 'no-store',
+    }});
+  }
   const file = publicFile(url.pathname);
   if (!file) return errorResponse(request, 404, '找不到頁面。');
   if (url.pathname === '/LINE-') {

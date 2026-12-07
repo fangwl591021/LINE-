@@ -1476,6 +1476,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="js/legacy-liff-home.js?v=1"></script>
   <script src="https://static.line-scdn.net/liff/edge/versions/2.31.2/sdk.js"></script>
   <script src="js/modules/admin-annual-order-search.js?v=1"></script>
   <script>
@@ -4465,6 +4466,7 @@
       const errorActions = document.getElementById('error-actions');
 
       try {
+        if (typeof window.redirectLegacyPointsPassHome === 'function' && await window.redirectLegacyPointsPassHome(LIFF_ID)) return;
         if (typeof window.initActmasterLiff === 'function') {
           await window.initActmasterLiff(LIFF_ID);
         } else {

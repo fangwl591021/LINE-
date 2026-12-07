@@ -159,6 +159,7 @@ window.initActmasterLiff = async function(liffId, options = {}) {
   const id = String(liffId || window.LIFF_ID || '').trim();
   if (!id) throw new Error('Missing LIFF ID');
   if (!window.liff) throw new Error('LINE LIFF SDK 尚未載入');
+  if (typeof window.redirectLegacyPointsPassHome === 'function' && await window.redirectLegacyPointsPassHome(id)) return false;
 
   if (window.__actmasterLiffInit.promise && window.__actmasterLiffInit.liffId === id) {
     return window.__actmasterLiffInit.promise;

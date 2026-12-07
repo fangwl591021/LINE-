@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {serveLineWeb} from '../worker/line-web-entry.mjs';
 
 const home='https://line.smartmenu.tw';
@@ -64,4 +66,46 @@ test('proxy confines reads to published project assets and does not follow upstr
   const redirect=await serveLineWeb(new Request(home+'/'),async()=>new Response(null,{status:302,headers:{Location:'https://outside.invalid/'}}));
   assert.equal(redirect.status,502);
   assert.equal(redirect.headers.get('location'),null);
+});
+
+test('cutover marker is public, uncached and local to the new origin',async()=>{
+  const response=await serveLineWeb(new Request(home+'/.well-known/points-pass-liff-home',{method:'HEAD'}),()=>{
+    throw Error('unexpected upstream request');
+  });
+  assert.equal(response.status,204);
+  assert.equal(response.headers.get('access-control-allow-origin'),'https://fangwl591021.github.io');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+});
+
+test('old homepage bookmarks preserve invite parameters after cutover and leave SDK callbacks in place',async()=>{
+  const script=readFileSync(new URL('../js/legacy-liff-home.js',import.meta.url),'utf8');
+  function fixture(href,status=204){
+    const calls=[],navigations=[];
+    const window={location:{href,replace:url=>navigations.push(url)}};
+    vm.runInNewContext(script,{window,URL,AbortController,setTimeout,clearTimeout,fetch:async(url,init)=>{
+      calls.push(url);
+      assert.equal(init.credentials,'omit');
+      return {status};
+    }});
+    return {open:id=>window.redirectLegacyPointsPassHome(id||'1660923784-vViMTZ1y'),calls,navigations};
+  }
+  const old=fixture(pages+'?ref=fixture&net=admin&friend_referral_challenge=fixture');
+  assert.equal(await old.open(),true);
+  assert.deepEqual(old.navigations,[home+'/?ref=fixture&net=admin&friend_referral_challenge=fixture']);
+  const admin=fixture(pages+'admin.html?tab=bonus');
+  assert.equal(await admin.open(),true);
+  assert.deepEqual(admin.navigations,[home+'/admin.html?tab=bonus']);
+  const before=fixture(pages,404);
+  assert.equal(await before.open(),false);
+  for (const path of ['?liff.state=fixture','?code=fixture','?liffRedirectUri=fixture','#access_token=fixture']) {
+    const callback=fixture(pages+path);
+    assert.equal(await callback.open(),false);
+    assert.deepEqual(callback.calls,[]);
+  }
+  const nfc=fixture(pages+'?nfcAct=fixture');
+  assert.equal(await nfc.open('1660923784-cOH9Hvsv'),false);
+  assert.deepEqual(nfc.calls,[]);
+  const newSite=fixture(home+'/');
+  assert.equal(await newSite.open(),false);
+  assert.deepEqual(newSite.calls,[]);
 });

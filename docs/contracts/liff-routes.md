@@ -185,6 +185,7 @@
 
 - `line.smartmenu.tw` 透過獨立的公開前端 Worker 讀取 GitHub Pages 正式版。支援新根路徑及舊 `/LINE-/` 路徑，兩者讀取同一持續發布來源。舊 GitHub Pages 網址繼續有效。
 - 只讀取公開網站的 HTML、JavaScript、CSS、資料與靜態媒體。使用者的查詢參數、Cookie 及授權標頭留在目前網站，API 呼叫沿用原 Worker。切換 LIFF Endpoint 只限已核對的點數通主應用，原本 LINE Login 頻道及功能參數延續使用。
+- LINE Developers 切換完成後，前端 Worker 的 `/.well-known/points-pass-liff-home` 回應 204。原點數通首頁與管理入口在普通開啟時帶原查詢參數到新網域。已有 OAuth／LIFF 回呼資料及非主 LIFF 入口沿用原處理流程。
 
 ### `net`
 

@@ -3229,8 +3229,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.LoginBootstrap?.initPromise) {
       const initialized = await window.LoginBootstrap.initPromise;
       if (!initialized.ok) throw initialized.error;
+      if (initialized.value === false) return;
     } else if (typeof window.initActmasterLiff === 'function') {
-      await window.initActmasterLiff(LIFF_ID, { withLoginOnExternalBrowser: true });
+      if (await window.initActmasterLiff(LIFF_ID, { withLoginOnExternalBrowser: true }) === false) return;
     } else {
       await liff.init({ liffId: LIFF_ID });
     }
