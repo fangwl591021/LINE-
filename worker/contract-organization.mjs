@@ -1,6 +1,39 @@
 import {ShopError} from './store-shop.mjs';
 
 const MAX_NODES = 240;
+const ORGANIZATION_VIEWER_NUMBER = '20260514001';
+const CURRENT_NUMBERED_MEMBER = `
+  length(u.line_id)=33 AND substr(u.line_id,1,1)='U' AND lower(substr(u.line_id,2)) NOT GLOB '*[^0-9a-f]*'
+  AND length(u.member_number)>=11 AND u.member_number NOT GLOB '*[^0-9]*'
+  AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=u.line_id)`;
+
+async function membersByNumber(db, number) {
+  const {results} = await db.prepare(`SELECT u.line_id FROM users u
+    WHERE u.member_number=? AND ${CURRENT_NUMBERED_MEMBER} LIMIT 2`).bind(number).all();
+  return results;
+}
+
+export async function canBrowseContractOrganizations(viewer) {
+  const members = await membersByNumber(viewer.db, ORGANIZATION_VIEWER_NUMBER);
+  return members.length === 1 && members[0].line_id === viewer.uid;
+}
+
+export async function contractOrganizationTarget(db, number) {
+  const members = await membersByNumber(db, number);
+  if (members.length > 1) throw new ShopError('這個會員編號對應多個帳號，請聯絡管理員',409);
+  if (!members.length) throw new ShopError('查不到這位會員',404);
+  return members[0].line_id;
+}
+
+export async function searchContractOrganizationMembers(db, query) {
+  const {results} = await db.prepare(`
+    SELECT COALESCE(NULLIF(TRIM(u.name),''),'會員') AS name,u.member_number AS memberNumber
+    FROM users u WHERE (u.member_number=?1 OR instr(lower(u.name),lower(?1))>0)
+      AND ${CURRENT_NUMBERED_MEMBER}
+    ORDER BY (u.member_number=?1) DESC,(lower(u.name)=lower(?1)) DESC,u.name,u.member_number
+    LIMIT 12`).bind(query).all();
+  return results;
+}
 
 // Only signed, approved applications and verified paper/electronic enrollments
 // establish an edge. Conflicting sponsors require review outside this view.

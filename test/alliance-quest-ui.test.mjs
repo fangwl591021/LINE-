@@ -102,6 +102,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.equal(await mine.getAttribute('aria-pressed'),'true');
   await page.getByText('2,368 人',{exact:true}).waitFor();
   await page.getByText('商盟總人口數',{exact:true}).waitFor();
+  await page.locator('.alliance-battle-map').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const map = document.querySelector('.alliance-battle-map');
     return map?.getContext('2d').getImageData(0,0,map.width,map.height).data.some((value,index)=>index%4===3 && value>0);

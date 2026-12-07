@@ -34,10 +34,45 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
   await page.locator('dialog select').selectOption('5');
   await page.waitForFunction(()=>document.querySelector('dialog .org-person strong')?.textContent==='本人');
   assert.equal(urls.at(-1).searchParams.get('depth'),'5');assert.equal(urls.at(-1).searchParams.has('target'),false);
+  assert.equal(await page.getByRole('button',{name:'搜尋會員'}).isVisible(),false);
   await page.getByText('關閉 ×').click();await page.locator('dialog').waitFor({state:'detached'});
   await page.evaluate(()=>window.ContractOrganization.render(document.querySelector('main'),{target:'fixture',depth:2}));
   assert.equal(urls.at(-1).pathname,'/v1/partner-applications/admin/organization');
   assert.equal(urls.at(-1).searchParams.get('target'),'fixture');
+
+  const first='20261001001', second='20261001002';
+  const people={
+    [first]:{...n('圖上成員'),number:first},
+    [second]:{...n('其他組織的會員'),number:second},
+  };
+  await page.route('**/v1/partner-applications/organization**',route=>{
+    const url=new URL(route.request().url());urls.push(url);
+    if(url.pathname.endsWith('/members')) {
+      const members=url.searchParams.get('q')===second?[{name:people[second].name,memberNumber:second}]:[];
+      return route.fulfill({json:{success:true,members}});
+    }
+    const root=people[url.searchParams.get('memberNumber')]||{...n('本人',[people[first]]),number:'20260514001'};
+    return route.fulfill({json:{success:true,canBrowse:true,organization:{root}}});
+  });
+  await page.locator('#member-organization-entry').click();
+  await page.getByRole('button',{name:'查看 圖上成員 的組織圖'}).click();
+  await page.getByRole('heading',{name:'圖上成員的組織圖'}).waitFor();
+  assert.equal(urls.at(-1).searchParams.get('memberNumber'),first);
+  await page.getByRole('searchbox',{name:'姓名或會員編號'}).fill('找不到');
+  await page.getByRole('button',{name:'搜尋會員'}).click();
+  await page.getByText('找不到符合的會員').waitFor();
+  await page.getByRole('searchbox',{name:'姓名或會員編號'}).fill(second);
+  await page.getByRole('button',{name:'搜尋會員'}).click();
+  await page.getByRole('button',{name:'其他組織的會員 · '+second}).click();
+  await page.getByRole('heading',{name:'其他組織的會員的組織圖'}).waitFor();
+  assert.equal(urls.at(-1).searchParams.get('memberNumber'),second);
+  await page.locator('dialog select').selectOption('5');
+  await page.getByText('其他組織的會員',{exact:true}).waitFor({state:'visible'});
+  assert.equal(urls.at(-1).searchParams.get('memberNumber'),second);
+  assert.equal(urls.at(-1).searchParams.get('depth'),'5');
+  await page.getByRole('button',{name:'回到我的組織圖'}).click();
+  await page.locator('dialog .org-person').getByText('本人',{exact:true}).waitFor();
+  assert.equal(urls.at(-1).searchParams.has('memberNumber'),false);
  }finally{await browser.close();}
 });
 
