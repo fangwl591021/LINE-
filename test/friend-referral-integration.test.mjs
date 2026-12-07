@@ -42,6 +42,26 @@ test('referral service failures do not prevent login', async () => {
   assert.equal((await reserve(new URLSearchParams({ friend_referral_challenge: challenge }))).status, 'unavailable');
 });
 
+test('completed personal invitation drops its parameters without changing other URLs or SDK state',()=>{
+  const current='https://pages.test/LINE-/?ref=fixture&net=admin&friend_referral_challenge=verified&liff.state=keep&view=home#main';
+  const calls=[];
+  const context={URL,window:{location:{href:current},history:{state:{view:'home'},replaceState:(...args)=>calls.push(args)}}};
+  vm.createContext(context);
+  const from=auth.indexOf('function cleanHandledFriendInviteUrl(');
+  const to=auth.indexOf('window.reorderSettingsSections',from);
+  assert.ok(from>=0&&to>from);
+  vm.runInContext(auth.slice(from,to),context);
+  context.cleanHandledFriendInviteUrl('verified',{status:'unavailable'});
+  context.cleanHandledFriendInviteUrl('different',{status:'recorded'});
+  assert.equal(calls.length,0);
+  context.cleanHandledFriendInviteUrl('verified',{status:'recorded'});
+  assert.deepEqual(calls,[[{view:'home'},'','https://pages.test/LINE-/?liff.state=keep&view=home#main']]);
+  const resolved=auth.indexOf('const friendReferral = await window.ensureFriendReferralBeforeGate');
+  const gate=auth.indexOf('await window.ensureActmasterPointFriendship(',resolved);
+  const cleanup=auth.indexOf("cleanHandledFriendInviteUrl(initialUrlParams.get('friend_referral_challenge'), friendReferral)",gate);
+  assert.ok(resolved>=0&&gate>resolved&&cleanup>gate);
+});
+
 test('signed invite issuance rejects a changed actor, changed token or foreign link', async () => {
   let resolve;
   const ctx = { URL, Config: { WORKER_URL: 'https://worker.invalid/' },
