@@ -45,7 +45,8 @@ export async function issueFriendReferralForVerifiedUser(db, {userId,secret}, op
   if (!valid?.ok) return {ticket:''};
   const net=clean(options.resolveNetwork ? await options.resolveNetwork(ref) : options.networkId || 'admin');
   if (!net || net.length>128) throw new Error('邀請網絡暫時無法確認');
-  return {ticket:await signValue('ticket',{ref,net,iat:now,exp:now+TICKET_TTL_MS,nonce:nonce()},secret)};
+  const expiresAt=now+TICKET_TTL_MS;
+  return {ticket:await signValue('ticket',{ref,net,iat:now,exp:expiresAt,nonce:nonce()},secret),expiresAt};
 }
 export async function visitFriendReferral({ticket,secret}, options={}) {
   const now=(options.now || Date.now)(), data=await verifyValue('ticket',ticket,secret,now);

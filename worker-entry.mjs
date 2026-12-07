@@ -8,6 +8,7 @@ import { recognizeAkaffitBusinessCard } from './worker/a-kaffit-card-recognize.m
 import { MatchInterestModule } from './worker/match-interest.mjs';
 import { handleStoreShop } from './worker/store-shop.mjs';
 import { handleBrandedStorePage } from './worker/store-branded-page.mjs';
+import { handleBrandedInviteLink, saveShortFriendInvite } from './worker/invite-short-links.mjs';
 import { handleStoreCommerce } from './worker/store-commerce.mjs';
 import { deliverStoreOrderLineNotices } from './worker/store-order-line-notices.mjs';
 import { handleStoreInviteBinding } from './worker/store-invite-binding.mjs';
@@ -410,6 +411,8 @@ async function handleAkaffitCardImageRoute(request, env) {
 
 export default {
   async fetch(request, env, ctx) {
+    const shortInviteResponse = await handleBrandedInviteLink(request, env, userId => verifiedFriendReferralNetwork(env, userId));
+    if (shortInviteResponse) return shortInviteResponse;
     const brandedShopResponse = await handleBrandedStorePage(request, env);
     if (brandedShopResponse) return brandedShopResponse;
     if (new URL(request.url).pathname === '/v1/friend-referral/issue') {
@@ -423,6 +426,10 @@ export default {
           resolveNetwork: userId => verifiedFriendReferralNetwork(env, userId)
         });
         if (!result?.ticket) return json({ success: false }, 403);
+        if (payload.short === true) {
+          const shortUrl = await saveShortFriendInvite(env.ACTMASTER_DB, result);
+          return json({ success: true, url: shortUrl });
+        }
         const url = new URL('/v1/friend-referral/visit', request.url);
         url.searchParams.set('ticket', result.ticket);
         return json({ success: true, url: url.toString() });
