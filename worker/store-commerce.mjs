@@ -1,7 +1,9 @@
 // Isolated online remittance orders; online points use a separate state machine.
 import {BuyerProfileError,readBuyerProfile,saveBuyerProfile} from './store-buyer-profile.mjs';
 import {CommercePointError,commercePointsEnabled,requireCommercePointService,commerceWallet,pointLockStatements,pointLockError,executePointOperation,reconcilePointOrder} from './store-commerce-points.mjs';
-import {storePlanForRole,retailRoleSql,pickupRoleSql} from '../js/modules/store-cooperation-plans.mjs';
+import {storePlanForRole,retailRoleSql,pickupRoleSql,canAccessOwnVendorPortal} from '../js/modules/store-cooperation-plans.mjs';
+import {applicationEmailAddress} from './full-application-email.mjs';
+import {storeOrderEmailSettings,saveStoreOrderEmail} from './store-order-sale-email.mjs';
 import {StoreShoplineError,checkoutAccount,merchantShopline,merchantTransactions,canCancelShopline,shoplineCancelSql,startShopline,reconcileShopline,shoplineWebhook,publicStoreShortLink} from './store-shopline.mjs';
 const root='/v1/store-commerce';
 const SHIPPING_RULE_VERSION=2;
@@ -75,6 +77,7 @@ function checkoutInput(data) {
   return {...common,billing};
 }
 async function quote(db,user,input,env,pointService) {
+  if(input.buyer.email&&!applicationEmailAddress(input.buyer.email))fail('購買人 Email 格式錯誤');
   if(input.points_used&&!commercePointsEnabled(env,pointService))fail('線上點數折抵尚未完成開放，本次不會扣點');
   const shop=await q(db,`SELECT s.*,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${pickupRoleSql()})) AS can_pickup FROM store_shop_stores s WHERE s.id=? AND s.status='active' AND EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()})`,input.shop_id).first();
   if(!shop)fail('店家尚未開放',404);
@@ -225,6 +228,19 @@ export async function handleStoreCommerce(request,env,fetcher=fetch,pointService
       return reply({success:true});
     }
     const user=await actor(request,db,fetcher);
+    if(path==='/order-email/settings'){
+      if(!canAccessOwnVendorPortal(user.role))fail('僅雙向完整版店家與總管可維護本店成交通知',403);
+      const shop=await ownShop(db,user);
+      if(request.method==='POST'){
+        const data=await json(request);
+        if(typeof data.email!=='string')fail('請填寫成交通知 Email');
+        const address=str(data,'email',254,false),email=applicationEmailAddress(address);
+        if(address&&!email)fail('成交通知 Email 格式錯誤');
+        const version=integer(data.version,1000000000,'版本');
+        if(!await saveStoreOrderEmail(db,shop.id,user.line_id,email,version))fail('成交通知設定已更新，請重新整理後再儲存',409);
+      }else if(request.method!=='GET')fail('不支援的操作',405);
+      return reply({success:true,settings:await storeOrderEmailSettings(db,shop.id,user.line_id)});
+    }
     if(path==='/shopline/settings'&&(request.method==='GET'||request.method==='POST')){
       const shop=await ownShop(db,user);
       return reply({success:true,settings:await merchantShopline(db,env,user,shop,request.method==='POST'?await json(request):null)});

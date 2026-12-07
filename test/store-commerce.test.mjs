@@ -99,6 +99,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleStoreCommerce} from '../worker/store-commerce.mjs';
 import {deliverStoreOrderLineNotices} from '../worker/store-order-line-notices.mjs';
+import {deliverStoreOrderSaleEmail} from '../worker/store-order-sale-email.mjs';
 
 const A='U'+'a'.repeat(32),B='U'+'b'.repeat(32),C='U'+'c'.repeat(32),D='U'+'d'.repeat(32);
 function fixture(t) {
@@ -127,6 +128,91 @@ function fixture(t) {
 }
 const config=(extra={})=>({version:0,enabled:true,bank_name:'測試銀行',bank_code:'004',bank_holder:'測試店',bank_account:'123456789012',shipping_fee_cents:6000,free_shipping_cents:1000000,...extra});
 const cart=(extra={})=>({shipping_rule_version:2,shop_id:'shop-a',items:[{id:'p-a',quantity:1}],payment_method:'REMITTANCE',points_used:0,buyer:{name:'購買小陳',phone:'0912345678',email:''},customer:{postal_code:'100',city:'台北市',district:'中正區',name:'收件小林',phone:'0912345678',carrier:'POST',address:'100 台北市測試路1號',store_info:'',note:''},...extra});
+
+const orderEmailPath='/order-email/settings';
+function installSaleEmail(f) {
+  for(const file of ['0103_store_shopline.sql','0105_store_order_sale_email.sql']){
+    f.sql.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+  }
+  f.env.FULL_APPLICATION_EMAIL_FROM='no-reply@example.test';
+  return f.sql.prepare('SELECT order_id,audience,state FROM store_order_sale_email_jobs ORDER BY audience');
+}
+
+test('sale email settings belong to the current vendor owner and reject stale or invalid saves',async t=>{
+  const f=fixture(t);
+  installSaleEmail(f);
+  assert.equal((await f.call(orderEmailPath,null,'')).status,401);
+  assert.equal((await f.call(orderEmailPath,null,'c')).status,403);
+  assert.deepEqual((await f.call(orderEmailPath,null,'a')).settings,{email:'',version:0});
+  assert.equal((await f.call(orderEmailPath,{email:'bad,another@example.test',version:0},'a')).status,400);
+  const saved=await f.call(orderEmailPath,{email:'shop@EXAMPLE.test',version:0},'a');
+  assert.deepEqual(saved.settings,{email:'shop@example.test',version:1});
+  assert.deepEqual((await f.call(orderEmailPath+'?shop=shop-a',null,'b')).settings,{email:'',version:0});
+  assert.equal((await f.call(orderEmailPath,{email:'shop@example.test',version:0},'a')).status,409);
+  assert.deepEqual((await f.call(orderEmailPath,{email:'shop@example.test',version:1},'a')).settings,saved.settings);
+  assert.deepEqual((await f.call(orderEmailPath,{email:'',version:1},'a')).settings,{email:'',version:2});
+});
+
+test('paid remittance queues exactly one email per side after confirmation without backfilling',async t=>{
+  const f=fixture(t);await f.setup();
+  const buyer={...cart().buyer,email:'buyer@example.test'};
+  const pay=async order=>{
+    const reported=(await f.act(order,'report_remittance',{last5:'12345'})).order;
+    return f.act(reported,'verify_remittance',{received_cents:order.total_cents,confirmed:true},'a');
+  };
+  assert.equal((await pay((await f.order({buyer})).order)).order.payment_status,'paid');
+  const jobs=installSaleEmail(f);
+  assert.deepEqual(jobs.all(),[]);
+  await f.call(orderEmailPath,{email:'vendor@example.test',version:0},'a');
+  const {order}=await f.order({buyer});
+  const reported=(await f.act(order,'report_remittance',{last5:'12345'})).order;
+  assert.deepEqual(jobs.all(),[]);
+  const verify={action:'verify_remittance',order_id:order.id,version:reported.version,request_key:crypto.randomUUID(),
+    received_cents:order.total_cents,confirmed:true};
+  f.hooks.failBatch=true;
+  assert.equal((await f.call('/orders/action',verify,'a')).status,503);
+  delete f.hooks.failBatch;
+  assert.deepEqual(jobs.all(),[]);
+  for(const result of await Promise.all([f.call('/orders/action',verify,'a'),f.call('/orders/action',verify,'a')]))assert.equal(result.status,200);
+  const sent=[];
+  f.env.FULL_APPLICATION_EMAIL={send:async email=>{sent.push(email);return {messageId:'accepted-'+sent.length};}};
+  await Promise.all([deliverStoreOrderSaleEmail(f.env),deliverStoreOrderSaleEmail(f.env)]);
+  await deliverStoreOrderSaleEmail(f.env);
+  assert.equal(sent.length,2);
+  assert.deepEqual(jobs.all().map(row=>[row.audience,row.state]),[['buyer','submitted'],['merchant','submitted']]);
+  for(const [to,section] of [['buyer@example.test','online-orders'],['vendor@example.test','online-manage']]){
+    const email=sent.find(mail=>mail.to===to);
+    const link=new URL(email.text.split('\n').at(-1));
+    assert.equal(link.searchParams.get('shopSection'),section);
+    assert.equal(link.searchParams.get('commerceOrder'),order.id);
+    assert.doesNotMatch(email.text,/購買小陳|收件小林|0912345678/);
+  }
+});
+
+test('sale email skips an old store address, retries an explicit rejection and avoids uncertain resend',async t=>{
+  const f=fixture(t);await f.setup();
+  const jobs=installSaleEmail(f);
+  await f.call(orderEmailPath,{email:'old@example.test',version:0},'a');
+  const pay=async()=>{
+    const {order}=await f.order({buyer:{...cart().buyer,email:'buyer@example.test'}});
+    const reported=(await f.act(order,'report_remittance',{last5:'12345'})).order;
+    assert.equal((await f.act(reported,'verify_remittance',{received_cents:order.total_cents,confirmed:true},'a')).status,200);
+  };
+  await pay();
+  await f.call(orderEmailPath,{email:'new@example.test',version:1},'a');
+  const sent=[];
+  f.env.FULL_APPLICATION_EMAIL={send:async email=>{
+    sent.push(email.to);
+    if(sent.length===1)throw Object.assign(Error(),{code:'E_RATE_LIMIT_EXCEEDED'});
+    throw Error('transport unknown');
+  }};
+  const now=Math.ceil(Date.now()/1000);
+  await deliverStoreOrderSaleEmail(f.env,now);
+  assert.deepEqual(jobs.all().map(row=>[row.audience,row.state]),[['buyer','pending'],['merchant','skipped']]);
+  for(const time of [now+121,now+5000])await deliverStoreOrderSaleEmail(f.env,time);
+  assert.deepEqual(jobs.all().map(row=>row.state),['uncertain','skipped']);
+  assert.deepEqual(sent,['buyer@example.test','buyer@example.test']);
+});
 
 function installOrderNotices(f) {
   f.sql.exec(readFileSync(new URL('../migrations/0099_store_order_line_notices.sql',import.meta.url),'utf8'));
