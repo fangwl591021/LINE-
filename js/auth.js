@@ -3169,6 +3169,16 @@ window.ensureFriendReferralBeforeGate = async function(params, context = {}) {
   return await window.recordFriendReferralBeforeGate(params, context);
 };
 
+function cleanHandledFriendInviteUrl(challenge, result) {
+  if (!challenge || !['recorded', 'ineligible'].includes(result?.status)) return;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('friend_referral_challenge') !== challenge) return;
+  for (const key of ['friend_referral_challenge', 'ref', 'net']) url.searchParams.delete(key);
+  try {
+    window.history.replaceState(window.history.state, '', url.href);
+  } catch (_) {}
+}
+
 window.reorderSettingsSections = function() {
   const page = document.getElementById('page-admin-settings');
   if (!page) return;
@@ -3328,6 +3338,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         urlParams.delete('ref');
         urlParams.delete('net');
       }
+      cleanHandledFriendInviteUrl(initialUrlParams.get('friend_referral_challenge'), friendReferral);
     }
     const storeInviteTarget = window.StoreInviteRoute?.readTarget(urlParams) || '';
     if (instantLikeCardId) {

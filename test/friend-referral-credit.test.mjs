@@ -50,7 +50,17 @@ test('personal short URL resolves the original signed invitation and cannot chan
   const env={ACTMASTER_DB:f.db,LINE_CHANNEL_SECRET:secret};
   const open=(url=link,method='GET')=>handleBrandedInviteLink(new Request(url,{method}),env);
   assert.equal(await open(link.replace('shop.smartmenu.tw','smartmenu.tw')),null);
-  const response=await open(link+'?ref='+other+'&net=wrong');
+  const landing=await open(link+'?ref='+other+'&net=wrong');
+  assert.equal(landing.status,200);
+  assert.equal(landing.headers.get('Location'),null);
+  const html=await landing.text();
+  assert.match(html,/邀請你加入點數通/);
+  assert.ok(html.includes('href="'+new URL(link).pathname+'/open"'));
+  assert.ok(!html.includes('friend_referral_challenge')&&!html.includes(sponsor)&&!html.includes(issued.ticket));
+  const head=await open(link,'HEAD');
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  const response=await open(link+'/open?ref='+other+'&net=wrong');
   assert.equal(response.status,302);
   assert.equal(response.headers.get('Cache-Control'),'no-store');
   const target=new URL(response.headers.get('Location'));
@@ -62,6 +72,7 @@ test('personal short URL resolves the original signed invitation and cannot chan
   assert.equal((await open(link,'POST')).status,405);
   f.sql.exec("UPDATE friend_invite_short_links SET ticket='tampered'");
   assert.equal((await open()).status,404);
+  assert.equal((await open(link+'/open')).status,404);
   f.sql.prepare('UPDATE friend_invite_short_links SET ticket=?,expires_at_ms=0').run(issued.ticket);
   assert.equal((await open()).status,404);
 });
