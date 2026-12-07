@@ -35,8 +35,8 @@ function setup({standalone=true,section='',selected=shopId,products=true,status=
  const context={window,document,location,fetch,URL,URLSearchParams,AbortSignal,crypto,navigator:{clipboard:{writeText:async value=>copies.push(value)}},setTimeout:fn=>{timers.push(fn);return timers.length;},clearTimeout(){},console};
  vm.runInNewContext(routeSource,context);
  // Isolate only the lazy checkout module boundary; execute the actual storefront event routing.
- const commerceImport="await import('./store-commerce.js?v=10&orderDetail=1')";
- assert.ok(source.includes(commerceImport));
+ const commerceImport=/await import\('\.\/store-commerce\.js\?v=\d+&orderDetail=1'\)/g;
+ assert.match(source,new RegExp(commerceImport.source));
  vm.runInNewContext(source.replaceAll(commerceImport,'await window.__testLoadCommerce()'),context);
  const mount=(extraProduct='',extraQr='',extraMember='')=>window.StoreShop.mount(root,standalone,extraProduct,extraQr,extraMember,section,selected);
  const click=async(action,data={})=>{const button=node();button.dataset={do:action,...data};button.closest=()=>button;root.onclick({target:{closest:()=>button}});await flush();};
