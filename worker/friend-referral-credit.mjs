@@ -48,14 +48,9 @@ export async function issueFriendReferralForVerifiedUser(db, {userId,secret}, op
   const expiresAt=now+TICKET_TTL_MS;
   return {ticket:await signValue('ticket',{ref,net,iat:now,exp:expiresAt,nonce:nonce()},secret),expiresAt};
 }
-export async function readFriendReferralTicket({ticket,secret},now=Date.now()) {
-  const data=await verifyValue('ticket',ticket,secret,now);
-  return typeof data?.net==='string' && data.net && data.net.length<=128 ? data : null;
-}
-
 export async function visitFriendReferral({ticket,secret}, options={}) {
-  const now=(options.now || Date.now)(), data=await readFriendReferralTicket({ticket,secret},now);
-  if (!data) return {challenge:'',entryUrl:''};
+  const now=(options.now || Date.now)(), data=await verifyValue('ticket',ticket,secret,now);
+  if (!data || typeof data.net!=='string' || !data.net || data.net.length>128) return {challenge:'',entryUrl:''};
   const challenge=await signValue('challenge',{ref:data.ref,net:data.net,iat:now,exp:now+CHALLENGE_TTL_MS,nonce:nonce()},secret);
   const url=new URL('https://liff.line.me/1660923784-vViMTZ1y');
   url.searchParams.set('ref',data.ref);
