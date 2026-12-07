@@ -65,7 +65,73 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
     return city;
   }
 
-  function renderPerson(target, person, ownActions, city) {
+  function createInviteLeaderboard(base, access, session) {
+    const panel = node('section','','alliance-card alliance-invite-leaderboard');
+    const heading = node('div','','alliance-invite-heading');
+    heading.append(node('h3','邀約加入排行榜'),node('span','累計成功邀約','alliance-muted'));
+    const status = node('p','排行榜載入中…','alliance-muted');
+    status.setAttribute('role','status');
+    const list = node('ol');
+    list.setAttribute('aria-label','邀約加入排名');
+    const action = node('button','展開排行榜','alliance-primary');
+    action.type = 'button';
+    action.hidden = list.hidden = true;
+    panel.append(heading,status,list,action);
+
+    let entries = [], expanded = false;
+    function render() {
+      const visible = expanded ? entries : entries.slice(0,3);
+      list.replaceChildren(...visible.map(entry => {
+        const row = node('li');
+        const rank = node('span',String(entry.rank),'alliance-invite-rank');
+        rank.setAttribute('aria-label','第 '+entry.rank+' 名');
+        if (entry.rank<=3) rank.classList.add('is-leading');
+        row.append(rank,node('span',entry.name),node('strong',numberFormat.format(entry.invites)+' 人'));
+        return row;
+      }));
+      list.hidden = !visible.length;
+      action.hidden = entries.length<=3;
+      action.textContent = expanded ? '收合排行榜' : '展開排行榜';
+      action.setAttribute('aria-expanded',String(expanded));
+      action.onclick = () => { expanded = !expanded; render(); };
+    }
+
+    async function loadBoard() {
+      const current = () => !session.aborted && currentToken()===access;
+      if (!current()) return;
+      const request = new AbortController();
+      const cancel = () => request.abort();
+      session.addEventListener('abort',cancel,{once:true});
+      const timer = setTimeout(cancel,12000);
+      action.hidden = true;
+      status.textContent = '排行榜載入中…';
+      try {
+        const response = await fetch(new URL('/v1/alliance-quest/invite-leaderboard',base),{
+          headers:{Authorization:'Bearer '+access},cache:'no-store',signal:request.signal
+        });
+        if (!response.ok) throw Error('Leaderboard unavailable');
+        const data = await response.json();
+        if (!current()) return;
+        if (!Array.isArray(data.items)) throw Error('Leaderboard entries missing');
+        entries = data.items;
+        status.textContent = entries.length ? '' : '目前還沒有入榜紀錄。';
+        render();
+      } catch {
+        if (!current()) return;
+        status.textContent = '排行榜暫時無法載入。';
+        action.textContent = '重新載入排行榜';
+        action.hidden = false;
+        action.onclick = loadBoard;
+      } finally {
+        clearTimeout(timer);
+        session.removeEventListener('abort',cancel);
+      }
+    }
+    void loadBoard();
+    return panel;
+  }
+
+  function renderPerson(target, person, ownActions, city, leaderboard) {
     const isSelf = Boolean(ownActions);
     const joinDate = formatDate(person.joinedAt);
     const profile = node('section','','alliance-card alliance-profile');
@@ -126,7 +192,7 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
     records.append(timeline);
 
     if (isSelf) {
-      target.replaceChildren(city,profile,ownActions,journey,performance,records);
+      target.replaceChildren(city,profile,ownActions,journey,performance,leaderboard,records);
       if (!person.referrals && typeof window.showInviteLink === 'function') {
         const share = node('button','取得我的邀約連結','alliance-primary');
         share.type = 'button';
@@ -177,7 +243,7 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
     const session = new AbortController();
     const city = createCity(session.signal);
     let selected, pending = false, nextPage = 0;
-    let token, audienceRequest;
+    let token, audienceRequest, leaderboard;
     dialog.addEventListener('close', () => {
       session.abort();
       dialog.remove();
@@ -237,7 +303,7 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
         selected?.setAttribute('aria-pressed','false');
         selected = button;
         button.setAttribute('aria-pressed','true');
-        renderPerson(detail,person,isSelf?ownActions(person):null,city);
+        renderPerson(detail,person,isSelf?ownActions(person):null,city,leaderboard);
         window.syncMemberChatUnread?.();
       };
       return button;
@@ -290,6 +356,7 @@ import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
           throw Error(data.error || '目前無法載入我的征途。');
         }
         if (!nextPage) {
+          leaderboard = createInviteLeaderboard(base,access,session.signal);
           const button = memberButton(data.self,true);
           selfSlot.replaceChildren(button);
           dialog.querySelector('[data-empty]').hidden = data.items.length > 0;

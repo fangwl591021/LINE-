@@ -224,6 +224,15 @@
 }
 .alliance-metric dt { font-size:clamp(11px,3vw,14px); }
 .alliance-metric dd { margin:0; color:#174c38; font-size:clamp(18px,6vw,27px); font-weight:800; }
+.alliance-invite-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:2px 8px; margin:0 0 8px; }
+.alliance-invite-heading h3 { margin:0; }
+.alliance-invite-leaderboard ol { margin:0; padding:0; list-style:none; }
+.alliance-invite-leaderboard li { display:grid; grid-template-columns:1.7rem minmax(0,1fr) auto; align-items:center; gap:7px; min-height:37px; padding:4px 0; border-top:1px solid #e5d6b8; font-size:13px; }
+.alliance-invite-leaderboard li strong { color:#174c38; font-variant-numeric:tabular-nums; }
+.alliance-invite-rank { border-radius:6px; background:#efe9d6; color:#526052; text-align:center; font-weight:700; }
+.alliance-invite-rank.is-leading { background:#f2e1b7; color:#654915; }
+.alliance-invite-leaderboard .alliance-primary { width:100%; }
+.alliance-invite-leaderboard [hidden],.alliance-invite-leaderboard [role="status"]:empty { display:none; }
 .alliance-timeline li { padding:6px 0; font-size:13px; }
 .alliance-timeline li+li { border-top:1px solid #e5d6b8; }
 .alliance-primary {
