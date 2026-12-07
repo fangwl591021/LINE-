@@ -2,6 +2,7 @@
 import {BuyerProfileError,readBuyerProfile,saveBuyerProfile} from './store-buyer-profile.mjs';
 import {CommercePointError,commercePointsEnabled,requireCommercePointService,commerceWallet,pointLockStatements,pointLockError,executePointOperation,reconcilePointOrder} from './store-commerce-points.mjs';
 import {storePlanForRole,retailRoleSql,pickupRoleSql} from '../js/modules/store-cooperation-plans.mjs';
+import {StoreShoplineError,checkoutAccount,merchantShopline,merchantTransactions,canCancelShopline,shoplineCancelSql,startShopline,reconcileShopline,shoplineWebhook,publicStoreShortLink} from './store-shopline.mjs';
 const root='/v1/store-commerce';
 const SHIPPING_RULE_VERSION=2;
 const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
@@ -20,12 +21,13 @@ function requireShippingRuleVersion(data) {
   if(data?.shipping_rule_version!==SHIPPING_RULE_VERSION)fail('結帳頁面已更新，請先至我的網路訂單查核，再重新整理後核對商品與運費',426);
 }
 async function hash(value) {const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)));return [...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,'0')).join('');}
-async function json(request) {
+async function json(request,rawBody=false) {
   const reader=request.body?.getReader();if(!reader)fail('缺少資料');const chunks=[];let size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>20000){await reader.cancel();fail('資料過大',413);}chunks.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
-  let data;try{data=JSON.parse(new TextDecoder().decode(bytes));}catch{fail('JSON 格式錯誤');}
-  if(!data||typeof data!=='object'||Array.isArray(data))fail('資料格式錯誤');return data;
+  const raw=new TextDecoder().decode(bytes);
+  let data;try{data=JSON.parse(raw);}catch{fail('JSON 格式錯誤');}
+  if(!data||typeof data!=='object'||Array.isArray(data))fail('資料格式錯誤');return rawBody?{raw,data}:data;
 }
 async function actor(request,db,fetcher) {
   const token=request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];if(!token||token.length>4096)fail('請先登入',401);
@@ -54,7 +56,7 @@ function contact(data,label) {
   return {name,phone};
 }
 function checkoutInput(data) {
-  if(data.payment_method!=='REMITTANCE')fail('目前只開放銀行匯款；LINE Pay 尚未啟用');
+  if(!['REMITTANCE','SHOPLINE'].includes(data.payment_method))fail('目前只開放銀行匯款及已開通店家的信用卡；LINE Pay 尚未啟用');
   const points=integer(data.points_used??0,1000000,'折抵點數');
   if(!Array.isArray(data.items)||!data.items.length||data.items.length>20)fail('每筆訂單限 1 至 20 種商品');
   const items=data.items.map(item=>({id:str(item,'id',80),quantity:integer(item?.quantity,99,'數量',1)})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -66,12 +68,19 @@ function checkoutInput(data) {
   const pickup=carrier==='PICKUP';
   const recipient={...contact(customer,pickup?'取貨人':'收件人'),carrier,postal_code:pickup?'':str(customer,'postal_code',6,false),city:pickup?'':str(customer,'city',20,carrier==='POST'),district:pickup?'':str(customer,'district',20,carrier==='POST'),address:pickup?'':str(customer,'address',200,carrier==='POST'),store_info:pickup?'':str(customer,'store_info',120,carrier!=='POST'),note:str(customer,'note',300,false)};
   if(recipient.postal_code&&!/^\d{3,6}$/.test(recipient.postal_code))fail('郵遞區號須為 3 至 6 碼數字');
-  return {shop_id:str(data,'shop_id',80),items,buyer,customer:recipient,payment_method:'REMITTANCE',points_used:points};
+  const common={shop_id:str(data,'shop_id',80),items,buyer,customer:recipient,payment_method:data.payment_method,points_used:points};
+  if(data.payment_method==='REMITTANCE')return common;
+  const billing={city:str(data.billing,'city',20),district:str(data.billing,'district',20),address:str(data.billing,'address',200),postal_code:str(data.billing,'postal_code',6,false)};
+  if(billing.postal_code&&!/^\d{3,6}$/.test(billing.postal_code))fail('帳單郵遞區號須為 3 至 6 碼數字');
+  return {...common,billing};
 }
 async function quote(db,user,input,env,pointService) {
   if(input.points_used&&!commercePointsEnabled(env,pointService))fail('線上點數折抵尚未完成開放，本次不會扣點');
   const shop=await q(db,`SELECT s.*,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${pickupRoleSql()})) AS can_pickup FROM store_shop_stores s WHERE s.id=? AND s.status='active' AND EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()})`,input.shop_id).first();
-  if(!shop)fail('店家尚未開放',404);const config=await settings(db,shop.id);if(!config?.enabled)fail('店家尚未開放線上匯款下單',409);
+  if(!shop)fail('店家尚未開放',404);
+  const config=await settings(db,shop.id),card=input.payment_method==='SHOPLINE';
+  const account=card?await checkoutAccount(db,env,shop):null;
+  if(card?(!config||!account):!config?.enabled)fail(card?'本店尚未開放信用卡結帳':'店家尚未開放線上匯款下單',409);
   const pickup=input.customer.carrier==='PICKUP';
   if(pickup&&!shop.can_pickup)fail('折抵店家的到店取貨尚待確認，目前請選擇寄送方式',403);
   if(pickup&&(!String(shop.address||'').trim()||!String(shop.phone||'').trim()))fail('店家尚未完整設定自取地址與電話，請先選擇寄送方式',409);
@@ -92,10 +101,11 @@ async function quote(db,user,input,env,pointService) {
   const wallet=input.points_used?await commerceWallet(pointService,user.line_id,env):null;
   if(wallet&&input.points_used>wallet.balance)fail('購物金不足，請減少折抵點數');
   const customer=pickup?{...input.customer,store_info:[shop.name,shop.address,shop.phone].join('｜'),pickup_shop_name:shop.name,pickup_address:shop.address,pickup_phone:shop.phone}:input.customer;
-  const snapshot={shop_id:shop.id,shop_name:shop.name,shop_version:shop.version,settings_version:config.version,shipping_rule_version:SHIPPING_RULE_VERSION,buyer_name:input.buyer.name,buyer:input.buyer,items,customer,payment_method:'REMITTANCE',points_used:input.points_used,max_points:maxPoints,discount_cents:input.points_used*100,subtotal_cents:subtotal,shipping_fee_cents:fee,total_cents:subtotal+fee-input.points_used*100,bank:{name:config.bank_name,code:config.bank_code,account:config.bank_account,holder:config.bank_holder}};
+  const snapshot={shop_id:shop.id,shop_name:shop.name,shop_version:shop.version,settings_version:config.version,shipping_rule_version:SHIPPING_RULE_VERSION,buyer_name:input.buyer.name,buyer:input.buyer,items,customer,payment_method:input.payment_method,points_used:input.points_used,max_points:maxPoints,discount_cents:input.points_used*100,subtotal_cents:subtotal,shipping_fee_cents:fee,total_cents:subtotal+fee-input.points_used*100,
+    ...(card?{payment_account_version:account.version,billing:input.billing}:{bank:{name:config.bank_name,code:config.bank_code,account:config.bank_account,holder:config.bank_holder}})};
   return {snapshot,wallet,merchant_uid:shop.owner_uid,quote_hash:await hash({buyer:user.line_id,pointIdentity:wallet?.identity||'',snapshot})};
 }
-function publicOrder(row) {const {buyer_uid,request_hash,request_key,...order}=row;const snapshot=JSON.parse(order.snapshot_json);delete order.snapshot_json;return {...order,snapshot};}
+function publicOrder(row) {const {buyer_uid,request_hash,request_key,...order}=row;const {billing,payment_account_version,...snapshot}=JSON.parse(order.snapshot_json);delete order.snapshot_json;return {...order,payment_method:snapshot.payment_method||order.payment_method,snapshot};}
 async function orderFor(db,user,id,merchant,shopId='') {
   const scope=merchant?'shop_id':'buyer_uid',owner=merchant?(await ownShop(db,user,shopId)).id:user.line_id;
   const order=await q(db,`SELECT * FROM store_commerce_orders WHERE id=? AND ${scope}=?`,id,owner).first();if(!order)fail('找不到訂單',404);return order;
@@ -107,12 +117,14 @@ async function createOrder(db,user,data,now,env,pointService) {
   requireShippingRuleVersion(data);
   const priced=await quote(db,user,input,env,pointService);if(data.quote_hash!==priced.quote_hash)fail('價格、折抵、運費或收款資料已變更，請重新確認訂單',409);
   const s=priced.snapshot,id=crypto.randomUUID();
+  const card=s.payment_method==='SHOPLINE';
   // One conditional insert closes the race with product/settings updates.
   const guards=s.items.map(()=>"EXISTS(SELECT 1 FROM store_shop_products WHERE id=? AND shop_id=? AND version=? AND status='active' AND purchase_mode='online')").join(' AND ');
   const insert=q(db,`INSERT INTO store_commerce_orders(id,shop_id,buyer_uid,request_key,request_hash,snapshot_json,total_cents,created_at,updated_at,points_status)
-    SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND s.version=? AND s.status='active' AND ${retailRoleSql()}${s.customer.carrier==='PICKUP'?' AND '+pickupRoleSql():''})
-    AND EXISTS(SELECT 1 FROM store_commerce_settings WHERE shop_id=? AND version=? AND enabled=1) AND ${guards}
-    ON CONFLICT(buyer_uid,request_key) DO NOTHING`,id,s.shop_id,user.line_id,key,requestHash,JSON.stringify(s),s.total_cents,now,now,s.points_used?'pending':'none',s.shop_id,s.shop_version,s.shop_id,s.settings_version,...s.items.flatMap(i=>[i.id,s.shop_id,i.version]));
+    SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND s.version=? AND s.status='active' AND ${retailRoleSql()}${s.customer.carrier==='PICKUP'?' AND '+pickupRoleSql():''}${card?" AND lower(trim(u.role)) IN ('store','店長')":''})
+    AND EXISTS(SELECT 1 FROM store_commerce_settings WHERE shop_id=? AND version=?${card?'':' AND enabled=1'}) AND ${guards}
+    ${card?'AND (SELECT version FROM store_shopline_accounts WHERE shop_id=? ORDER BY version DESC LIMIT 1)=?':''}
+    ON CONFLICT(buyer_uid,request_key) DO NOTHING`,id,s.shop_id,user.line_id,key,requestHash,JSON.stringify(s),s.total_cents,now,now,s.points_used?'pending':'none',s.shop_id,s.shop_version,s.shop_id,s.settings_version,...s.items.flatMap(i=>[i.id,s.shop_id,i.version]),...(card?[s.shop_id,s.payment_account_version]:[]));
   if(s.points_used){try{await db.batch([insert,...pointLockStatements(db,{id,order_id:id,kind:'debit',buyer_uid:user.line_id,merchant_uid:priced.merchant_uid,operator_uid:user.line_id,point_identity:priced.wallet.identity,points:-s.points_used,now})]);}catch(error){pointLockError(error);}}
   else await insert.run();
   const stored=await q(db,'SELECT * FROM store_commerce_orders WHERE buyer_uid=? AND request_key=?',user.line_id,key).first();
@@ -122,19 +134,23 @@ async function createOrder(db,user,data,now,env,pointService) {
 }
 async function refundPoints(db,user,order,key,requestHash,action,now,env,pointService) {
   requireCommercePointService(pointService);
+  const merchant=action==='refund'||action==='cancel_merchant';
   const debit=await q(db,"SELECT * FROM store_commerce_point_operations WHERE order_id=? AND kind='debit' AND status='succeeded'",order.id).first();
   if(!debit)fail('找不到已確認扣點紀錄，請人工查核',409);
   const id=crypto.randomUUID(),eventId=crypto.randomUUID();
   const op={id,order_id:order.id,kind:'refund',buyer_uid:order.buyer_uid,merchant_uid:debit.merchant_uid,operator_uid:user.line_id,point_identity:debit.point_identity,points:-debit.points,original_operation_id:debit.id,now};
   try {const results=await db.batch([
     q(db,`INSERT INTO store_commerce_events(id,order_id,actor_uid,request_key,request_hash,action,order_version,created_at)
-      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_commerce_orders WHERE id=? AND version=? AND points_status='debited' AND payment_status=? AND fulfillment_status='unfulfilled') ON CONFLICT DO NOTHING`,eventId,order.id,user.line_id,key,requestHash,action,order.version+1,now,order.id,order.version,order.payment_status),
+      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_commerce_orders WHERE id=? AND version=? AND points_status='debited' AND payment_status=? AND fulfillment_status='unfulfilled'
+      ${JSON.parse(order.snapshot_json).payment_method==='SHOPLINE'&&order.total_cents>0?'AND '+shoplineCancelSql:''})
+      ${action==='cancel_merchant'?`AND EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND u.line_id=? AND u.role IS ? AND ${retailRoleSql()})`:''}
+      ON CONFLICT DO NOTHING`,eventId,order.id,user.line_id,key,requestHash,action,order.version+1,now,order.id,order.version,order.payment_status,...(action==='cancel_merchant'?[order.shop_id,user.line_id,user.role]:[])),
     q(db,`UPDATE store_commerce_orders SET points_status='refunding',version=version+1,updated_at=? WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM store_commerce_events WHERE id=?)`,now,order.id,order.version,eventId),
     ...pointLockStatements(db,op)
-  ]);if(results[1].meta.changes!==1){const duplicate=await q(db,'SELECT request_hash FROM store_commerce_events WHERE actor_uid=? AND request_key=?',user.line_id,key).first();if(!duplicate||duplicate.request_hash!==requestHash)fail('訂單已更新，請重新載入',409);return publicOrder(await orderFor(db,user,order.id,action==='refund'));}}
+  ]);if(results[1].meta.changes!==1){const duplicate=await q(db,'SELECT request_hash FROM store_commerce_events WHERE actor_uid=? AND request_key=?',user.line_id,key).first();if(!duplicate||duplicate.request_hash!==requestHash)fail('訂單已更新，請重新載入',409);return publicOrder(await orderFor(db,user,order.id,merchant));}}
   catch(error){if(error instanceof CommerceError)throw error;pointLockError(error);}
   await executePointOperation(db,id,pointService,env);
-  return publicOrder(await orderFor(db,user,order.id,action==='refund'));
+  return publicOrder(await orderFor(db,user,order.id,merchant));
 }
 async function transition(db,user,data,now,env,pointService,shopId='') {
   const action=str(data,'action',30),merchant=['verify_remittance','ship','complete','refund','cancel_merchant'].includes(action);
@@ -143,7 +159,7 @@ async function transition(db,user,data,now,env,pointService,shopId='') {
   const input={order_id:order.id,action,version};let set='',args=[];
   if(action==='report_remittance'){input.last5=str(data,'last5',5);if(!/^\d{5}$/.test(input.last5))fail('請填寫匯款帳號末五碼');}
   if(action==='verify_remittance'){input.received_cents=integer(data.received_cents,100000000,'實際入帳金額',1);if(data.confirmed!==true)fail('請確認已查核銀行實際入帳');input.confirmed=true;}
-  const pickup=JSON.parse(order.snapshot_json).customer?.carrier==='PICKUP';
+  const snapshot=JSON.parse(order.snapshot_json),pickup=snapshot.customer?.carrier==='PICKUP';
   if(action==='ship')input.tracking_number=pickup?'':str(data,'tracking_number',100);
   if(action==='complete'&&pickup){if(data.confirmed_pickup!==true)fail('請確認取貨人已領取本筆商品');input.confirmed_pickup=true;}
   if(action==='refund'){input.returned_cash_cents=integer(data.returned_cash_cents,100000000,'已退款金額');if(data.confirmed!==true)fail('請先確認已退還買家款項');input.confirmed=true;}
@@ -152,6 +168,10 @@ async function transition(db,user,data,now,env,pointService,shopId='') {
   if(previous){if(previous.request_hash!==requestHash)fail('同一操作編號不可變更內容',409);return publicOrder(order);}
   if(version!==order.version)fail('訂單已更新，請重新載入',409);
   if(!['none','debited'].includes(order.points_status||'none'))fail('本筆扣點／退點結果待查核，不可付款、出貨或再次退點',409);
+  const card=snapshot.payment_method==='SHOPLINE'&&order.total_cents>0;
+  const cancel=action==='cancel'||action==='cancel_merchant';
+  if(card&&['report_remittance','verify_remittance','refund'].includes(action))fail('信用卡訂單須透過原金流確認付款或退款',409);
+  if(card&&cancel&&!await canCancelShopline(db,order))fail('付款尚可進行或結果待查核，請重新查詢付款狀態後再取消',409);
   if(action==='refund'){
     if(order.points_status!=='debited'||order.payment_status!=='paid'||order.fulfillment_status!=='unfulfilled'||input.returned_cash_cents!==order.received_cents)fail('僅本店已付款、未出貨且已全額退還款項的扣點訂單可退點',409);
     return refundPoints(db,user,order,key,requestHash,action,now,env,pointService);
@@ -160,7 +180,8 @@ async function transition(db,user,data,now,env,pointService,shopId='') {
     if(!['pending','reported'].includes(order.payment_status))fail('此訂單不可回報匯款',409);
     set="payment_status='reported',remittance_last5=?,remittance_reported_at=?";args=[input.last5,now];
   } else if(action==='cancel_merchant') {
-    if(order.payment_status!=='pending'||order.fulfillment_status!=='unfulfilled'||order.points_status!=='none')fail('僅可直接取消尚未回報匯款、未出貨且無購物金折抵的訂單',409);
+    if(order.payment_status!=='pending'||order.fulfillment_status!=='unfulfilled'||(!card&&order.points_status!=='none'))fail('本筆訂單目前不可直接取消',409);
+    if(card&&order.points_status==='debited')return refundPoints(db,user,order,key,requestHash,action,now,env,pointService);
     set="payment_status='cancelled'";
   } else if(action==='cancel') {
     if(order.payment_status!=='pending')fail('已回報匯款或已付款的訂單，須聯絡店家處理，不會自動退款',409);set="payment_status='cancelled'";
@@ -180,19 +201,58 @@ async function transition(db,user,data,now,env,pointService,shopId='') {
   // D1 transactional batch: audit CAS and update succeed or roll back together.
   const results=await db.batch([
     q(db,`INSERT INTO store_commerce_events(id,order_id,actor_uid,request_key,request_hash,action,order_version,created_at)
-      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_commerce_orders WHERE id=? AND version=? AND points_status IN ('none','debited'))${merchant?` AND EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND u.line_id=? AND u.role IS ? AND ${retailRoleSql()})`:''} ON CONFLICT DO NOTHING`,eventId,order.id,user.line_id,key,requestHash,action,version+1,now,order.id,version,...(merchant?[order.shop_id,user.line_id,user.role]:[])),
+      SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM store_commerce_orders WHERE id=? AND version=? AND points_status IN ('none','debited')${card&&cancel?' AND '+shoplineCancelSql:''})${merchant?` AND EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND u.line_id=? AND u.role IS ? AND ${retailRoleSql()})`:''} ON CONFLICT DO NOTHING`,eventId,order.id,user.line_id,key,requestHash,action,version+1,now,order.id,version,...(merchant?[order.shop_id,user.line_id,user.role]:[])),
     q(db,`UPDATE store_commerce_orders SET ${set},version=version+1,updated_at=? WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM store_commerce_events WHERE id=?)`,...args,now,order.id,version,eventId)
   ]);
   if(!results[1].meta.changes){const duplicate=await q(db,'SELECT request_hash FROM store_commerce_events WHERE actor_uid=? AND request_key=?',user.line_id,key).first();if(!duplicate||duplicate.request_hash!==requestHash)fail('訂單已更新，請重新載入',409);}
   return publicOrder(await orderFor(db,user,order.id,merchant,shopId));
 }
 export async function handleStoreCommerce(request,env,fetcher=fetch,pointService=null) {
-  const url=new URL(request.url);if(url.pathname!==root&&!url.pathname.startsWith(root+'/'))return null;
+  const url=new URL(request.url);
+  if(url.pathname.startsWith('/s/')){
+    try{return await publicStoreShortLink(request,env.ACTMASTER_DB,url.pathname.slice(3));}
+    catch{return new Response('店面暫時無法讀取，請稍後重試',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});}
+  }
+  if(url.pathname!==root&&!url.pathname.startsWith(root+'/'))return null;
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
   const path=url.pathname.slice(root.length),enabled=env.STORE_COMMERCE_ENABLED==='true';
   try {
-    if(path==='/capabilities'&&request.method==='GET')return reply({success:true,enabled,payments:enabled?['REMITTANCE']:[],points_enabled:enabled&&commercePointsEnabled(env,pointService),linepay_enabled:false});
-    const db=env.ACTMASTER_DB,user=await actor(request,db,fetcher);
+    if(path==='/capabilities'&&request.method==='GET')return reply({success:true,enabled,payments:enabled?['REMITTANCE']:[],...(enabled&&['production','sandbox'].includes(env.STORE_SHOPLINE_CHECKOUT_ENV)?{shopline_available:true}:{}),points_enabled:enabled&&commercePointsEnabled(env,pointService),linepay_enabled:false});
+    const db=env.ACTMASTER_DB;
+    if(path==='/shopline/notify'&&request.method==='POST'){
+      const {raw,data}=await json(request,true);
+      await shoplineWebhook(db,env,request,raw,data,fetcher);
+      return reply({success:true});
+    }
+    const user=await actor(request,db,fetcher);
+    if(path==='/shopline/settings'&&(request.method==='GET'||request.method==='POST')){
+      const shop=await ownShop(db,user);
+      return reply({success:true,settings:await merchantShopline(db,env,user,shop,request.method==='POST'?await json(request):null)});
+    }
+    if(path==='/shopline/transactions'&&request.method==='GET'){
+      const page=integer(Number(url.searchParams.get('page')||0),10000,'頁碼');
+      return reply({success:true,...await merchantTransactions(db,user,await ownShop(db,user),page)});
+    }
+    if(path==='/payment-options'&&request.method==='GET'){
+      const id=str({id:url.searchParams.get('shop_id')},'id',80);
+      const shop=await q(db,"SELECT * FROM store_shop_stores WHERE id=? AND status='active'",id).first();
+      const config=shop&&await settings(db,id);
+      const payments=[];
+      if(enabled&&config?.enabled)payments.push('REMITTANCE');
+      if(enabled&&config&&await checkoutAccount(db,env,shop))payments.push('SHOPLINE');
+      return reply({success:true,payments});
+    }
+    if((path==='/shopline/start'||path==='/shopline/reconcile')&&request.method==='POST'){
+      const data=await json(request),merchant=path==='/shopline/reconcile'&&data.scope==='merchant';
+      const order=await orderFor(db,user,uuid(data.order_id),merchant);
+      if(JSON.parse(order.snapshot_json).payment_method!=='SHOPLINE')fail('此訂單沒有信用卡交易',409);
+      if(path==='/shopline/start'){
+        if(!enabled)fail('線上交易暫停，請保留原訂單',503);
+        return reply({success:true,...await startShopline(db,env,order,request,fetcher)});
+      }
+      await reconcileShopline(db,env,order,fetcher);
+      return reply({success:true,order:publicOrder(await orderFor(db,user,order.id,merchant))});
+    }
     if(path==='/wallet'&&request.method==='GET'){
       if(!enabled||!commercePointsEnabled(env,pointService))fail('線上點數折抵尚未完成開放',503);
       const wallet=await commerceWallet(pointService,user.line_id,env);return reply({success:true,balance:wallet.balance});
@@ -204,7 +264,10 @@ export async function handleStoreCommerce(request,env,fetcher=fetch,pointService
       return reply({success:true,profile:await saveBuyerProfile(db,user.line_id,await json(request))});
     }
     if(path==='/settings') {
-      const shop=await ownShop(db,user);if(request.method==='GET')return reply({success:true,release_enabled:enabled,cooperation_plan:storePlanForRole(user.role),settings:(await settings(db,shop.id))||defaults});
+      const shop=await ownShop(db,user);if(request.method==='GET'){
+        const config=await settings(db,shop.id);
+        return reply({success:true,release_enabled:enabled,card_enabled:!!(config&&await checkoutAccount(db,env,shop)),cooperation_plan:storePlanForRole(user.role),settings:config||defaults});
+      }
       if(request.method!=='POST')fail('不支援的操作',405);
       const data=await json(request),value=settingsInput(data),version=integer(data.version,1000000000,'版本'),now=new Date().toISOString();let result;
       const gate=`EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=? AND s.owner_uid=? AND u.role IS ? AND ${retailRoleSql()})`;
@@ -231,7 +294,16 @@ export async function handleStoreCommerce(request,env,fetcher=fetch,pointService
     if(request.method==='GET'&&path==='/orders') {
       const merchant=url.searchParams.get('scope')==='merchant',scope=merchant?'shop_id':'buyer_uid',id=merchant?(await ownShop(db,user)).id:user.line_id;
       const page=Number(url.searchParams.get('page')||0);integer(page,10000,'頁碼');
-      const rows=(await q(db,`SELECT * FROM store_commerce_orders WHERE ${scope}=? ORDER BY created_at DESC,id DESC LIMIT 21 OFFSET ?`,id,page*20).all()).results;
+      const where=[],args=[id];
+      if(merchant){
+        const term=str({q:url.searchParams.get('q')},'q',80,false),state=url.searchParams.get('status');
+        if(term){
+          where.push("AND instr(lower(id||' '||COALESCE(json_extract(snapshot_json,'$.buyer.name'),'')||' '||COALESCE(json_extract(snapshot_json,'$.buyer.phone'),'')||' '||COALESCE(json_extract(snapshot_json,'$.items'),'')),lower(?))>0");
+          args.push(term);
+        }
+        if(['pending','reported','paid','cancelled'].includes(state)){where.push('AND payment_status=?');args.push(state);}
+      }
+      const rows=(await q(db,`SELECT * FROM store_commerce_orders WHERE ${scope}=? ${where.join(' ')} ORDER BY created_at DESC,id DESC LIMIT 21 OFFSET ?`,...args,page*20).all()).results;
       return reply({success:true,orders:rows.slice(0,20).map(publicOrder),has_more:rows.length>20,page});
     }
     if(request.method==='POST'&&path==='/orders/reconcile'){
@@ -246,7 +318,7 @@ export async function handleStoreCommerce(request,env,fetcher=fetch,pointService
     if(path==='/orders/action')return reply({success:true,order:await transition(db,user,data,now,env,pointService,url.searchParams.get('shop')||'')});
     fail('不支援的操作',404);
   } catch(error) {
-    if(error instanceof CommerceError||error instanceof BuyerProfileError||error instanceof CommercePointError)return reply({success:false,error:error.message},error.status);
+    if(error instanceof CommerceError||error instanceof BuyerProfileError||error instanceof CommercePointError||error instanceof StoreShoplineError)return reply({success:false,error:error.message},error.status);
     const missing=/no such table/.test(String(error?.message));console.error(JSON.stringify({event:'store_commerce_failed',code:missing?'SCHEMA_NOT_READY':'UNAVAILABLE'}));
     return reply({success:false,error:missing?'線上商城尚未完成資料庫更新':'操作結果未確認，請重新查詢原訂單，勿重複付款'},503);
   }

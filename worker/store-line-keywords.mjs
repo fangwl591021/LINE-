@@ -11,6 +11,7 @@ export function shopKeyword(event){
  if(text==='777')return 'full-application';
  if(text==='246')return 'store-management';
  if(text==='888')return 'store-onboarding';
+ if(text==='廠商專區')return 'vendor-portal';
  if(text==='店家專區')return 'portal';
  if(['儀錶板','儀表板','仪表板'].includes(text))return 'dashboard';
  if(text==='商城業績')return 'sales';
@@ -110,6 +111,17 @@ export async function readMallSummary(db,uid,admin,now=new Date()){
 }
 export async function buildShopKeywordMessage(event,env,now){
  const kind=shopKeyword(event);
+ if(kind==='vendor-portal'){
+  if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
+  const db=env.ACTMASTER_DB;
+  const rows=(await db.prepare('SELECT role FROM users WHERE line_id=? LIMIT 2').bind(event.source.userId).all()).results;
+  if(rows?.length!==1||storePlanForRole(rows[0].role).id!=='full')return null;
+  return card('廠商專區',['管理自己的店家訂單、交易與 SHOPLINE Payments 金流。'],[
+   action('訂單維護',link(env,'chat-vendor-orders')),
+   action('交易紀錄',link(env,'chat-vendor-transactions')),
+   action('個別金流設定',link(env,'chat-vendor-payment'))
+  ]);
+ }
  if(kind==='full-application'||kind==='store-management'){
   if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
   if(kind==='full-application')return card('雙向完整版申請',['點下方按鈕開啟申請。'],[action('開啟雙向完整版申請',link(env,'chat-full-application'))]);
@@ -214,6 +226,7 @@ export async function consumeShopKeywords(events,env,reply){
    if(kind==='dashboard')continue;
    if(kind==='full-application')message={type:'text',text:'申請入口暫時無法開啟，請稍後再輸入 777。'};
    else if(kind==='store-management')message={type:'text',text:'店家入口暫時無法開啟，請稍後再輸入 246。'};
+   else if(kind==='vendor-portal')continue;
    else message={type:'text',text:kind==='store-onboarding'?'目前無法確認店家狀態，請稍後再輸入 888。':'商城資料暫時無法讀取，請稍後再輸入「店家專區」或「儀錶板」。'};
   }
   if(message===null)continue;

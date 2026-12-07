@@ -19,3 +19,11 @@
 .store-shop .commerce-panel [data-checkout-fields]:disabled{opacity:.75}
 .store-shop .commerce-panel [hidden]{display:none!important}
 @media(min-width:600px){.store-shop .commerce-steps{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.store-shop .commerce-vendor-header{margin-bottom:16px;padding:18px;border-radius:16px;background:#edf5f1;color:#124c3d}
+.store-shop .commerce-vendor-header h2,.store-shop .commerce-vendor-header p{margin:0 0 8px}
+.store-shop .commerce-vendor-tabs button,.store-shop .commerce-order-filter button{min-height:44px}
+.store-shop .commerce-vendor-tabs button[aria-pressed=true]{background:#087654;color:#fff;border-color:#087654}
+.store-shop .commerce-order-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;align-items:end;margin-bottom:12px}
+.store-shop .commerce-order-filter button{grid-column:span 2}
+.store-shop .commerce-transactions{padding:0;list-style:none;overflow-wrap:anywhere}
+@media(min-width:600px){.store-shop .commerce-order-filter{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}.store-shop .commerce-order-filter button{grid-column:auto}}

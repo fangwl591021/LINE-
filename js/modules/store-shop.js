@@ -66,6 +66,7 @@
     } finally { URL.revokeObjectURL(url); }
   }
   function checkoutWarning(result) {
+    if(result?.card_enabled&&result.release_enabled)return '';
     const s=result?.settings;
     const complete=s&&String(s.bank_name||'').trim()&&String(s.bank_holder||'').trim()&&/^\d{3}$/.test(s.bank_code||'')&&/^\d{5,24}$/.test(s.bank_account||'')&&Number.isInteger(s.shipping_fee_cents)&&s.shipping_fee_cents>=0&&Number.isInteger(s.free_shipping_cents)&&s.free_shipping_cents>=0;
     if(!complete)return '尚未完成網路訂單／收款設定。網購商品即使上架，顧客仍無法下單；請先填妥銀行、戶名、帳號與運費設定。';
@@ -864,7 +865,7 @@
                 selected={shop:p.shop,products:[{...p,status:'active'}]};
               }else selected=viewedShop?.id===button.dataset.id?{shop:viewedShop,products:viewedProducts}:await api(`?shop=${encodeURIComponent(button.dataset.id)}`);
             }
-            const module=await import('./store-commerce.js?v=10&orderDetail=1');
+            const module=await import('./store-commerce.js?v=11&orderDetail=1');
             const isCurrent=()=>version===epoch&&(storefrontIsCurrent?storefrontActive():window.currentPage==='store-shop');
             if(storefrontIsCurrent&&!isCurrent())break;
             if(version===epoch){
@@ -1132,13 +1133,18 @@
         const version=++epoch;
         const module=await import('./shop-product-checkout.js?v=2');
         if(version===epoch)await module.mountProductCheckout(content,productId,()=>version===epoch,qrToken);
+      }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
+        if(!['store','店長'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用已開通雙向完整版的帳號登入');
+        pageKind('commerce');
+        const version=++epoch,module=await import('./store-commerce.js?v=11&orderDetail=1');
+        if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
         const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');
         if(params.getAll('commerceOrder').length!==1||!isShopId(orderId))throw new Error('訂單連結不正確');
         pageKind('commerce');
         const version=++epoch,mode=section==='online-manage'?'merchant':'orders';
         const requestedAction=mode==='merchant'&&params.getAll('commerceAction').length===1?params.get('commerceAction'):'';
-        const module=await import('./store-commerce.js?v=10&orderDetail=1');
+        const module=await import('./store-commerce.js?v=11&orderDetail=1');
         if(version===epoch)await module.mountCommerce(content,{base,mode,orderId,requestedAction,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&section==='new-product'){
         await manage({openSingleProduct:true});

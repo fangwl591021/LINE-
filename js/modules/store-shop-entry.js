@@ -10,7 +10,7 @@
         document.head.appendChild(css);
       }
       const script = document.createElement('script');
-      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1';
+      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=1';
       const timer = setTimeout(() => finish(new Error('商城載入逾時，請重試')), 15000);
       function finish(error) {
         clearTimeout(timer); script.onload = script.onerror = null;
@@ -32,7 +32,8 @@
   };
   // Static preparation only: the existing auth flow remains the sole route owner.
   const applicationSections = new Set(['chat-apply','chat-application-status','chat-full-application']);
-  const chatSections = new Set([...applicationSections,'chat-store','chat-products']);
+  const vendorSections = new Set(['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment']);
+  const chatSections = new Set([...applicationSections,...vendorSections,'chat-store','chat-products']);
   const applicationIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   window.isStoreChatSection = section => chatSections.has(section);
   window.prepareStoreManageEntry = function(params) {
@@ -53,6 +54,17 @@
   }
   window.openStoreChatEntry = async function(section, registered) {
     if (!chatSections.has(section)) return;
+    if (vendorSections.has(section)) {
+      if (registered && ['store','店長'].includes(String(window.userRole||'').trim().toLowerCase())) {
+        await window.openStoreShop('', '', '', section, '', {onBack:backToChat,backLabel:'返回聊天室'});
+      } else {
+        window.goPage('store-shop', true);
+        const root=document.getElementById('page-store-shop');
+        root.innerHTML='<section class="store-chat-entry"><h2>廠商專區</h2><p>請用已開通雙向完整版的 LINE 帳號登入。</p><button type="button">返回聊天室</button></section>';
+        root.querySelector('button').onclick=backToChat;
+      }
+      return;
+    }
     const application = applicationSections.has(section);
     const compact = section==='chat-full-application';
     const merchant = ['store','店長','admin','總管'].includes(String(window.userRole||'').toLowerCase());
