@@ -164,9 +164,10 @@ const currentOwnCard = (card = 'c', user = 'u') => `${card}.row_id=(SELECT c2.ro
 const namedContactSql = `EXISTS(SELECT 1 FROM users u JOIN card_contacts c ON ${CARD_JOIN}
   WHERE CAST(u.row_id AS TEXT)=?2 AND ${ownCard('c')} AND ${REGISTERED} AND ${CURRENT_MEMBER}
   AND ${currentOwnCard()} AND ${validMemberNameSql(directoryName())})`;
-function directorySql() {
+function directorySql({includeViewer=false}={}) {
   return `SELECT c.row_id AS handle,u.row_id AS peer,u.line_id AS avatar_line_id,u.member_number,${directoryName()} AS name,c.company_name,c.title,COALESCE(c.updated_at,'') AS latest FROM card_contacts c JOIN users u ON ${CARD_JOIN}
-    WHERE ${ownCard('c')} AND ${REGISTERED} AND ${CURRENT_MEMBER} AND CAST(u.row_id AS TEXT)<>?1 AND ?2 IS NOT NULL AND ?5 IS NOT NULL AND ?6 IS NOT NULL
+    WHERE ${ownCard('c')} AND ${REGISTERED} AND ${CURRENT_MEMBER} ${includeViewer?'':'AND CAST(u.row_id AS TEXT)<>?1'}
+    AND ?2 IS NOT NULL AND ?5 IS NOT NULL AND ?6 IS NOT NULL
     AND ${validMemberNameSql(directoryName())}
     AND COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=CAST(u.row_id AS TEXT)),1)=1
     AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b WHERE (b.member_id=?1 AND b.blocked_id=CAST(u.row_id AS TEXT)) OR (b.member_id=CAST(u.row_id AS TEXT) AND b.blocked_id=?1))
@@ -180,10 +181,10 @@ const PUBLIC_CURSOR = 'public-v1:';
 const registeredAlias = alias => REGISTERED.replaceAll('u.', alias + '.');
 const canonicalAlias = alias => CURRENT_MEMBER.replaceAll('u.', alias + '.');
 const uniqueCardMember = card => `(SELECT COUNT(*) FROM users recipient WHERE ${registeredAlias('recipient')} AND ${canonicalAlias('recipient')} AND ${cardMemberJoin(card, 'recipient')})=1`;
-function publicDirectorySql() {
+function publicDirectorySql(options) {
   const validUid = column => `COALESCE((length(${column})=33 AND substr(${column},1,1) IN ('U','u') AND substr(${column},2) NOT GLOB '*[^0-9a-fA-F]*'),0)`;
   // Keep current handles for the original card/thread endpoints, but display only a public version.
-  return `WITH current_directory AS (${directorySql()})
+  return `WITH current_directory AS (${directorySql(options)})
     SELECT d.handle,d.peer,d.avatar_line_id,d.member_number,p.row_id AS public_handle,
       ${memberDisplayNameSql('p.name', 'p.english_name')} AS name,
       p.company_name,p.title,p.custom_config,p.tags,p.services

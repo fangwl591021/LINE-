@@ -1,6 +1,6 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
-import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=1';
+import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');

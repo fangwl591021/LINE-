@@ -11,6 +11,10 @@ export function mountInviteLeaderboard(panel, getAccess, session) {
   panel.classList.add('invite-leaderboard');
   const heading = node('div','','invite-leaderboard-heading');
   heading.append(node('h3','邀約加入排行榜'),node('span','累計成功邀約'));
+  const personal = node('p','','invite-leaderboard-personal');
+  const ownCount = node('strong');
+  personal.append(node('span','我的成功邀約'),ownCount);
+  personal.hidden = true;
   const status = node('p','排行榜載入中…','invite-leaderboard-status');
   status.setAttribute('role','status');
   const list = node('ol');
@@ -18,7 +22,7 @@ export function mountInviteLeaderboard(panel, getAccess, session) {
   const action = node('button','','invite-leaderboard-action');
   action.type = 'button';
   action.hidden = list.hidden = true;
-  panel.replaceChildren(heading,status,list,action);
+  panel.replaceChildren(heading,personal,status,list,action);
 
   let access, pending, entries, expanded = false;
   function render() {
@@ -43,7 +47,8 @@ export function mountInviteLeaderboard(panel, getAccess, session) {
     pending = entries = access = undefined;
     expanded = false;
     list.replaceChildren();
-    action.hidden = list.hidden = true;
+    action.hidden = list.hidden = personal.hidden = true;
+    ownCount.textContent = '';
     action.removeAttribute('aria-expanded');
     status.textContent = '排行榜載入中…';
   }
@@ -81,7 +86,11 @@ export function mountInviteLeaderboard(panel, getAccess, session) {
       if (!current()) return;
       if (!Array.isArray(data.items)) throw Error('Leaderboard entries missing');
       entries = data.items;
-      status.textContent = entries.length ? '' : '目前還沒有入榜紀錄。';
+      if (Number.isSafeInteger(data.myInviteCount) && data.myInviteCount>=0) {
+        ownCount.textContent = numberFormat.format(data.myInviteCount)+' 人';
+        personal.hidden = false;
+      }
+      status.textContent = entries.length ? '' : '目前沒有符合公開條件的排名。';
       render();
     } catch {
       if (!current()) return;

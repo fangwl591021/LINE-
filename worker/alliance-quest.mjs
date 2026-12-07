@@ -1,6 +1,6 @@
-import { boundedJson, resolveMemberIdentity } from './member-chat.mjs';
+import { boundedJson, resolveMemberIdentity, islandVisitorDirectorySql, islandVisitorDirectoryArgs } from './member-chat.mjs';
 import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
-import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
+import { validMemberNameSql } from './member-display-name.mjs';
 import { isMemberNumber } from './member-number.mjs';
 import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
 import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
@@ -27,50 +27,46 @@ const currentMember = alias => `${lineIdSql(alias+'.line_id')}
   AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=${alias}.line_id)
   AND ${validMemberNameSql(alias+'.name')}`;
 const label = (value, max) => String(value ?? '').trim().slice(0, max);
-const visibleInvites = alias => `${alias}.referrer_id IN (SELECT value FROM json_each(?1))
-  AND ${alias}.line_id NOT IN (SELECT value FROM json_each(?1))
+const visibleInvites = (alias,referrers='?1',viewer='?2') => `${alias}.referrer_id IN (SELECT value FROM json_each(${referrers}))
+  AND ${alias}.line_id NOT IN (SELECT value FROM json_each(${referrers}))
   AND ${currentMember(alias)}
-  AND ${notBlocked('?2',alias+'.row_id')}`;
+  AND ${notBlocked(viewer,alias+'.row_id')}`;
 
-async function readInviteLeaderboard(db, actor) {
-  const displayName = memberDisplayNameSql('c.name','c.english_name');
+async function readInviteLeaderboard(db, actor, inviterIds) {
   const {results,success} = await db.prepare(`
-    WITH public_cards AS (
-      SELECT c.row_id,c.updated_at,${displayName} AS name,c.pool_eligible,c.ai_review_status,
-        COALESCE(NULLIF(c.profile_user_id,''),NULLIF(c.line_id,''),c.owner_user_id) AS owner
-      FROM card_contacts c
-      WHERE c.source_type='self_profile' AND lower(c.visibility)='public'
-        AND COALESCE(c.archived_at,'')='' AND COALESCE(c.merged_into_row_id,'')=''
-    ), ranked_cards AS (
-      SELECT u.row_id,u.line_id,p.name,p.pool_eligible,p.ai_review_status,
-        ROW_NUMBER() OVER (PARTITION BY u.row_id ORDER BY p.updated_at DESC,p.row_id DESC) AS latest,
-        COUNT(*) OVER (PARTITION BY p.row_id) AS owner_count
-      FROM public_cards p JOIN users u ON p.owner=u.line_id OR p.owner=u.row_id
-      WHERE ${currentMember('u')} AND (SELECT count(*) FROM users same WHERE same.line_id=u.line_id)=1
-    ), candidates AS (
-      SELECT row_id,line_id,name FROM ranked_cards
-      WHERE latest=1 AND owner_count=1 AND ${notBlocked('?1','ranked_cards.row_id')}
-        AND CAST(COALESCE(pool_eligible,0) AS INTEGER)=1 AND lower(ai_review_status)='passed'
-        AND ${validMemberNameSql('name')}
-    ), verified_aliases AS (
-      SELECT l.old_line_id,l.new_line_id FROM user_identity_links l
-      JOIN candidates c ON c.line_id=l.new_line_id
-      WHERE l.status='active' AND l.old_line_id<>l.new_line_id AND ${lineIdSql('l.old_line_id')}
-        AND (SELECT count(*) FROM user_identity_links other WHERE other.status='active'
-          AND (other.old_line_id IN (l.old_line_id,l.new_line_id) OR other.new_line_id IN (l.old_line_id,l.new_line_id)))=1
+    WITH candidates AS (
+      SELECT peer AS row_id,avatar_line_id AS line_id,name
+      FROM (${islandVisitorDirectorySql({includeViewer:true})})
+    ), aliases AS (
+      SELECT c.row_id,c.line_id,
+        CASE WHEN l.new_line_id=c.line_id THEN l.old_line_id ELSE l.new_line_id END AS linked_uid
+      FROM candidates c JOIN user_identity_links l
+        ON l.status='active' AND c.line_id IN(l.old_line_id,l.new_line_id)
+    ), referrer_keys AS (
+      SELECT line_id,line_id AS key FROM candidates
+      UNION SELECT line_id,row_id FROM candidates WHERE ${lineIdSql('row_id')}
+      UNION SELECT line_id,linked_uid FROM aliases
+      UNION SELECT a.line_id,u.row_id FROM aliases a JOIN users u ON u.line_id=a.linked_uid WHERE ${lineIdSql('u.row_id')}
     ), totals AS (
       SELECT c.line_id,c.name,count(DISTINCT u.line_id) AS invites
-      FROM candidates c LEFT JOIN verified_aliases a ON a.new_line_id=c.line_id
-      JOIN users u ON (u.referrer_id=c.line_id OR u.referrer_id=a.old_line_id
-        OR (u.referrer_id=c.row_id AND ${lineIdSql('c.row_id')}))
+      FROM candidates c JOIN referrer_keys k ON k.line_id=c.line_id
+      JOIN users u ON u.referrer_id=k.key
       WHERE u.line_id<>c.line_id AND ${currentMember('u')} AND ${notBlocked('c.row_id','u.row_id')}
       GROUP BY c.line_id,c.name
+    ), ranking AS (
+      SELECT name,invites,RANK() OVER (ORDER BY invites DESC) AS rank
+      FROM totals ORDER BY invites DESC,name,line_id LIMIT 10
+    ), personal AS (
+      SELECT count(DISTINCT u.line_id) AS myInviteCount FROM users u WHERE ${visibleInvites('u','?7','?1')}
     )
-    SELECT name,invites,RANK() OVER (ORDER BY invites DESC) AS rank
-    FROM totals ORDER BY invites DESC,name,line_id LIMIT 10
-  `).bind(actor.memberId).all();
-  if (success === false || !Array.isArray(results)) throw Error('Invite leaderboard read failed');
-  return results.map(row => ({name:label(row.name,80),invites:Number(row.invites),rank:Number(row.rank)}));
+    SELECT ranking.*,personal.myInviteCount FROM personal
+    LEFT JOIN ranking ON 1=1 ORDER BY ranking.rank,ranking.name
+  `).bind(...islandVisitorDirectoryArgs(actor),inviterIds).all();
+  if (success === false || !results?.length) throw Error('Invite leaderboard read failed');
+  return {
+    myInviteCount:Number(results[0].myInviteCount),
+    items:results.filter(row=>row.rank!==null).map(row=>({name:label(row.name,80),invites:Number(row.invites),rank:Number(row.rank)}))
+  };
 }
 
 async function readSelf(db, actor, inviterIds, profile) {
@@ -168,9 +164,9 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
     if (!profile) return reply({ error: '請先從 LINE 登入' }, 401);
     const db = env.ACTMASTER_DB.withSession?.('first-primary') ?? env.ACTMASTER_DB;
     const actor = await resolveMemberIdentity(db, profile.userId);
-    if (leaderboard) return reply({items:await readInviteLeaderboard(db,actor)});
     // Verified legacy LINE aliases are included. Account identifiers supplied by the client are never read.
     const inviterIds = JSON.stringify(actor.ids.filter(id => UID.test(id)));
+    if (leaderboard) return reply(await readInviteLeaderboard(db,actor,inviterIds));
     const result = await db.prepare(`
       WITH page AS (
         SELECT u.line_id AS avatar_line_id,u.row_id,u.name,u.industry,u.member_joined_at,
