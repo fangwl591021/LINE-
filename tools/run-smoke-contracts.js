@@ -138,6 +138,7 @@ const fullChecks = [
   'test/collection-match-history.test.mjs',
   'test/login-bootstrap.test.mjs',
   'test/liff-query-compat.test.mjs',
+  'test/line-web-entry.test.mjs',
   'test/direct-phone-reward.test.mjs',
   'test/store-point-member-lookup.test.mjs',
   'test/store-phone-reward.test.mjs',
