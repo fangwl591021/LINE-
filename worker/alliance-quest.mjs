@@ -1,6 +1,6 @@
 import { boundedJson, resolveMemberIdentity } from './member-chat.mjs';
 import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
-import { validMemberNameSql } from './member-display-name.mjs';
+import { memberDisplayNameSql, validMemberNameSql } from './member-display-name.mjs';
 import { isMemberNumber } from './member-number.mjs';
 import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
 import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
@@ -8,6 +8,7 @@ import { readAllianceLineAudience } from './alliance-line-audience.mjs';
 
 const PATH = '/v1/alliance-quest';
 const AUDIENCE_PATH = PATH+'/line-audience';
+const LEADERBOARD_PATH = PATH+'/invite-leaderboard';
 const PAGE_SIZE = 24;
 const UID = /^U[0-9a-f]{32}$/i;
 const headers = {
@@ -18,16 +19,59 @@ const headers = {
 };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
 const fullRole = column => `lower(trim(${column})) IN (${FULL_ROLES.map(role => "'"+role+"'").join(',')})`;
-const currentMember = alias => `length(${alias}.line_id)=33 AND substr(${alias}.line_id,1,1)='U'
-  AND substr(${alias}.line_id,2) NOT GLOB '*[^0-9a-fA-F]*'
+const lineIdSql = column => `length(${column})=33 AND substr(${column},1,1)='U'
+  AND substr(${column},2) NOT GLOB '*[^0-9a-fA-F]*'`;
+const notBlocked = (a,b) => `NOT EXISTS(SELECT 1 FROM member_chat_blocks b
+  WHERE (b.member_id=${a} AND b.blocked_id=${b}) OR (b.member_id=${b} AND b.blocked_id=${a}))`;
+const currentMember = alias => `${lineIdSql(alias+'.line_id')}
   AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=${alias}.line_id)
   AND ${validMemberNameSql(alias+'.name')}`;
 const label = (value, max) => String(value ?? '').trim().slice(0, max);
 const visibleInvites = alias => `${alias}.referrer_id IN (SELECT value FROM json_each(?1))
   AND ${alias}.line_id NOT IN (SELECT value FROM json_each(?1))
   AND ${currentMember(alias)}
-  AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b
-    WHERE (b.member_id=?2 AND b.blocked_id=${alias}.row_id) OR (b.member_id=${alias}.row_id AND b.blocked_id=?2))`;
+  AND ${notBlocked('?2',alias+'.row_id')}`;
+
+async function readInviteLeaderboard(db, actor) {
+  const displayName = memberDisplayNameSql('c.name','c.english_name');
+  const {results,success} = await db.prepare(`
+    WITH public_cards AS (
+      SELECT c.row_id,c.updated_at,${displayName} AS name,c.pool_eligible,c.ai_review_status,
+        COALESCE(NULLIF(c.profile_user_id,''),NULLIF(c.line_id,''),c.owner_user_id) AS owner
+      FROM card_contacts c
+      WHERE c.source_type='self_profile' AND lower(c.visibility)='public'
+        AND COALESCE(c.archived_at,'')='' AND COALESCE(c.merged_into_row_id,'')=''
+    ), ranked_cards AS (
+      SELECT u.row_id,u.line_id,p.name,p.pool_eligible,p.ai_review_status,
+        ROW_NUMBER() OVER (PARTITION BY u.row_id ORDER BY p.updated_at DESC,p.row_id DESC) AS latest,
+        COUNT(*) OVER (PARTITION BY p.row_id) AS owner_count
+      FROM public_cards p JOIN users u ON p.owner=u.line_id OR p.owner=u.row_id
+      WHERE ${currentMember('u')} AND (SELECT count(*) FROM users same WHERE same.line_id=u.line_id)=1
+    ), candidates AS (
+      SELECT row_id,line_id,name FROM ranked_cards
+      WHERE latest=1 AND owner_count=1 AND ${notBlocked('?1','ranked_cards.row_id')}
+        AND CAST(COALESCE(pool_eligible,0) AS INTEGER)=1 AND lower(ai_review_status)='passed'
+        AND ${validMemberNameSql('name')}
+    ), verified_aliases AS (
+      SELECT l.old_line_id,l.new_line_id FROM user_identity_links l
+      JOIN candidates c ON c.line_id=l.new_line_id
+      WHERE l.status='active' AND l.old_line_id<>l.new_line_id AND ${lineIdSql('l.old_line_id')}
+        AND (SELECT count(*) FROM user_identity_links other WHERE other.status='active'
+          AND (other.old_line_id IN (l.old_line_id,l.new_line_id) OR other.new_line_id IN (l.old_line_id,l.new_line_id)))=1
+    ), totals AS (
+      SELECT c.line_id,c.name,count(DISTINCT u.line_id) AS invites
+      FROM candidates c LEFT JOIN verified_aliases a ON a.new_line_id=c.line_id
+      JOIN users u ON (u.referrer_id=c.line_id OR u.referrer_id=a.old_line_id
+        OR (u.referrer_id=c.row_id AND ${lineIdSql('c.row_id')}))
+      WHERE u.line_id<>c.line_id AND ${currentMember('u')} AND ${notBlocked('c.row_id','u.row_id')}
+      GROUP BY c.line_id,c.name
+    )
+    SELECT name,invites,RANK() OVER (ORDER BY invites DESC) AS rank
+    FROM totals ORDER BY invites DESC,name,line_id LIMIT 10
+  `).bind(actor.memberId).all();
+  if (success === false || !Array.isArray(results)) throw Error('Invite leaderboard read failed');
+  return results.map(row => ({name:label(row.name,80),invites:Number(row.invites),rank:Number(row.rank)}));
+}
 
 async function readSelf(db, actor, inviterIds, profile) {
   const result = await db.prepare(`
@@ -112,17 +156,19 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
   if (url.pathname === ALLIANCE_EVENT_SEARCH_PATH) return handleAllianceEventSearch(request,env,fetcher,verifiedProfile);
   if (url.pathname === AUDIENCE_PATH) return audienceResponse(request,env,fetcher);
-  if (url.pathname !== PATH) return null;
+  const leaderboard = url.pathname === LEADERBOARD_PATH;
+  if (url.pathname !== PATH && !leaderboard) return null;
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (request.method !== 'GET') return reply({ error: '僅提供邀約與戰績查詢' }, 405);
   const pageText = url.searchParams.get('page') ?? '0';
-  if ([...url.searchParams.keys()].some(key => key !== 'page') || url.searchParams.getAll('page').length > 1 ||
-      !/^\d{1,4}$/.test(pageText)) return reply({ error: '查詢條件不正確' }, 400);
+  if ((leaderboard && url.search) || [...url.searchParams.keys()].some(key => key !== 'page') ||
+      url.searchParams.getAll('page').length > 1 || !/^\d{1,4}$/.test(pageText)) return reply({ error: '查詢條件不正確' }, 400);
   try {
     const profile = await verifiedProfile(request, fetcher);
-    if (!profile) return reply({ error: '請先在 LINE 登入後再開啟商盟征途' }, 401);
+    if (!profile) return reply({ error: '請先從 LINE 登入' }, 401);
     const db = env.ACTMASTER_DB.withSession?.('first-primary') ?? env.ACTMASTER_DB;
     const actor = await resolveMemberIdentity(db, profile.userId);
+    if (leaderboard) return reply({items:await readInviteLeaderboard(db,actor)});
     // Verified legacy LINE aliases are included. Account identifiers supplied by the client are never read.
     const inviterIds = JSON.stringify(actor.ids.filter(id => UID.test(id)));
     const result = await db.prepare(`
@@ -176,6 +222,6 @@ export async function handleAllianceQuest(request, env, fetcher = fetch) {
     if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
       return reply({ error: error.message },error.status);
     }
-    return reply({ error: '目前無法載入商盟征途，請稍後重試。' },503);
+    return reply({ error: leaderboard?'目前無法載入邀約加入排行榜':'目前無法載入商盟征途，請稍後重試。' },503);
   }
 }

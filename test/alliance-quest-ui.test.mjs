@@ -24,6 +24,45 @@ test('the settings entry sits above the member number and both entries load the 
   assert.doesNotMatch(homeServices,/星座運勢/);
 });
 
+test('homepage shows three invite leaders and expands on a narrow phone', {skip:!playwright}, async t=>{
+  const browser=await playwright.chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+  const markup=index.match(/<section id="home-invite-leaderboard"[\s\S]*?<\/section>/)[0];
+  assert.ok(index.indexOf('id="home-ai-services"')<index.indexOf('id="home-invite-leaderboard"'));
+  let attempts=0;
+  await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body class="home-page"><main id="page-home"><div style="height:1000px"></div>'+markup+'</main></body>'}));
+  await page.route('**/v1/alliance-quest/invite-leaderboard',route=>{
+    attempts++;
+    assert.equal(route.request().headers().authorization,'Bearer home-token');
+    if(attempts===1)return route.fulfill({status:503,json:{error:'Unavailable'}});
+    return route.fulfill({json:{items:Array.from({length:10},(_,i)=>({rank:i+1,name:'合成會員 '+(i+1),invites:100-i}))}});
+  });
+  await page.goto('https://fixture.test/');
+  await page.evaluate(()=>{
+    window.currentUserProfile={userId:'fixture-viewer'};
+    window.liff={getAccessToken:()=> 'home-token'};
+    window.Config={WORKER_URL:location.origin};
+  });
+  await page.addStyleTag({content:read('css/home-discovery-20261110.css')});
+  await page.addScriptTag({content:read('js/modules/home-discovery-20261110.js')});
+  assert.equal(attempts,0);
+  await page.locator('#home-invite-leaderboard').scrollIntoViewIfNeeded();
+  await page.getByRole('button',{name:'重新載入'}).click();
+  const rows=page.locator('.home-invite-list li');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),3);
+  assert.match(await rows.first().innerText(),/合成會員 1[\s\S]*100 人/);
+  await page.getByRole('button',{name:'展開排行榜'}).click();
+  assert.equal(await rows.count(),10);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.getByRole('button',{name:'收合排行榜'}).click();
+  assert.equal(await rows.count(),3);
+  await page.locator('#page-home').evaluate(el=>{el.classList.add('hidden');el.style.display='none';});
+  assert.equal(await rows.count(),0);
+});
+
 async function serveMusicFiles(page) {
   await page.route('https://fixture.test/js/modules/**', route => {
     const path = new URL(route.request().url()).pathname.slice(1);

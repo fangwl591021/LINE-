@@ -15,7 +15,8 @@ function fixture(t) {
     CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
     CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
     CREATE TABLE card_contacts(row_id TEXT,line_id TEXT,profile_user_id TEXT,owner_user_id TEXT,
-      source_type TEXT,visibility TEXT,pool_eligible INT,ai_review_status TEXT,archived_at TEXT,merged_into_row_id TEXT,updated_at TEXT);
+      source_type TEXT,visibility TEXT,pool_eligible INT,ai_review_status TEXT,archived_at TEXT,merged_into_row_id TEXT,updated_at TEXT,
+      name TEXT,english_name TEXT);
     CREATE TABLE store_shop_stores(id TEXT,name TEXT,owner_uid TEXT,status TEXT,updated_at TEXT);
     CREATE TABLE orders(order_id TEXT,paid_at TEXT,payment_status TEXT,order_type TEXT,buyer_id TEXT DEFAULT '');
     CREATE TABLE partner_bonus_deal_confirmations(order_id TEXT,recruiter_uid TEXT);
@@ -38,7 +39,7 @@ function fixture(t) {
   add(15,'舊直接推薦','user',11);
   sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active')").run(uid(11),uid(1));
   sql.exec("INSERT INTO member_chat_blocks VALUES ('row-6','row-1')");
-  const card = sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile',?,1,'passed','','','2026-12-01')");
+  const card = sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile',?,1,'passed','','','2026-12-01','','')");
   card.run('public-card',uid(2),'public');
   card.run('private-card',uid(3),'private');
   sql.prepare("INSERT INTO store_shop_stores VALUES ('shop1','公開茶坊',?,'active','2026-12-01')").run(uid(2));
@@ -65,6 +66,41 @@ function fixture(t) {
   }),env,fetcher);
   return { sql,add,api,env,fetcher };
 }
+
+test('invite leaderboard counts direct verified invitations and displays only published names and scores', async t => {
+  const {add,api,sql}=fixture(t);
+  const endpoint='/invite-leaderboard';
+  const publish=sql.prepare("INSERT INTO card_contacts VALUES (?,?,'','','self_profile','public',1,'passed','','','2026-12-02',?,'')");
+  publish.run('p1',uid(1),'公開邀約者');
+  publish.run('p2',uid(2),'公開店家');
+  publish.run('p6',uid(6),'已封鎖');
+  publish.run('p20',uid(20),'同分會員');
+  publish.run('p30',uid(30),'第三組會員');
+  add(20,'公開前的名稱','user',0);add(21,'邀約二十一','user',20);add(22,'邀約二十二','user',20);
+  add(30,'第三組','user',0);add(31,'邀約三十一','user',30);
+  add(40,'舊的重複邀約','user',1);add(41,'移轉後的邀約','user',0);
+  sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active')").run(uid(40),uid(41));
+  for(let i=51;i<=56;i++)add(i,'私人直邀'+i,'user',10);
+  for(let i=61;i<=66;i++)add(i,'封鎖直邀'+i,'user',6);
+  sql.prepare("UPDATE users SET referrer_id=? WHERE line_id=?").run(uid(1),uid(1));
+  assert.equal((await api(endpoint,'')).status,401);
+  assert.equal((await api(endpoint,'999')).status,403);
+  assert.equal((await api(endpoint+'?page=1')).status,400);
+  assert.equal((await api(endpoint,'1','POST')).status,405);
+  const response=await api(endpoint);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('Cache-Control'),/private, no-store/);
+  const {items}=await response.json();
+  assert.deepEqual(items,[
+    {name:'公開邀約者',invites:4,rank:1},
+    {name:'公開店家',invites:2,rank:2},
+    {name:'同分會員',invites:2,rank:2},
+    {name:'第三組會員',invites:1,rank:4},
+  ]);
+  assert.equal((await (await api()).json()).self.referrals,items[0].invites);
+  sql.prepare("UPDATE card_contacts SET visibility='private' WHERE row_id='p1'").run();
+  assert.equal((await (await api(endpoint)).json()).items.some(row=>row.name==='公開邀約者'),false);
+});
 
 test('advisor event matching needs the requested city, day and topic in Taiwan time', () => {
   const now = Date.parse('2026-12-06T01:00:00Z');
