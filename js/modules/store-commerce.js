@@ -61,16 +61,11 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   }
   function shoplineForm(settings) {
     shopline=settings;
-    const storeUrl=new URL('store-shop.html',location.href);
-    storeUrl.searchParams.set('shop',settings.shop_id);
-    const shopUuid=settings.shop_id.replace(/-/g,'');
-    const shortCode=/^[0-9a-f]{32}$/i.test(shopUuid)?btoa(String.fromCharCode(...shopUuid.match(/../g).map(byte=>parseInt(byte,16)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''):'';
-    const shortUrl=shortCode?new URL('/s/'+shortCode,base).href:'';
+    const storeUrl=settings.public_store_url;
     const callback=new URL('/v1/store-commerce/shopline/notify',base).href;
     const options=[['production','正式'],['sandbox','沙盒']].map(([key,label])=>`<option value="${key}" ${settings.environment===key?'selected':''}>${label}</option>`).join('');
     paint(`<h3>SHOPLINE Payments</h3><p>${settings.checkout_enabled?'本店信用卡結帳已開啟。':settings.setup_available?'目前未開放本店信用卡結帳，可先儲存串接資料。':'系統尚未開通金鑰儲存，請稍後再設定。'}</p>
-      <div class="shop-box"><label>公開店面／金流送審網址<input data-vendor-copy="store" value="${esc(storeUrl.href)}" readonly></label><button type="button" data-commerce="copy-store">複製店面網址</button>
-      ${shortUrl?`<label>店面分享短網址<input data-vendor-copy="short" value="${esc(shortUrl)}" readonly></label><button type="button" data-commerce="copy-short">複製短網址</button>`:''}
+      <div class="shop-box">${storeUrl?`<label>店面網址（分享／金流送審）<input data-vendor-copy="store" value="${esc(storeUrl)}" readonly></label><button type="button" data-commerce="copy-store">複製店面網址</button>`:'<p>店面公開後，這裡會顯示可分享與送審的網址。</p>'}
       <label>付款通知網址<input data-vendor-copy="callback" value="${esc(callback)}" readonly></label><button type="button" data-commerce="copy-callback">複製通知網址</button></div>
       <form data-commerce-form="shopline" class="shop-box"><fieldset ${settings.setup_available?'':'disabled'}><legend>個別特店資料</legend>
       <label>環境<select name="environment">${options}</select></label>
@@ -233,7 +228,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
       if(command==='transaction-order'){
         orderId=button.dataset.orderId;await listOrders();return;
       }
-      if(['copy-store','copy-short','copy-callback'].includes(command)){
+      if(['copy-store','copy-callback'].includes(command)){
         const input=panel.querySelector('[data-vendor-copy="'+command.slice(5)+'"]');
         try{await navigator.clipboard.writeText(input.value);panel.querySelector('.commerce-error').textContent='網址已複製。';}
         catch{input.focus();input.select();panel.querySelector('.commerce-error').textContent='網址已選取，請使用裝置的複製功能。';}

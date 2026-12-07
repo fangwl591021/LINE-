@@ -1,4 +1,5 @@
 import {storePlanForRole,retailRoleSql,canAccessOwnVendorPortal,vendorRoleSql} from '../js/modules/store-cooperation-plans.mjs';
+import {brandedStoreUrl,decodeStoreCode} from '../js/modules/store-public-link.mjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -53,10 +54,8 @@ function latestAccount(db,shop,owner,forCheckout=false) {
 }
 export async function publicStoreShortLink(request,db,code) {
   const unavailable=()=>new Response('找不到可瀏覽的店家',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
-  if (!['GET','HEAD'].includes(request.method) || !/^[A-Za-z0-9_-]{21}[AQgw]$/.test(code)) return unavailable();
-  const bytes=unbase64(code.replace(/-/g,'+').replace(/_/g,'/')+'==');
-  const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
-  const id=hex.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');
+  const id=decodeStoreCode(code);
+  if (!['GET','HEAD'].includes(request.method) || !id) return unavailable();
   const shop=await statement(db,`SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
     WHERE s.id=? AND s.status='active' AND ${retailRoleSql()}`,id).first();
   if(!shop)return unavailable();
@@ -100,6 +99,7 @@ export async function merchantShopline(db,env,user,shop,data) {
   const account=await latestAccount(db,shop.id,user.line_id);
   return {
     shop_id:shop.id,shop_name:shop.name,merchant_id:account?.merchant_id||'',version:account?.version??await latestVersion(),
+    public_store_url:shop.status==='active'?brandedStoreUrl(shop.id):'',
     environment:account?.environment||'production',enabled:!!account?.enabled,key_configured:!!account,
     setup_available:encryptionReady(env),checkout_enabled:storePlanForRole(user.role).id==='full'&&activeCard(env,account),
   };
