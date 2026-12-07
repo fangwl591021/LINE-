@@ -1,4 +1,7 @@
-import {contractOrganization} from './contract-organization.mjs';
+import {
+ canBrowseContractOrganizations, contractOrganization, contractOrganizationTarget, searchContractOrganizationMembers
+} from './contract-organization.mjs';
+import {isMemberNumber} from './member-number.mjs';
 import {authorizeStoreAdmin, DirectoryError} from './store-admin.mjs';
 import {exactHardAdminWriteGate} from './store-admin-identity-proof.mjs';
 import {readJson, ShopError} from './store-shop.mjs';
@@ -115,17 +118,32 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
    else await db.prepare('DELETE FROM member_application_emails WHERE owner_uid=?').bind(uid).run();
    return reply({success:true,email:address});
   }
-  if(kind==='partner' && ['/organization','/admin/organization'].includes(route)){
+  if(kind==='partner' && ['/organization','/organization/members','/admin/organization'].includes(route)){
    if(request.method!=='GET') fail('僅提供組織查詢',405);
    const isAdminRoute=route==='/admin/organization';
-   const allowed=isAdminRoute?['target','depth']:['depth'];
+   const searching=route==='/organization/members';
+   const allowed=isAdminRoute?['target','depth']:searching?['q']:['depth','memberNumber'];
    for(const key of url.searchParams.keys()) if(!allowed.includes(key)||url.searchParams.getAll(key).length!==1) fail('查詢條件不正確');
    const depth=Number(url.searchParams.get('depth')??3);
    if(![2,3,5,10].includes(depth)) fail('請選擇顯示代數');
    const viewer=isAdminRoute?await authorizeStoreAdmin(request,env,profileMapper,fetcher):await member(request,env,fetcher);
-   const root=isAdminRoute?url.searchParams.get('target'):viewer.uid;
-   if(!UID.test(root||'')) fail('請選擇會員');
-   return reply({success:true,organization:await contractOrganization(viewer.db,root,depth)});
+   if (isAdminRoute) {
+    const root=url.searchParams.get('target');
+    if(!UID.test(root||'')) fail('請選擇會員');
+    return reply({success:true,organization:await contractOrganization(viewer.db,root,depth)});
+   }
+
+   const canBrowse=await canBrowseContractOrganizations(viewer);
+   const target=url.searchParams.get('memberNumber');
+   if ((searching||target!==null)&&!canBrowse) fail('目前只能查看自己的組織圖',403);
+   if (searching) {
+    const query=(url.searchParams.get('q')||'').trim();
+    if (!query||query.length>64) fail('請輸入姓名或會員編號');
+    return reply({success:true,members:await searchContractOrganizationMembers(viewer.db,query)});
+   }
+   if (target!==null&&(!isMemberNumber(target)||target.length>64)) fail('請輸入有效的會員編號');
+   const root=target===null?viewer.uid:await contractOrganizationTarget(viewer.db,target.trim());
+   return reply({success:true,canBrowse,organization:await contractOrganization(viewer.db,root,depth)});
   }
   const admin=route==='/admin'||route==='/review';
   if(!['','/template','/preview','/submit','/admin','/review'].includes(route))fail('查無申請功能',404);

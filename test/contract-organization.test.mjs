@@ -36,6 +36,47 @@ test('本人及管理員可依審核通過的簽署關係逐代讀取，排除�
  assert.equal((await self()).organization.root.children.length,0);
 });
 
+test('the designated viewer can search and open another member chart without admin access', async t => {
+ const f=await handSignFixture(t);
+ f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
+ f.sql.exec("ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT; CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid); CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid)");
+ const set=f.sql.prepare('UPDATE users SET member_number=?,name=? WHERE line_id=?');
+ set.run('20260514001','合成查閱員',REWARD);
+ set.run('20261001002','合成營運人員',OTHER);
+ set.run('20261001003','合成會員甲',ADMIN);
+ const lookup='/organization/members?q='+encodeURIComponent('營運');
+ const otherChart='/organization?memberNumber=20261001002&depth=5';
+
+ const self=await f.call('partner','/organization');
+ assert.equal(self.canBrowse,false);
+ assert.equal(self.organization.root.number,'20261001002');
+ assert.equal((await f.call('partner',lookup)).http,403);
+ assert.equal((await f.call('partner',otherChart)).http,403);
+ assert.equal((await f.call('partner',lookup,undefined,'invalid')).http,401);
+ const read=path=>f.call('partner',path,undefined,'reward');
+ assert.equal((await read('/organization')).canBrowse,true);
+ assert.deepEqual((await read(lookup)).members,[{name:'合成營運人員',memberNumber:'20261001002'}]);
+ assert.deepEqual((await read('/organization/members?q=20261001002')).members,(await read(lookup)).members);
+ assert.deepEqual((await read('/organization/members?q=%25')).members,[]);
+ assert.equal((await read('/organization/members?q=')).http,400);
+ assert.equal((await read('/organization?memberNumber=20261001000')).http,404);
+ assert.equal((await read('/organization?memberNumber='+OTHER)).http,400);
+ assert.equal((await read(lookup+'&q=20261001002')).http,400);
+ assert.equal((await f.call('partner',lookup,{q:'營運'},'reward')).http,405);
+ const chart=await read(otherChart);
+ assert.equal(chart.http,200);assert.equal(chart.organization.depth,5);
+ assert.equal(chart.organization.root.number,'20261001002');
+ assert.doesNotMatch(JSON.stringify(chart),new RegExp(OTHER));
+ assert.equal((await read('/admin/organization?target='+OTHER)).http,403);
+
+ set.run('20260514001','同編號的舊帳號',OTHER);
+ assert.equal((await read(lookup)).http,403);
+ f.sql.prepare("INSERT INTO user_identity_links VALUES(?,?,'active')").run(OTHER,REWARD);
+ assert.equal((await read('/organization')).canBrowse,true);
+ assert.equal((await f.call('partner',lookup)).http,403);
+ assert.deepEqual((await read('/organization/members?q=20260514001')).members,[{name:'合成查閱員',memberNumber:'20260514001'}]);
+});
+
 test('confirmed roster lines remain visible only in their roster and do not become credited deals', async t => {
  const f=await handSignFixture(t);
  f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
