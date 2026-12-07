@@ -28,7 +28,6 @@ test('invite leaderboard opens inside My Quest on a narrow phone, retries and ex
   const browser=await playwright.chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
-  assert.doesNotMatch(index,/home-invite-leaderboard/);
   let attempts=0;
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
     body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry+homeServices}));
@@ -54,7 +53,7 @@ test('invite leaderboard opens inside My Quest on a narrow phone, retries and ex
   assert.equal(attempts,0);
   assert.equal(await heading.count(),0);
   await page.locator('#home-alliance-quest-entry').tap();
-  const board=page.locator('.alliance-invite-leaderboard');
+  const board=page.locator('.alliance-dialog .invite-leaderboard');
   await board.getByRole('button',{name:'重新載入排行榜'}).tap();
   await board.locator('li').first().waitFor();
   assert.equal(await board.evaluate(el=>el.previousElementSibling.querySelector('h3').textContent),'我的合作戰績');
@@ -75,6 +74,42 @@ test('invite leaderboard opens inside My Quest on a narrow phone, retries and ex
   await page.locator('#alliance-quest-entry').tap();
   await rows.first().waitFor();
   assert.equal(attempts,3);
+});
+
+test('homepage also displays the invite leaderboard without opening Alliance Quest', {skip:!playwright}, async t=>{
+  const browser=await playwright.chromium.launch({channel:'chrome',headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+  const markup=index.match(/<section id="home-invite-leaderboard"[\s\S]*?<\/section>/)[0];
+  assert.ok(index.indexOf('id="home-ai-services"')<index.indexOf(markup));
+  let reads=0;
+  await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>.hidden{display:none}</style>'+
+    '<body class="home-page"><main id="page-home">'+homeServices+'<div style="height:1000px"></div>'+markup+'</main>'}));
+  await serveMusicFiles(page);
+  await page.route('**/v1/alliance-quest/invite-leaderboard',route=>{
+    assert.equal(route.request().headers().authorization,'Bearer home-token');
+    reads++;
+    return route.fulfill({json:{items:Array.from({length:4},(_,i)=>({rank:i+1,name:'首頁會員 '+(i+1),invites:10-i}))}});
+  });
+  await page.goto('https://fixture.test/');
+  await page.evaluate(()=>{
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=> 'home-token'};
+    window.Config={WORKER_URL:location.origin};
+  });
+  await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.addScriptTag({url:'/js/modules/home-discovery-20261110.js'});
+  assert.equal(reads,0);
+  assert.equal(await page.locator('.alliance-dialog').count(),0);
+  const board=page.locator('#home-invite-leaderboard');
+  await board.scrollIntoViewIfNeeded();
+  await board.locator('li').first().waitFor();
+  assert.equal(reads,1);
+  assert.equal(await board.locator('li').count(),3);
+  await board.getByRole('button',{name:'展開排行榜'}).tap();
+  assert.equal(await board.locator('li').count(),4);
+  await page.locator('#page-home').evaluate(el=>el.classList.add('hidden'));
+  assert.equal(await board.locator('li').count(),0);
 });
 
 async function serveMusicFiles(page) {

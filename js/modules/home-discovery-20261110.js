@@ -28,8 +28,43 @@
     toggle.addEventListener('click',()=>{playing=!playing;render();restart();});
     controls.hidden=false;render();restart();
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initHomePromos,{once:true});
-  else initHomePromos();
+  function initHomeInviteLeaderboard(){
+    const panel=document.getElementById('home-invite-leaderboard');
+    if(!panel)return;
+    const page=panel.closest('#page-home');
+    let near=false, board;
+    const visible=()=>!document.hidden&&!page.classList.contains('hidden');
+    const sync=()=>{
+      if(!board)return;
+      if(!visible())board.reset();
+      else if(near)void board.load();
+    };
+    const observer=new IntersectionObserver(async ([entry])=>{
+      near=entry.isIntersecting;
+      if(near&&!board&&visible()){
+        try{
+          const {mountInviteLeaderboard}=await import('./invite-leaderboard.mjs?v=1');
+          board??=mountInviteLeaderboard(panel,()=>window.liff?.isLoggedIn?.()?window.liff.getAccessToken?.():'');
+        }catch{
+          panel.querySelector('[role="status"]').textContent='排行榜暫時無法載入。';
+          return;
+        }
+      }
+      sync();
+    },{rootMargin:'180px 0px'});
+    observer.observe(panel);
+    new MutationObserver(sync).observe(page,{attributes:true,attributeFilter:['class']});
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('pagehide',()=>board?.reset());
+    window.addEventListener('pageshow',sync);
+  }
+
+  function initHomeDiscovery(){
+    initHomePromos();
+    initHomeInviteLeaderboard();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initHomeDiscovery,{once:true});
+  else initHomeDiscovery();
   window.openHomeShopCategory=function(category){
     const selected=supported.includes(category)?category:'';
     if(typeof window.openStoreShop!=='function'){window.showToast?.('商城尚未載入，請稍後再試',true);return;}
