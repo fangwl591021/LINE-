@@ -99,6 +99,21 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
       <label>付款狀態<select name="status">${statuses.map(([value,label])=>`<option value="${value}" ${orderStatus===value?'selected':''}>${label}</option>`).join('')}</select></label>
       <button type="submit">搜尋</button></form>`;
   }
+  function paintOrderEmail(box,settings) {
+    box.innerHTML=`<form data-commerce-form="order-email" data-version="${settings.version}">
+      ${field('email','成交通知 Email（選填）',settings.email,'email',254,'autocomplete="email" aria-describedby="vendor-order-email-help"')}
+      <p class="shop-meta" id="vendor-order-email-help">訂單確認付款後會寄到此信箱。留空並儲存即可停寄。</p>
+      <button class="primary" type="submit">儲存通知信箱</button>
+      <p class="shop-meta" role="status"></p></form>`;
+  }
+  async function loadOrderEmail(box) {
+    try {
+      const {settings}=await api('/order-email/settings');
+      if(current()&&box.isConnected)paintOrderEmail(box,settings);
+    } catch {
+      if(current()&&box.isConnected)box.textContent='暫時無法讀取成交通知設定，請按「重新整理」再試。';
+    }
+  }
   async function goToPayment(order) {
     const result=await api('/shopline/start',{order_id:order.id});
     if(result.checkout_url){location.assign(result.checkout_url);return;}
@@ -148,6 +163,13 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     const serial=++epoch;const result=await api(`/orders?scope=${mode==='merchant'?'merchant':'buyer'}&page=${next}${vendorView?'&q='+encodeURIComponent(orderSearch)+'&status='+encodeURIComponent(orderStatus):''}`);if(serial!==epoch||!current())return;
     orders=result.orders;page=next;
     paint(`${mode==='merchant'?'<button data-commerce="settings">返回收款設定</button>':''}<h2>${mode==='merchant'?'本店網路訂單':'我的網路訂單'}</h2>${vendorView?orderFilter():''}<button data-commerce="orders">重新整理</button><div class="shop-sales-list">${orders.map((o,i)=>`<section class="shop-sale-row"><div class="shop-sale-heading"><strong>${esc(o.snapshot.shop_name)}</strong><span>${esc(paymentLabel(o))}／${esc(fulfillmentText(o))}</span></div><p>購買者：${esc(o.snapshot.buyer_name||'未提供姓名')}<br>收件人：${esc(o.snapshot.customer.name)}　${money(o.total_cents)}${o.snapshot.points_used?`<br>購物金：${esc(pointText[o.points_status]||'結果待查核')}`:''}</p><time>${esc(new Date(o.created_at).toLocaleString('zh-TW'))}</time><details><summary>訂單內容與處理</summary>${receipt(o.snapshot)}${buyerDetails(o.snapshot)}<p>訂單：${esc(o.id)}<br>電話：${esc(o.snapshot.customer.phone)}<br>${esc(carrierText[o.snapshot.customer.carrier])}：${esc(o.snapshot.customer.carrier==='POST'?deliveryAddress(o.snapshot.customer):o.snapshot.customer.store_info)}<br>備註：${esc(o.snapshot.customer.note)}</p>${!isCard(o)&&(!o.snapshot.points_used||o.points_status==='debited')&&o.total_cents>0?bank(o.snapshot):''}${o.remittance_last5?`<p>回報末五碼：${esc(o.remittance_last5)}</p>`:''}${o.tracking_number?`<p>物流編號：${esc(o.tracking_number)}</p>`:''}${actionForm(o,i)}</details></section>`).join('')||'<p>目前沒有訂單。</p>'}</div><div class="shop-row">${page?'<button data-commerce="prev">上一頁</button>':''}${result.has_more?'<button data-commerce="next">下一頁</button>':''}</div>`);
+    if(vendorView==='orders'){
+      const box=document.createElement('section');
+      box.className='shop-box';
+      box.textContent='載入成交通知設定…';
+      panel.querySelector('.commerce-order-filter').before(box);
+      void loadOrderEmail(box);
+    }
   }
   const merchantMayCancel=o=>o.payment_status==='pending'&&o.fulfillment_status==='unfulfilled'&&(o.points_status==='none'||isCard(o)&&o.points_status==='debited');
   function actionForm(o,index) {
@@ -167,7 +189,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     const items=products.map(p=>`<div class="commerce-product"><strong>${esc(p.title)}</strong><p>單價 ${money(p.price_cents)} · ${esc(p.redeem_type==='percent'?`最高折抵 ${p.redeem_value}%`:p.redeem_type==='fixed'?`最多折抵 ${p.redeem_value} 點`:p.redeem_type==='full'?'可全額折抵':'不提供點數折抵')}</p><p class="commerce-shipping">${p.shipping_fee_cents==null?'運費：尚未設定，依店家規則於報價核對':p.shipping_fee_cents===0?'此商品設定免運；合併其他商品以報價為準':`此商品設定運費 ${money(p.shipping_fee_cents)}；合併商品以報價為準`}</p><label>購買數量<input type="number" name="qty-${esc(p.id)}" min="${selectedProductId?'1':'0'}" max="99" step="1" value="${selectedProductId?'1':'0'}" aria-label="${esc(p.title)}數量" required></label></div>`).join('');
     const points=pointsEnabled?`<section class="commerce-stage"><h3>2. 購物金折抵</h3><p>1 點折抵 NT$1，依商品上限計算，運費不折抵。此處只試算，最後確認下單才扣點。</p><button type="button" data-commerce="wallet">查詢本人可用購物金</button><p data-wallet-status role="status"></p><label>本次折抵點數<input name="points_used" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="${esc(input?.points_used||0)}" required></label></section>`:'<section class="commerce-stage"><h3>2. 購物金折抵</h3><p>目前未開放，本筆不扣點。</p></section>';
     const paymentFields=cardMethods.includes('SHOPLINE')?`<section class="commerce-stage"><h3>付款方式</h3><label>選擇付款方式<select name="payment_method">${cardMethods.map(method=>`<option value="${method}" ${input?.payment_method===method?'selected':''}>${method==='SHOPLINE'?'信用卡（SHOPLINE Payments）':'銀行匯款'}</option>`).join('')}</select></label><div data-billing-fields><h4>持卡人帳單地址</h4>${field('billing_city','縣市',input?.billing?.city,'text',20)}${field('billing_district','區域／鄉鎮市',input?.billing?.district,'text',20)}${field('billing_address','詳細地址',input?.billing?.address,'text',200)}${field('billing_postal_code','郵遞區號（選填）',input?.billing?.postal_code,'text',6)}</div></section>`:'';
-    paint(`<h2>${esc(shop.name)}・線上購買</h2>${steps(0)}<form data-commerce-form="quote"><fieldset data-checkout-fields><legend>購買資料</legend><section class="commerce-stage"><h3>1. ${selectedProductId?'已選商品':'選擇網購商品與數量'}</h3>${items}<p class="shop-meta">${selectedProductId?'只購買以上商品，不會加入同店其他商品。':'數量為 0 不購買；請先選商品，往下完成結帳。'}</p></section>${points}<section class="commerce-stage"><h3>3. 購買人與寄送方式</h3><button type="button" data-commerce="load-buyer">帶入已儲存網購人資料</button><p class="shop-meta">可至「我的 → 會員註冊 → 網購人資料」儲存常用資料；此處也可直接填寫。</p>${field('buyer_name','購買人姓名 *','','text',80,'required autocomplete="name"')}${field('buyer_phone','購買人手機 *','','tel',30,'required autocomplete="tel"')}${field('buyer_email','Email（選填）','','email',254,'autocomplete="email"')}<h4>收件人資料</h4><label class="commerce-check"><input type="checkbox" name="same_recipient" checked>收件人同購買人</label>${field('name','收件人姓名 *','','text',80,'required')}${field('phone','收件人手機 *','','tel',30,'required')}<label>寄送方式<select name="carrier"><option value="POST">中華郵政</option><option value="FAMILY">全家店到店（手填門市）</option><option value="SEVEN">7-11 店到店（手填門市）</option>${shop.pickup_enabled===1||shop.cooperation_plan?.canPickup===true?'<option value="PICKUP">到店取貨（免運）</option>':''}</select></label>${field('postal_code','郵遞區號（選填）','','text',6,'inputmode="numeric" autocomplete="postal-code"')}${field('city','縣市 *','','text',20,'required autocomplete="address-level1"')}${field('district','區域／鄉鎮市 *','','text',20,'required autocomplete="address-level2"')}${field('address','路名、巷弄、門牌、樓層 *','','text',200,'required autocomplete="street-address"')}${field('store_info','超商店號、店名與地址（超商寄送必填）','','text',120)}${field('note','訂單備註','','text',300)}</section>${paymentFields}</fieldset><button type="submit" class="primary">下一步：核對折抵、運費與應付金額</button><p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，請聯絡店家確認統一。實際金額以報價為準；尚未下單、不會扣點。</p></form><section data-checkout-review aria-live="polite"></section>`);
+    paint(`<h2>${esc(shop.name)}・線上購買</h2>${steps(0)}<form data-commerce-form="quote"><fieldset data-checkout-fields><legend>購買資料</legend><section class="commerce-stage"><h3>1. ${selectedProductId?'已選商品':'選擇網購商品與數量'}</h3>${items}<p class="shop-meta">${selectedProductId?'只購買以上商品，不會加入同店其他商品。':'數量為 0 不購買；請先選商品，往下完成結帳。'}</p></section>${points}<section class="commerce-stage"><h3>3. 購買人與寄送方式</h3><button type="button" data-commerce="load-buyer">帶入已儲存網購人資料</button><p class="shop-meta">可至「我的 → 會員註冊 → 網購人資料」儲存常用資料；此處也可直接填寫。</p>${field('buyer_name','購買人姓名 *','','text',80,'required autocomplete="name"')}${field('buyer_phone','購買人手機 *','','tel',30,'required autocomplete="tel"')}${field('buyer_email','接收付款通知的 Email（選填）','','email',254,'autocomplete="email"')}<h4>收件人資料</h4><label class="commerce-check"><input type="checkbox" name="same_recipient" checked>收件人同購買人</label>${field('name','收件人姓名 *','','text',80,'required')}${field('phone','收件人手機 *','','tel',30,'required')}<label>寄送方式<select name="carrier"><option value="POST">中華郵政</option><option value="FAMILY">全家店到店（手填門市）</option><option value="SEVEN">7-11 店到店（手填門市）</option>${shop.pickup_enabled===1||shop.cooperation_plan?.canPickup===true?'<option value="PICKUP">到店取貨（免運）</option>':''}</select></label>${field('postal_code','郵遞區號（選填）','','text',6,'inputmode="numeric" autocomplete="postal-code"')}${field('city','縣市 *','','text',20,'required autocomplete="address-level1"')}${field('district','區域／鄉鎮市 *','','text',20,'required autocomplete="address-level2"')}${field('address','路名、巷弄、門牌、樓層 *','','text',200,'required autocomplete="street-address"')}${field('store_info','超商店號、店名與地址（超商寄送必填）','','text',120)}${field('note','訂單備註','','text',300)}</section>${paymentFields}</fieldset><button type="submit" class="primary">下一步：核對折抵、運費與應付金額</button><p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，請聯絡店家確認統一。實際金額以報價為準；尚未下單、不會扣點。</p></form><section data-checkout-review aria-live="polite"></section>`);
     const form=panel.querySelector('form');
     form.elements.carrier.closest('label').insertAdjacentHTML('afterend',`<p data-pickup-info hidden>到店取貨免運；請於店家確認備貨完成後前往。<br>取貨店家：${esc(shop.name)}<br>地址：${esc(shop.address||'店家尚未提供，請先聯絡店家')}<br>電話：${esc(shop.phone||'尚未提供')}</p>`);
     if(input){for(const [key,value] of Object.entries(input.customer))if(form.elements[key])form.elements[key].value=value;for(const [key,value] of Object.entries(input.buyer))form.elements['buyer_'+key].value=value;for(const item of input.items)if(form.elements['qty-'+item.id])form.elements['qty-'+item.id].value=item.quantity;}
@@ -297,6 +319,13 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     void run(async()=>{
       const type=form.dataset.commerceForm;
       if(type==='filter'){orderSearch=values.q.trim();orderStatus=values.status;await listOrders();return;}
+      if(type==='order-email'){
+        const {settings}=await api('/order-email/settings',{email:values.email,version:Number(form.dataset.version)});
+        form.dataset.version=String(settings.version);
+        form.elements.email.value=settings.email;
+        form.querySelector('[role=status]').textContent=settings.email?'成交通知信箱已儲存。':'已停寄店家成交 Email。';
+        return;
+      }
       if(type==='shopline'){
         const result=await api('/shopline/settings',{version:shopline.version,environment:values.environment,merchant_id:values.merchant_id.trim(),
           api_key:values.api_key.trim(),sign_key:values.sign_key.trim(),enabled:values.enable_card==='on'});

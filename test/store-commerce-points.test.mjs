@@ -34,15 +34,15 @@ function fixture(t){
 
 const configCard={version:0,environment:'sandbox',merchant_id:'TestShop-1',api_key:'TEST-api-key-122',sign_key:'TEST-sign-key-988',enabled:true};
 const cardInput={payment_method:'SHOPLINE',billing:{city:'台北市',district:'中正區',address:'測試路1號'}};
-async function cardFixture(t){
+async function cardFixture(t,environment='sandbox'){
  const f=fixture(t);
  f.sql.exec(readFileSync(new URL('../migrations/0103_store_shopline.sql',import.meta.url),'utf8'));
  f.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status,updated_at) VALUES('shop-2',?,'第二店','active','now')").run(C);
  f.env.STORE_SHOPLINE_ENCRYPTION_KEY='a1'.repeat(32);
- f.env.STORE_SHOPLINE_CHECKOUT_ENV='sandbox';
- const r=await f.call('/shopline/settings',configCard,A);
+ f.env.STORE_SHOPLINE_CHECKOUT_ENV=environment;
+ const r=await f.call('/shopline/settings',{...configCard,environment},A);
  assert.equal(r.status,200,r.error);
- const payment={sessionId:'se_fixture_123',sessionUrl:'https://api-sandbox.shoplinepayments.com/checkout/session?sessionToken=fixture',status:'CREATED'};
+ const payment={sessionId:'se_fixture_123',sessionUrl:`https://api${environment==='sandbox'?'-sandbox':''}.shoplinepayments.com/checkout/session?sessionToken=fixture`,status:'CREATED'};
  const requests=[];
  f.state.paymentGateway=async(url,init)=>{
   const input=JSON.parse(init.body);
@@ -180,6 +180,23 @@ test('provider result unknown blocks duplicate create and cancellation until sig
  assert.equal(result.order.points_status,'refunded');
  assert.equal(result.order.payment_status,'cancelled');
  assert.deepEqual(f.state.writes.map(entry=>entry.points),[-50,50]);
+});
+
+test('a confirmed production card payment queues both sale emails while sandbox queues none',async t=>{
+ for(const environment of ['sandbox','production']){
+  const f=await cardFixture(t,environment);
+  f.sql.exec(readFileSync(new URL('../migrations/0105_store_order_sale_email.sql',import.meta.url),'utf8'));
+  assert.equal((await f.call('/order-email/settings',{email:'store@example.test',version:0},A)).status,200);
+  const buyer={...f.cart().buyer,email:'buyer@example.test'};
+  const {order}=await f.order({...cardInput,buyer});
+  assert.equal((await f.call('/shopline/start',{order_id:order.id})).status,200);
+  const event={referenceOrderId:f.payment.referenceId,sessionId:f.payment.sessionId,tradeOrderId:'trade_test',status:'SUCCEEDED',
+    order:{merchantId:configCard.merchant_id,referenceOrderId:f.payment.referenceId},payment:{paidAmount:{value:11000,currency:'TWD'}}};
+  assert.equal((await signedNotify(f,'trade.succeeded',event)).status,200);
+  assert.equal((await signedNotify(f,'trade.succeeded',event)).status,200);
+  const jobs=f.sql.prepare('SELECT audience FROM store_order_sale_email_jobs WHERE order_id=? ORDER BY audience').all(order.id);
+  assert.deepEqual(jobs.map(row=>row.audience),environment==='production'?['buyer','merchant']:[]);
+ }
 });
 
 test('card zero-dollar, disabled checkout and uncertain point debit never reach the payment gateway',async t=>{
@@ -328,9 +345,15 @@ test('confirmation debits once, returns the original order after lost response, 
  assert.equal((await f.call('/orders/lookup?request_key='+input.request_key,null,C)).order,null);assert(!JSON.stringify(again).includes(P));
 });
 test('full points and free shipping are paid without requesting bank remittance',async t=>{
- const f=fixture(t);f.sql.exec('UPDATE store_commerce_settings SET shipping_fee_cents=0');const {order}=await f.order({points_used:100});
+ const f=fixture(t);
+ for(const file of ['0103_store_shopline.sql','0105_store_order_sale_email.sql'])f.sql.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+ assert.equal((await f.call('/order-email/settings',{email:'store@example.test',version:0},A)).status,200);
+ f.sql.exec('UPDATE store_commerce_settings SET shipping_fee_cents=0');
+ const {order}=await f.order({points_used:100,buyer:{...f.cart().buyer,email:'buyer@example.test'}});
  assert.equal(order.total_cents,0);assert.equal(order.payment_status,'paid');assert.equal(order.received_cents,0);assert.equal(order.points_status,'debited');
  assert.equal((await f.action(order,'report_remittance',{last5:'12345'})).status,409);
+ assert.deepEqual(f.sql.prepare('SELECT audience FROM store_order_sale_email_jobs WHERE order_id=? ORDER BY audience').all(order.id)
+  .map(row=>row.audience),['buyer','merchant']);
 });
 test('unknown external debit is locked, cannot retry, cancel, pay or create another order',async t=>{
  for(const failure of ['throw','false']){const f=fixture(t);f.state.failure=failure;const {order,input}=await f.order();assert.equal(order.points_status,'unknown');
