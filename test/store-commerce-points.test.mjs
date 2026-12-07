@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import {commerceMarker} from '../worker/store-commerce-mother.mjs';
 import {handleStoreCommerce} from '../worker/store-commerce.mjs';
 import {confirmedCommercePointReceipt} from '../worker/store-commerce-points.mjs';
+import {handleBrandedStorePage} from '../worker/store-branded-page.mjs';
+import {brandedStoreUrl,decodeStoreCode} from '../js/modules/store-public-link.mjs';
 const A='U'+'a'.repeat(32),B='U'+'b'.repeat(32),C='U'+'c'.repeat(32),P='U'+'d'.repeat(32);
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec('PRAGMA foreign_keys=ON;CREATE TABLE users(line_id TEXT PRIMARY KEY,role TEXT,name TEXT);');
@@ -223,6 +225,49 @@ test('public short store URL redirects to exactly one active store, including af
  f.sql.prepare("UPDATE store_shop_stores SET status='draft' WHERE id=?").run(id);
  assert.equal((await open(code)).status,404);
 });
+
+test('廠商專區 returns one stable URL for its active store and the branded host serves only public storefronts',async t=>{
+ const f=fixture(t);
+ f.sql.exec(readFileSync(new URL('../migrations/0103_store_shopline.sql',import.meta.url),'utf8'));
+ const id='473a1679-adc7-4535-8fdd-40f4132da64f';
+ const product='11111111-2222-4333-8444-555555555555';
+ const expected='https://shop.smartmenu.tw/s/RzoWea3HRTWP3UD0Ey2mTw';
+ f.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status,updated_at,phone) VALUES(?,?,?,'active','now','02-2345-6789')").run(id,C,'示範 <店面>');
+ const addProduct=f.sql.prepare("INSERT INTO store_shop_products(id,shop_id,title,price_cents,redeem_type,redeem_value,status,purchase_mode,updated_at,request_key) VALUES(?,?,?,120000,'none',0,?,'online','now',?)");
+ addProduct.run(product,id,'公開商品','active',product);
+ addProduct.run('draft',id,'保留草稿','draft','draft');
+ assert.equal(brandedStoreUrl(id),expected);
+ assert.notEqual(brandedStoreUrl(product),expected);
+ assert.equal(decodeStoreCode('RzoWea3HRTWP3UD0Ey2mTx'),'');
+ assert.equal((await f.call('/shopline/settings',null,C)).settings.public_store_url,expected);
+ assert.notEqual((await f.call('/shopline/settings?shop='+id,null,A)).settings.public_store_url,expected);
+ const open=(target=expected,method='GET')=>handleBrandedStorePage(new Request(target,{method}),f.env);
+ const response=await open(expected+'?shop=shop');
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('Location'),null);
+ assert.match(response.headers.get('Content-Type'),/^text\/html/);
+ const html=await response.text();
+ assert(html.includes('rel="canonical" href="'+expected+'"'));
+ assert(html.includes('示範 &lt;店面&gt;'));
+ assert(html.includes('公開商品'));
+ assert(html.includes('shopId='+id+'&amp;shopItem='+product));
+ assert(!html.includes('保留草稿'));
+ assert(!html.includes('測試商品'));
+ assert(!html.includes(C));
+ const head=await open(expected,'HEAD');
+ assert.equal(head.status,200);
+ assert.equal(await head.text(),'');
+ assert.equal((await open(expected,'POST')).status,405);
+ assert.equal((await open('https://shop.smartmenu.tw/v1/store-commerce/shopline/settings')).status,404);
+ assert.equal(await open(expected.replace('shop.smartmenu.tw','smartmenu.tw')),null);
+ f.sql.prepare("UPDATE store_shop_stores SET name='改名後',status='active' WHERE id=?").run(id);
+ assert.equal((await f.call('/shopline/settings',null,C)).settings.public_store_url,expected);
+ assert((await (await open()).text()).includes('改名後'));
+ f.sql.prepare("UPDATE store_shop_stores SET status='draft' WHERE id=?").run(id);
+ assert.equal((await f.call('/shopline/settings',null,C)).settings.public_store_url,'');
+ assert.equal((await open()).status,404);
+});
+
 test('redemption-only merchants use the existing debit and cancellation refund exactly once',async t=>{
  for(const role of ['redeem','扣點用戶','REDEEM']){
   const f=fixture(t);f.sql.prepare('UPDATE users SET role=? WHERE line_id=?').run(role,A);
