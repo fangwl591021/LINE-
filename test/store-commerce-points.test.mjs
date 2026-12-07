@@ -16,13 +16,181 @@ function fixture(t){
  const db={prepare(s){return {bind(...args){return {sync(){if(state.claimHook&&s.startsWith("UPDATE store_commerce_point_operations SET status='sending'"))state.claimHook();if(state.failFinalize&&s.startsWith('UPDATE store_commerce_point_operations SET status=')){state.failFinalize=false;throw Error('simulated finalize failure');}return {meta:{changes:Number(sql.prepare(s).run(...args).changes)}};},async run(){return this.sync();},async first(){return sql.prepare(s).get(...args)||null;},async all(){return {results:sql.prepare(s).all(...args)};}};}};},async batch(items){sql.exec('BEGIN');try{const out=items.map(x=>x.sync());sql.exec('COMMIT');return out;}catch(e){sql.exec('ROLLBACK');throw e;}}};
  const env={ACTMASTER_DB:db,STORE_COMMERCE_ENABLED:'true',STORE_COMMERCE_POINTS_ENABLED:'true'};
  const points={contract:{version:'commerce-ledger-v1',rawLedgerVerification:true,atMostOnceCallerRequired:true},async read(uid){assert.equal(uid,B);state.reads++;if(state.readHook)await state.readHook();if(state.failure==='read')throw Error('offline');return {identity:state.identity,balance:state.balance};},async lookup(o){return state.ledger.get(o.id)||null;},async adjust(o){state.writes.push(o);if(state.adjustHook)await state.adjustHook();if(state.failure==='throw')throw Error('lost response');if(state.failure==='false')return {success:false};const before=state.balance;state.balance+=o.points;const receipt={success:true,source:'mother',mother_receipt_id:String(1000+state.writes.length),event_content:commerceMarker(o),operation_id:o.id,order_id:o.order_id,point_identity:o.point_identity,point_type:'gift_money',kind:o.kind,points:o.points,balance_before:before,balance_after:state.balance,...(o.kind==='refund'?{original_operation_id:o.original_operation_id}:{})};state.ledger.set(o.id,receipt);return state.receiptHook?state.receiptHook(receipt):receipt;}};
- async function call(path,data,uid=B){const r=await handleStoreCommerce(new Request('https://test.invalid/v1/store-commerce'+path,{method:data?'POST':'GET',headers:uid?{Authorization:'Bearer '+uid}:{},body:data?JSON.stringify(data):undefined}),env,async()=>Response.json({userId:uid}),points);return {status:r.status,...await r.json()};}
+ async function call(path,data,uid=B,headers={}){
+  const request=new Request('https://test.invalid/v1/store-commerce'+path,{method:data?'POST':'GET',
+   headers:{...(uid?{Authorization:'Bearer '+uid}:{}),'CF-Connecting-IP':'192.0.2.5',...headers},
+   body:data?JSON.stringify(data):undefined});
+  const fetcher=async(url,init)=>url==='https://api.line.me/v2/profile'?Response.json({userId:uid}):state.paymentGateway(url,init);
+  const r=await handleStoreCommerce(request,env,fetcher,points);return {status:r.status,...await r.json()};
+ }
  const cart=(extra={})=>({shipping_rule_version:2,shop_id:'shop',payment_method:'REMITTANCE',points_used:50,items:[{id:'p',quantity:1}],buyer:{name:'甲',phone:'0912345678',email:''},customer:{name:'甲',phone:'0912345678',carrier:'POST',city:'台北市',district:'中正區',address:'測試路1號'},...extra});
  async function data(extra={}){const input=cart(extra),r=await call('/quote',input);assert.equal(r.status,200,r.error);return {...input,quote_hash:r.quote_hash,request_key:crypto.randomUUID()};}
  async function order(extra={}){const input=await data(extra),r=await call('/orders',input);assert.equal(r.status,200,r.error);return {...r,input};}
  const action=(o,a,extra={},uid=B)=>call('/orders/action',{order_id:o.id,version:o.version,action:a,request_key:crypto.randomUUID(),...extra},uid);
  return {sql,db,state,env,points,call,cart,data,order,action};
 }
+
+const configCard={version:0,environment:'sandbox',merchant_id:'TestShop-1',api_key:'TEST-api-key-122',sign_key:'TEST-sign-key-988',enabled:true};
+const cardInput={payment_method:'SHOPLINE',billing:{city:'台北市',district:'中正區',address:'測試路1號'}};
+async function cardFixture(t){
+ const f=fixture(t);
+ f.sql.exec(readFileSync(new URL('../migrations/0103_store_shopline.sql',import.meta.url),'utf8'));
+ f.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status,updated_at) VALUES('shop-2',?,'第二店','active','now')").run(C);
+ f.env.STORE_SHOPLINE_ENCRYPTION_KEY='a1'.repeat(32);
+ f.env.STORE_SHOPLINE_CHECKOUT_ENV='sandbox';
+ const r=await f.call('/shopline/settings',configCard,A);
+ assert.equal(r.status,200,r.error);
+ const payment={sessionId:'se_fixture_123',sessionUrl:'https://api-sandbox.shoplinepayments.com/checkout/session?sessionToken=fixture',status:'CREATED'};
+ const requests=[];
+ f.state.paymentGateway=async(url,init)=>{
+  const input=JSON.parse(init.body);
+  requests.push({url,headers:init.headers,input});
+  if(url.endsWith('/create'))Object.assign(payment,{referenceId:input.referenceId,amount:input.amount});
+  return Response.json(payment);
+ };
+ return {...f,payment,requests};
+}
+async function signedNotify(f,type,data,signKey=configCard.sign_key) {
+ const event={id:crypto.randomUUID(),type,data},timestamp=String(Date.now());
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(signKey),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const bytes=await crypto.subtle.sign('HMAC',key,enc.encode(timestamp+'.'+JSON.stringify(event)));
+ const sign=Buffer.from(bytes).toString('hex');
+ return f.call('/shopline/notify',event,null,{timestamp,sign,merchantId:configCard.merchant_id});
+}
+
+test('廠商金流 independently encrypts credentials and enforces shop and version ownership',async t=>{
+ const f=await cardFixture(t);
+ const stored=f.sql.prepare('SELECT * FROM store_shopline_accounts').get();
+ assert(!stored.credentials.includes(configCard.api_key));
+ assert(!stored.credentials.includes(configCard.sign_key));
+ const publicSettings=(await f.call('/shopline/settings',null,A)).settings;
+ assert.equal(publicSettings.key_configured,true);
+ assert.equal(publicSettings.checkout_enabled,true);
+ assert(!JSON.stringify(publicSettings).includes(configCard.api_key));
+ assert.equal((await f.call('/shopline/settings',null,B)).status,403);
+ assert.equal((await f.call('/shopline/settings?shop=shop',null,C)).settings.merchant_id,'');
+ assert.equal((await f.call('/shopline/settings',configCard,C)).status,409);
+ assert.equal((await f.call('/shopline/settings',configCard,A)).status,409);
+ assert.equal((await f.call('/shopline/settings',{...configCard,version:1,api_key:'',sign_key:'',enabled:false},A)).settings.enabled,false);
+ assert.equal((await f.call('/quote',f.cart(cardInput))).status,409);
+});
+
+test('card checkout uses verified points and net cash, never creates two sessions or cross-shop records',async t=>{
+ const f=await cardFixture(t);
+ const quote=await f.call('/quote',f.cart(cardInput));
+ assert.equal(quote.snapshot.total_cents,11000);
+ assert.deepEqual(f.state.writes,[]);
+ const {order,input}=await f.order(cardInput);
+ assert.equal(order.payment_method,'SHOPLINE');
+ assert.equal(order.snapshot.bank,undefined);
+ assert.equal(order.snapshot.billing,undefined);
+ assert.equal(order.points_status,'debited');
+ assert.equal((await f.call('/orders',input)).order.id,order.id);
+ assert.deepEqual(f.state.writes.map(entry=>entry.points),[-50]);
+ const start={order_id:order.id};
+ assert.equal((await f.call('/shopline/start',start,C)).status,404);
+ const results=await Promise.all([f.call('/shopline/start',start),f.call('/shopline/start',start)]);
+ assert(results.some(result=>result.checkout_url===f.payment.sessionUrl));
+ const creates=f.requests.filter(call=>call.url.endsWith('/create'));
+ assert.equal(creates.length,1);
+ const {headers,input:sent}=creates[0];
+ assert.equal(headers.merchantId,configCard.merchant_id);
+ assert.equal(sent.amount.value,11000);
+ assert.equal(sent.order.products.reduce((sum,p)=>sum+p.quantity*p.amount.value,0),11000);
+ assert(new URL(sent.returnUrl).searchParams.get('commerceOrder')===order.id);
+ assert.equal((await f.call('/shopline/start',start)).checkout_url,f.payment.sessionUrl);
+ assert.equal((await f.action(order,'report_remittance',{last5:'12345'})).status,409);
+ assert.equal((await f.action(order,'cancel')).status,409);
+ assert.equal((await f.call('/shopline/transactions',null,A)).transactions.length,1);
+ assert.equal((await f.call('/shopline/transactions?shop=shop',null,C)).transactions.length,0);
+ assert.equal((await f.call('/orders?q=測試商品&scope=merchant',null,A)).orders.length,1);
+ assert.equal((await f.call('/orders?q=測試商品&scope=merchant',null,C)).orders.length,0);
+});
+
+test('signed card notification checks original shop, currency and amount and does not count payment twice',async t=>{
+ const f=await cardFixture(t),{order}=await f.order(cardInput);
+ await f.call('/shopline/start',{order_id:order.id});
+ const event={referenceOrderId:f.payment.referenceId,sessionId:f.payment.sessionId,tradeOrderId:'trade_test',status:'SUCCEEDED',
+  order:{merchantId:configCard.merchant_id,referenceOrderId:f.payment.referenceId},payment:{paidAmount:{value:11000,currency:'TWD'}}};
+ assert.equal((await signedNotify(f,'trade.succeeded',event,'wrong-sign-key')).status,401);
+ assert.equal((await signedNotify(f,'trade.succeeded',{...event,order:{...event.order,merchantId:'different'}})).status,409);
+ assert.equal((await signedNotify(f,'trade.succeeded',{...event,payment:{paidAmount:{value:1,currency:'TWD'}}})).status,409);
+ assert.equal((await f.call('/orders/detail?order_id='+order.id)).order.payment_status,'pending');
+ assert.equal((await signedNotify(f,'trade.succeeded',event)).status,200);
+ assert.equal((await signedNotify(f,'trade.succeeded',event)).status,200);
+ const detail=(await f.call('/orders/detail?order_id='+order.id)).order;
+ assert.equal(detail.payment_status,'paid');
+ assert.equal(detail.received_cents,11000);
+ assert.equal(detail.version,order.version+1);
+ assert.deepEqual(f.state.writes.map(entry=>entry.points),[-50]);
+ assert.equal((await f.action(detail,'ship',{tracking_number:'test-shipment'},A)).order.fulfillment_status,'shipped');
+});
+
+test('provider result unknown blocks duplicate create and cancellation until signed session recovery and expiry',async t=>{
+ const f=await cardFixture(t),{order}=await f.order(cardInput),gateway=f.state.paymentGateway;
+ f.state.paymentGateway=async(url,init)=>{await gateway(url,init);throw Error('response lost');};
+ assert.equal((await f.call('/shopline/start',{order_id:order.id})).status,503);
+ assert.equal((await f.call('/shopline/start',{order_id:order.id})).status,503);
+ assert.equal(f.requests.filter(x=>x.url.endsWith('/create')).length,1);
+ assert.equal((await f.action(order,'cancel')).status,409);
+ f.state.paymentGateway=gateway;
+ assert.equal((await signedNotify(f,'session.created',f.payment)).status,200);
+ f.payment.status='EXPIRED';
+ f.payment.paymentDetails=[{status:'PENDING'}];
+ assert.equal((await f.call('/shopline/reconcile',{order_id:order.id})).status,200);
+ assert.equal((await f.action(order,'cancel')).status,409);
+ f.payment.paymentDetails=[{status:'FAILED'}];
+ assert.equal((await signedNotify(f,'session.expired',f.payment)).status,200);
+ const result=await f.action(order,'cancel_merchant',{confirmed:true},A);
+ assert.equal(result.status,200,result.error);
+ assert.equal(result.order.points_status,'refunded');
+ assert.equal(result.order.payment_status,'cancelled');
+ assert.deepEqual(f.state.writes.map(entry=>entry.points),[-50,50]);
+});
+
+test('card zero-dollar, disabled checkout and uncertain point debit never reach the payment gateway',async t=>{
+ const f=await cardFixture(t);
+ f.sql.exec('UPDATE store_commerce_settings SET shipping_fee_cents=0');
+ const free=(await f.order({...cardInput,points_used:100})).order;
+ assert.equal(free.payment_status,'paid');
+ assert.equal((await f.call('/shopline/start',{order_id:free.id})).status,409);
+ f.state.failure='throw';
+ const unknown=(await f.order(cardInput)).order;
+ assert.equal(unknown.points_status,'unknown');
+ assert.equal((await f.call('/shopline/start',{order_id:unknown.id})).status,409);
+ delete f.env.STORE_SHOPLINE_CHECKOUT_ENV;
+ assert.equal((await f.call('/quote',f.cart(cardInput))).status,409);
+ assert.equal(f.requests.length,0);
+});
+
+test('a store change never inherits the former owner payment credentials',async t=>{
+ const f=await cardFixture(t),{order}=await f.order(cardInput);
+ f.sql.prepare("UPDATE store_shop_stores SET owner_uid=? WHERE id='shop-2'").run(P);
+ f.sql.prepare("UPDATE store_shop_stores SET owner_uid=? WHERE id='shop'").run(C);
+ const next=(await f.call('/shopline/settings',null,C)).settings;
+ assert.equal(next.version,1);
+ assert.equal(next.key_configured,false);
+ assert.equal((await f.call('/quote',f.cart(cardInput))).status,409);
+ assert.equal((await f.call('/shopline/start',{order_id:order.id})).status,503);
+ assert.equal((await f.call('/shopline/settings',{...configCard,version:1,api_key:'',sign_key:''},C)).status,400);
+ assert.equal((await f.call('/shopline/settings',{...configCard,version:1,merchant_id:'successor-merchant'},C)).status,200);
+});
+
+test('public short store URL redirects to exactly one active store, including after renaming',async t=>{
+ const f=fixture(t),id='11111111-2222-4333-8444-555555555555';
+ f.sql.prepare("INSERT INTO users VALUES(?, 'store', '新店主')").run(C.replace(/c/g,'e'));
+ f.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status,updated_at) VALUES(?,?,?,'active','now')").run(id,C.replace(/c/g,'e'),'店名');
+ const code=Buffer.from(id.replaceAll('-',''),'hex').toString('base64url');
+ const open=value=>handleStoreCommerce(new Request('https://example.test/s/'+value),f.env);
+ let response=await open(code);
+ assert.equal(response.status,302);
+ assert.equal(response.headers.get('Location'),'https://fangwl591021.github.io/LINE-/store-shop.html?shop='+id);
+ f.sql.prepare("UPDATE store_shop_stores SET name='改名' WHERE id=?").run(id);
+ assert.equal((await open(code)).status,302);
+ assert.equal((await open('not-a-store')).status,404);
+ f.sql.prepare("UPDATE store_shop_stores SET status='draft' WHERE id=?").run(id);
+ assert.equal((await open(code)).status,404);
+});
 test('redemption-only merchants use the existing debit and cancellation refund exactly once',async t=>{
  for(const role of ['redeem','扣點用戶','REDEEM']){
   const f=fixture(t);f.sql.prepare('UPDATE users SET role=? WHERE line_id=?').run(role,A);

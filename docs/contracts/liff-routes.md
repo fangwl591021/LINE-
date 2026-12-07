@@ -212,6 +212,8 @@
 
 `shopSection=chat-apply`、`chat-application-status`、`chat-store`、`chat-products` 從 LINE 開啟後直接進入雙向完整版申請、申請進度或店家工作區。僅接受單一入口與 LIFF 登入參數。登入後重新查詢當前會員；未註冊者沿用會員註冊，沒有雙向方案或總管權限的帳號開啟商城管理網址時，導向本人申請進度。申請、付款、審核、角色及商品操作均使用現有服務。
 
+`chat-vendor-orders`、`chat-vendor-transactions`、`chat-vendor-payment` 是廠商專區入口，只接受既有 LIFF 登入參數。雙向完整版店主進入本人店面，API 再查核角色與歸屬。頁面保留返回聊天室。SHOPLINE Payments 返回沿用 `online-orders` 與原訂單 `commerceOrder`，登入後查詢原訂單與金流結果。
+
 聊天室「777」使用 `shopSection=chat-full-application`，相同登入及查詢規則。會員的簡潔入口只提供雙向完整版申請、重新整理及關閉。從按鈕開啟既有手簽表，送出後仍可查看該筆申請。
 
 ### 共用檢查
