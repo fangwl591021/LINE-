@@ -24,43 +24,57 @@ test('the settings entry sits above the member number and both entries load the 
   assert.doesNotMatch(homeServices,/星座運勢/);
 });
 
-test('homepage shows three invite leaders and expands on a narrow phone', {skip:!playwright}, async t=>{
+test('invite leaderboard opens inside My Quest on a narrow phone, retries and expands', {skip:!playwright}, async t=>{
   const browser=await playwright.chromium.launch({channel:'chrome',headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
-  const markup=index.match(/<section id="home-invite-leaderboard"[\s\S]*?<\/section>/)[0];
-  assert.ok(index.indexOf('id="home-ai-services"')<index.indexOf('id="home-invite-leaderboard"'));
+  assert.doesNotMatch(index,/home-invite-leaderboard/);
   let attempts=0;
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
-    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body class="home-page"><main id="page-home"><div style="height:1000px"></div>'+markup+'</main></body>'}));
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry+homeServices}));
+  await serveMusicFiles(page);
+  const member={name:'合成帳號',referrals:3,fullReferrals:0,creditedDeals:0};
+  await page.route('https://fixture.test/v1/alliance-quest',route=>
+    route.fulfill({json:{self:member,items:[{...member,name:'已邀會員'}],nextPage:null}}));
+  await page.route('**/v1/alliance-quest/line-audience',route=>route.fulfill({json:{followers:null}}));
   await page.route('**/v1/alliance-quest/invite-leaderboard',route=>{
     attempts++;
-    assert.equal(route.request().headers().authorization,'Bearer home-token');
+    assert.equal(route.request().headers().authorization,'Bearer alliance-token');
     if(attempts===1)return route.fulfill({status:503,json:{error:'Unavailable'}});
     return route.fulfill({json:{items:Array.from({length:10},(_,i)=>({rank:i+1,name:'合成會員 '+(i+1),invites:100-i}))}});
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(()=>{
-    window.currentUserProfile={userId:'fixture-viewer'};
-    window.liff={getAccessToken:()=> 'home-token'};
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=> 'alliance-token'};
     window.Config={WORKER_URL:location.origin};
   });
-  await page.addStyleTag({content:read('css/home-discovery-20261110.css')});
-  await page.addScriptTag({content:read('js/modules/home-discovery-20261110.js')});
+  await page.addStyleTag({content:read('css/alliance-quest.css')});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  const heading=page.getByRole('heading',{name:'邀約加入排行榜'});
   assert.equal(attempts,0);
-  await page.locator('#home-invite-leaderboard').scrollIntoViewIfNeeded();
-  await page.getByRole('button',{name:'重新載入'}).click();
-  const rows=page.locator('.home-invite-list li');
-  await rows.first().waitFor();
+  assert.equal(await heading.count(),0);
+  await page.locator('#home-alliance-quest-entry').tap();
+  const board=page.locator('.alliance-invite-leaderboard');
+  await board.getByRole('button',{name:'重新載入排行榜'}).tap();
+  await board.locator('li').first().waitFor();
+  assert.equal(await board.evaluate(el=>el.previousElementSibling.querySelector('h3').textContent),'我的合作戰績');
+  const rows=board.locator('li');
   assert.equal(await rows.count(),3);
   assert.match(await rows.first().innerText(),/合成會員 1[\s\S]*100 人/);
-  await page.getByRole('button',{name:'展開排行榜'}).click();
+  await board.getByRole('button',{name:'展開排行榜'}).tap();
   assert.equal(await rows.count(),10);
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await page.getByRole('button',{name:'收合排行榜'}).click();
+  assert.ok(await board.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await board.getByRole('button',{name:'收合排行榜'}).tap();
+  await page.getByRole('button',{name:'已邀會員'}).tap();
+  assert.equal(await heading.count(),0);
+  await page.getByRole('button',{name:'我的征途'}).tap();
+  await heading.waitFor();
   assert.equal(await rows.count(),3);
-  await page.locator('#page-home').evaluate(el=>{el.classList.add('hidden');el.style.display='none';});
-  assert.equal(await rows.count(),0);
+  assert.equal(attempts,2);
+  await page.locator('.alliance-dialog [data-close]').tap();
+  await page.locator('#alliance-quest-entry').tap();
+  await rows.first().waitFor();
+  assert.equal(attempts,3);
 });
 
 async function serveMusicFiles(page) {
@@ -122,6 +136,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
         return Response.json({events:[{title:'誠遠商務中心人脈交流餐會',date:'2026-12-17',time:'18:30–21:30',
           url:'https://www.accupass.com/event/2611230514031623957339',location:'臺北市'}]});
       }
+      if (url.pathname === '/v1/alliance-quest/invite-leaderboard') return Response.json({items:[]});
       if (url.pathname === '/v1/partner-applications/organization') {
         window.organizationPath = url.pathname+url.search;
         return Response.json({success:true,organization:{root:{name:data.self.name,number:data.self.memberNumber,children:[{name:'正式推薦人選',credited:true,children:[]}],hasChildren:true}}});
