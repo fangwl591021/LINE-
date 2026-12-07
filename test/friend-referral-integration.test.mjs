@@ -58,6 +58,13 @@ test('signed invite issuance rejects a changed actor, changed token or foreign l
   await assert.rejects(issue, /身分已變更/);
   ctx.fetch = async () => ({ ok: true, json: async () => ({ success: true, url: 'https://evil.invalid/v1/friend-referral/visit?ticket=ok' }) });
   await assert.rejects(ctx.createSignedFriendInvite(), /資料有誤/);
+  const shortUrl='https://shop.smartmenu.tw/i/ERERESIiQzOERFVVVVVVVQ';
+  ctx.fetch=async (url,init)=>{
+    assert.equal(url,'https://worker.invalid/v1/friend-referral/issue');
+    assert.deepEqual(JSON.parse(init.body),{token:'token',short:true});
+    return {ok:true,json:async()=>({success:true,url:shortUrl})};
+  };
+  assert.equal(await ctx.createSignedFriendInvite(),shortUrl);
 });
 
 test('valid and ineligible invitations finish without showing or waiting on a dialog', async () => {
@@ -185,6 +192,7 @@ test('signed landing redirects to LIFF and the challenge survives a simulated OA
 test('only verified webhook follow events reach referral; a failed referral does not block existing event owner', async () => {
   const calls = [], jobs = [], errors = [];
   const ctx = { Response, Promise, console: { error: (...args) => errors.push(args) },
+    consumeLineReconciliation: async events => events,
     completeFriendReferral: async (_db, event) => { calls.push(['referral', event.webhookEventId]); throw Error('database unavailable'); } };
   vm.createContext(ctx);
   const start = worker.indexOf('  async handleWebhook(request, env, ctx)');

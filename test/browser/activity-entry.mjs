@@ -60,7 +60,7 @@ await page.route('**/*',async route=>{
   if(url.hostname==='static.line-scdn.net')return route.fulfill({contentType:'text/javascript',body:`window.liff={init:async()=>{if(${friendScenario})history.replaceState(null,'',location.pathname);},isLoggedIn:()=>true,isInClient:()=>true,getProfile:async()=>({userId:'${actor}',displayName:'合成會員'}),getAccessToken:()=>'synthetic-token',getFriendship:async()=>{window.__friendReads=(window.__friendReads||0)+1;return {friendFlag:!${friendScenario}||sessionStorage.getItem('fixture-friend')==='1'};}};`});
   if(url.hostname==='line-engine.fangwl591021.workers.dev'&&url.pathname==='/v1/friend-referral/issue'&&req.method()==='POST'){
     assert.equal(req.postDataJSON().token,'synthetic-token');
-    return route.fulfill({contentType:'application/json',body:JSON.stringify({success:true,url:url.origin+'/v1/friend-referral/visit?token=fixture'})});
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({success:true,url:'https://shop.smartmenu.tw/i/ERERESIiQzOERFVVVVVVVQ'})});
   }
   if(url.hostname==='line-engine.fangwl591021.workers.dev'&&url.pathname.startsWith('/v1/member-events/')) {
     assert.equal(req.headers().authorization,'Bearer synthetic-token');

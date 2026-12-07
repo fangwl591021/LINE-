@@ -110,7 +110,7 @@ export async function handleBrandedStorePage(request,env) {
   if(url.hostname!==BRAND_STORE_HOST)return null;
   const head=request.method==='HEAD';
   if(!head&&request.method!=='GET')return textPage('這個網址只提供公開店面瀏覽。',405,false);
-  if(url.pathname==='/robots.txt')return textPage('User-agent: *\nAllow: /s/\n',200,head);
+  if(url.pathname==='/robots.txt')return textPage('User-agent: *\nAllow: /s/\nDisallow: /i/\nDisallow: /t/\n',200,head);
   const code=url.pathname.match(/^\/s\/([A-Za-z0-9_-]+)$/)?.[1];
   const id=decodeStoreCode(code);
   const unavailable=()=>textPage('找不到公開店面，店家可能尚未公開或已下架。',404,head);

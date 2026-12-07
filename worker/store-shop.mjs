@@ -8,6 +8,7 @@ import {catalogOrder,CatalogOrderError} from './store-catalog-order.mjs';
 import {storePinningEnabled} from './store-pinning-state.mjs';
 import {readPublicProducts,ProductDiscoveryError} from './store-product-discovery.mjs';
 import {requireListingReview,ListingReviewError,listingReviewFailure} from './store-listing-review.mjs';
+import {brandedStoreInviteUrl} from '../js/modules/store-public-link.mjs';
 import {RETAIL_ROLES,storePlanForRole,retailRoleSql,productQuotaSql} from '../js/modules/store-cooperation-plans.mjs';
 const roles = RETAIL_ROLES;
 const categories = ['','食','宿','遊','購','行','服務','製造'];
@@ -112,7 +113,7 @@ async function productPage(db,id,privateView,after='') {
 async function management(db,shop,role,after='') {
   const plan=storePlanForRole(role);
   const count=shop?await db.prepare("SELECT count(*) AS total FROM store_shop_products WHERE shop_id=? AND status!='archived'").bind(shop.id).first():{total:0};
-  return {success:true,shop:publicStore(shop),...(shop?await productPage(db,shop.id,true,after):{products:[],product_next:''}),product_count:count.total,product_limit:plan.productLimit,cooperation_plan:plan};
+  return {success:true,shop:publicStore(shop),store_invite_url:shop?.status==='active'?brandedStoreInviteUrl(shop.id):'',...(shop?await productPage(db,shop.id,true,after):{products:[],product_next:''}),product_count:count.total,product_limit:plan.productLimit,cooperation_plan:plan};
 }
 // Catalog-only quota; this does not grant cashier, payment or order-management access.
 const capacity = `EXISTS(SELECT 1 FROM users u WHERE u.line_id=? AND u.role IS ? AND ${retailRoleSql()} AND ${productQuotaSql('u.role',"SELECT count(*) FROM store_shop_products p WHERE p.shop_id=? AND p.status!='archived' AND p.id!=?")})`;

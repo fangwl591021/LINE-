@@ -424,24 +424,14 @@ window.showInviteLink = function(destination = 'function') {
   const myUserId = currentUserProfile.userId;
   const myStoreId = currentUser?.storeid || '';
 
-  // 連結結構:
-  // - ref=我的userId(誰推薦的)
-  // - net=當前networkId(歸屬到哪個 store)
-  // - via=storeid_userid(完整追蹤碼,讓 store 知道是誰下的單)
   const tracking = (myStoreId ? myStoreId + '_' : '') + myUserId.substring(0, 10);
-
-  const inviteParams = {
-    ref: myUserId,
-    net: currentNetworkId,
-    via: tracking
-  };
   // Personal and store invitations retain separate destinations.
   const modal = document.getElementById('invite-link-modal');
   const trackingEl = document.getElementById('invite-tracking-info');
 
   if (trackingEl) trackingEl.textContent = '追蹤碼:' + tracking;
   storeInviteDialog?.controller?.abort();
-  storeInviteDialog = {userId:myUserId, inviteParams, originalUrl:'', mode:'function', url:'', request:0};
+  storeInviteDialog = {userId:myUserId, mode:'function', url:'', request:0};
   if (modal) modal.classList.remove('hidden');
   return window.selectInviteDestination(destination === 'store' ? 'store' : 'function');
 };
@@ -461,7 +451,6 @@ window.selectInviteDestination = async function(destination) {
       if (typeof window.createSignedFriendInvite !== 'function') throw new Error('邀請功能尚未載入，請重新整理。');
       const url = await window.createSignedFriendInvite({ signal: controller.signal });
       if (!inviteDialogIsCurrent(state) || state.request !== request || state.mode !== 'function') return;
-      state.originalUrl = url;
       renderInviteDestination(state, url, '原功能頁邀請');
     } catch (error) {
       if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '產生邀請連結逾時，請再點一次「原功能頁」重試。' : error.message, true);
@@ -491,8 +480,10 @@ window.selectInviteDestination = async function(destination) {
       throw new Error('請先到「我的商城管理」建立並公開店面，再產生商城邀請 QR／網址。');
     }
     state.shopName = String(shop.name || '我的店家商城');
-    const url = window.StoreInviteRoute.buildPublicUrl(shop.id, state.inviteParams);
-    if (!url) throw new Error('商城連結無法產生，請重新整理後再試。');
+    const url = String(result.store_invite_url || '');
+    if (!/^https:\/\/shop\.smartmenu\.tw\/t\/[A-Za-z0-9_-]{21}[AQgw]$/.test(url)) {
+      throw new Error('商城連結無法產生，請重新整理後再試。');
+    }
     renderInviteDestination(state, url, state.shopName + '｜店家商城');
   } catch (error) {
     if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '讀取逾時，請再點一次「店家商城」重試。' : error.message, true);

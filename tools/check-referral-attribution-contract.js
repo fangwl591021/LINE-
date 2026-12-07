@@ -9,6 +9,7 @@ const home = fs.readFileSync(path.join(root, 'js', 'modules', 'home.js'), 'utf8'
 const crm = fs.readFileSync(path.join(root, 'js', 'modules', 'crm.js'), 'utf8');
 const auth = fs.readFileSync(path.join(root, 'js', 'auth.js'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'workerbackup.js'), 'utf8');
+const shortLinks = fs.readFileSync(path.join(root, 'worker', 'invite-short-links.mjs'), 'utf8');
 
 function block(source, startText, endText) {
   const start = source.indexOf(startText);
@@ -52,8 +53,9 @@ assert.ok(homeBuilder.includes('createSignedFriendInvite()'), 'home invite must 
 
 const crmBuilder = block(crm, 'window.showInviteLink = function(', 'window.closeInviteModal');
 assert.ok(crmBuilder.includes('createSignedFriendInvite('), 'CRM personal invite must obtain a signed link');
-for (const field of ['ref:', 'net:', 'via:']) {
-  assert.ok(crmBuilder.includes(field), `CRM invite missing ${field}`);
+assert.ok(crmBuilder.includes('result.store_invite_url'), 'CRM shop invite must use the server-provided short URL');
+for (const field of ['ref', 'net', 'via']) {
+  assert.ok(shortLinks.includes(`target.searchParams.set('${field}',`), `store invite redirect missing ${field}`);
 }
 
 assert.ok(auth.includes("const refId = urlParams.get('ref') || '';"), 'auth must read referral id');

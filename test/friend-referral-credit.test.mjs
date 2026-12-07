@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { reserveFriendReferral, completeFriendReferral, issueFriendReferralForVerifiedUser, visitFriendReferral, reconcileFriendReferralInbox } from '../worker/friend-referral-credit.mjs';
 import { deliverMemberCredits } from '../worker/member-shopping-credit.mjs';
+import { saveShortFriendInvite,handleBrandedInviteLink } from '../worker/invite-short-links.mjs';
+import { brandedStoreInviteUrl } from '../js/modules/store-public-link.mjs';
 
 const uid = c => 'U' + c.repeat(32);
 const actor = uid('a'), sponsor = uid('b'), other = uid('c');
@@ -21,7 +23,7 @@ function fixture() {
   sql.prepare('INSERT INTO users(line_id,point_line_id,legacy_line_id) VALUES(?,?,?)').run(other, '', '');
   function prepare(query, values=[]) {
     const stmt = sql.prepare(query);
-    return { bind: (...args) => prepare(query,args), run: () => ({meta:{changes:stmt.run(...values).changes}}),
+    return { bind: (...args) => prepare(query,args), run: () => ({success:true,meta:{changes:stmt.run(...values).changes}}),
       first: () => stmt.get(...values), all: () => ({results:stmt.all(...values)}) };
   }
   const db = {prepare};
@@ -37,6 +39,55 @@ function fixture() {
   const rows = () => sql.prepare('SELECT * FROM point_awards').all();
   return {sql,db,fetcher,reserve,event,rows};
 }
+test('personal short URL resolves the original signed invitation and cannot change its attribution',async t=>{
+  const f=fixture();
+  t.after(()=>f.sql.close());
+  f.sql.exec(readFileSync(new URL('../migrations/0104_friend_invite_short_links.sql',import.meta.url),'utf8'));
+  const secret='synthetic-secret';
+  const issued=await issueFriendReferralForVerifiedUser(f.db,{userId:sponsor,secret},{networkId:'trusted-network'});
+  const link=await saveShortFriendInvite(f.db,issued);
+  assert.match(link,/^https:\/\/shop\.smartmenu\.tw\/i\/[A-Za-z0-9_-]{22}$/);
+  const env={ACTMASTER_DB:f.db,LINE_CHANNEL_SECRET:secret};
+  const open=(url=link,method='GET')=>handleBrandedInviteLink(new Request(url,{method}),env);
+  assert.equal(await open(link.replace('shop.smartmenu.tw','smartmenu.tw')),null);
+  const response=await open(link+'?ref='+other+'&net=wrong');
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get('Cache-Control'),'no-store');
+  const target=new URL(response.headers.get('Location'));
+  assert.equal(target.origin,'https://liff.line.me');
+  assert.equal(target.searchParams.get('ref'),sponsor);
+  assert.equal(target.searchParams.get('net'),'trusted-network');
+  const challenge=target.searchParams.get('friend_referral_challenge');
+  assert.equal((await reserveFriendReferral(f.db,{token:'test',challenge,secret},{fetcher:f.fetcher})).reserved,true);
+  assert.equal((await open(link,'POST')).status,405);
+  f.sql.exec("UPDATE friend_invite_short_links SET ticket='tampered'");
+  assert.equal((await open()).status,404);
+  f.sql.prepare('UPDATE friend_invite_short_links SET ticket=?,expires_at_ms=0').run(issued.ticket);
+  assert.equal((await open()).status,404);
+});
+
+test('store invite short URL only opens the public store and gets attribution from the owner',async t=>{
+  const f=fixture();
+  t.after(()=>f.sql.close());
+  f.sql.exec("ALTER TABLE users ADD COLUMN role TEXT; ALTER TABLE users ADD COLUMN store_id TEXT; CREATE TABLE store_shop_stores(id TEXT PRIMARY KEY, owner_uid TEXT, status TEXT)");
+  f.sql.prepare("UPDATE users SET role='store', store_id='shop-tracking' WHERE line_id=?").run(sponsor);
+  const id='11111111-2222-4333-8444-555555555555';
+  f.sql.prepare("INSERT INTO store_shop_stores VALUES(?,?,'active')").run(id,sponsor);
+  const link=brandedStoreInviteUrl(id);
+  const open=()=>handleBrandedInviteLink(new Request(link+'?shop=wrong&ref='+other),{ACTMASTER_DB:f.db},async uid=>{
+    assert.equal(uid,sponsor);
+    return 'actual-network';
+  });
+  const response=await open();
+  assert.equal(response.status,302);
+  const target=new URL(response.headers.get('Location'));
+  assert.equal(target.origin,'https://fangwl591021.github.io');
+  assert.equal(target.pathname,'/LINE-/store-shop.html');
+  assert.deepEqual(Object.fromEntries(target.searchParams),{shop:id,ref:sponsor,net:'actual-network',via:'shop-tracking_'+sponsor.slice(0,10)});
+  f.sql.exec("UPDATE store_shop_stores SET status='draft'");
+  assert.equal((await open()).status,404);
+  assert.equal(f.rows().length,0);
+});
 test('first verified follow creates one ready credit delivered without registration', async () => {
   const f=fixture();
   assert.equal((await f.reserve()).reserved,true);

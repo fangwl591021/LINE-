@@ -387,7 +387,7 @@ window.createSignedFriendInvite = async function(options = {}) {
   if (!actor || !token || !base) throw new Error('請先登入，再產生個人邀請連結。');
   const response = await fetch(base + '/v1/friend-referral/issue', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }), signal: options.signal
+    body: JSON.stringify({ token, short: true }), signal: options.signal
   });
   if (!response.ok) throw new Error('邀請連結暫時無法產生，請稍後重試。');
   const result = await response.json();
@@ -396,7 +396,8 @@ window.createSignedFriendInvite = async function(options = {}) {
   }
   let target;
   try { target = new URL(result?.url); } catch (_) { throw new Error('邀請連結資料有誤。'); }
-  if (result?.success !== true || target.origin !== new URL(base).origin || target.pathname !== '/v1/friend-referral/visit') {
+  if (result?.success !== true || target.origin !== 'https://shop.smartmenu.tw' || !/^\/i\/[A-Za-z0-9_-]{21}[AQgw]$/.test(target.pathname) ||
+      target.username || target.password || target.search || target.hash) {
     throw new Error('邀請連結資料有誤。');
   }
   return target.toString();
