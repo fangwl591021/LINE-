@@ -11,7 +11,7 @@
   var providers = Object.create(null);
   var state = null;
   var loadingPromise = null;
-  var mode = 'card', generation = 0, activeOwner = '', exitAction = null, opening = false;
+  var mode = 'card', generation = 0, activeOwner = '', exitAction = null, opening = false, tradeRoute = null;
 
   var labels = {
     title: '\u4eba\u8108\u5cf6',
@@ -61,7 +61,8 @@
   };
   var cardLabels = labels;
   function isCurrent(version, owner) {
-    return version === generation && owner === userKey() && window.currentPage === 'business-richman';
+    return version === generation && owner === userKey() && window.currentPage === 'business-richman' &&
+      (!tradeRoute || tradeRoute.isCurrent());
   }
 
   function clean(value) {
@@ -195,7 +196,7 @@
   }
 
   function storageKey() {
-    return ['business-richman', STORAGE_VERSION, userKey(), dayKey(), mode].join(':');
+    return ['business-richman', STORAGE_VERSION, userKey(), dayKey(), mode, ...(tradeRoute ? [tradeRoute.id] : [])].join(':');
   }
 
   function readSaved(tileMap) {
@@ -316,16 +317,27 @@
   function markup() {
     return [
       '<header class="br-header">',
-      '<button type="button" class="br-back" onclick="window.exitBusinessRichman()" aria-label="' + labels.back + '"><span class="material-symbols-outlined">arrow_back</span></button>',
+      tradeRoute ? '<button type="button" class="br-trade-back" onclick="window.exitBusinessRichman()">‹ 商盟地圖</button>' :
+        '<button type="button" class="br-back" onclick="window.exitBusinessRichman()" aria-label="' + labels.back + '"><span class="material-symbols-outlined">arrow_back</span></button>',
       '<div><h2 class="br-title">' + labels.title + '</h2><p class="br-subtitle">' + labels.subtitle + '</p></div></header>',
-      '<div class="br-modes"><button type="button" class="br-mode active"><span class="material-symbols-outlined align-middle text-[18px]">' + (mode === 'store' ? 'storefront' : 'groups') + '</span> ' + labels.peopleMode + '</button>',
-      '<button type="button" class="br-mode" disabled><span class="material-symbols-outlined align-middle text-[18px]">redeem</span> ' + labels.offerMode + '</button></div>',
+      tradeRoute ? '<p id="business-richman-trade-progress" class="br-trade-progress" role="status"></p>' :
+        '<div class="br-modes"><button type="button" class="br-mode active"><span class="material-symbols-outlined align-middle text-[18px]">' + (mode === 'store' ? 'storefront' : 'groups') + '</span> ' + labels.peopleMode + '</button>' +
+        '<button type="button" class="br-mode" disabled><span class="material-symbols-outlined align-middle text-[18px]">redeem</span> ' + labels.offerMode + '</button></div>',
       '<div id="business-richman-feedback" role="status" class="br-status" hidden></div>',
       '<div id="business-richman-content"><div class="br-empty"><h3>' + labels.loading + '</h3><p>' + labels.privateNote + '</p></div></div>',
       '<div id="business-richman-modal" class="br-modal hidden" role="dialog" aria-modal="true" aria-labelledby="business-richman-modal-title">',
       '<div class="br-dialog"><div class="br-dialog-head"><div id="business-richman-modal-avatar"></div><div class="min-w-0"><span class="text-[11px] font-black text-emerald-600">' + labels.arrived + '</span><h3 id="business-richman-modal-title"></h3><p id="business-richman-modal-subtitle"></p></div></div>',
       '<div id="business-richman-modal-tags" class="br-tags"></div><div class="br-actions"><button type="button" class="br-close" onclick="window.closeBusinessRichmanCard()">' + labels.continueGame + '</button><button type="button" class="br-open" onclick="window.openBusinessRichmanCard()">' + labels.openCard + '</button></div></div></div>'
     ].join('');
+  }
+
+  function updateTradeProgress() {
+    if (tradeRoute) document.getElementById('business-richman-trade-progress').textContent =
+      '已走訪 '+tradeRoute.visited.size+'／'+tradeRoute.goal+' 家店';
+  }
+
+  function eligibleTiles() {
+    return tradeRoute ? state.tiles.filter(function (tile) { return !tradeRoute.visited.has(tile.id.toLowerCase()); }) : state.tiles;
   }
 
   function emptyTile(index) {
@@ -351,8 +363,13 @@
   function render() {
     var content = document.getElementById('business-richman-content');
     if (!content || !state) return;
+    updateTradeProgress();
     if (!state.tiles.length) {
       content.innerHTML = '<div class="br-empty"><h3>' + labels.noContacts + '</h3><p>' + labels.noContactsNote + '</p><button type="button" onclick="' + (mode === 'store' ? 'window.retryBusinessRichman()' : 'window.goPage(\'card\')') + '">' + labels.goCards + '</button></div>';
+      return;
+    }
+    if (tradeRoute && !eligibleTiles().length) {
+      content.innerHTML = '<div class="br-empty"><h3>這批店家已走訪</h3><button type="button" class="br-reset" onclick="window.resetBusinessRichman()">換一批店家</button></div>';
       return;
     }
 
@@ -379,7 +396,8 @@
       button.id = 'business-richman-tile-' + index;
       button.className = 'br-tile' + (index === state.position ? ' current' : '');
       button.style.gridRow = String(point.row);
-      button.disabled = !providers[tile.type] || index !== state.position || state.rolling;
+      button.disabled = !providers[tile.type] || index !== state.position || state.rolling ||
+        Boolean(tradeRoute && (state.arrived?.id!==tile.id || tradeRoute.visited.has(tile.id.toLowerCase())));
       button.style.gridColumn = String(point.column);
       if (providers[tile.type]) {
         var source = document.createElement('span');
@@ -465,6 +483,7 @@
 
   async function roll() {
     if (!state || state.rolling || opening || !state.tiles.length || activeOwner !== userKey()) return;
+    if (tradeRoute && !eligibleTiles().length) return;
     var version = generation, owner = activeOwner, roundState = state;
     if (!isCurrent(version, owner)) return;
     state.rolling = true;
@@ -495,7 +514,7 @@
     await wait(ARRIVAL_DELAY_MS);
     if (!isCurrent(version, owner)) return;
     var arrived = state.tiles[state.position % state.tiles.length];
-    if (providers[mode].choose) arrived = providers[mode].choose(state.tiles, state.lastId);
+    if (providers[mode].choose) arrived = providers[mode].choose(eligibleTiles(), state.lastId);
     if (arrived) await showArrival(arrived);
     } finally {
       roundState.rolling = false;
@@ -505,6 +524,7 @@
 
   function showArrival(tile) {
     if (!tile || !providers[tile.type] || activeOwner !== userKey()) return;
+    if (tradeRoute && (!tradeRoute.isCurrent() || tradeRoute.visited.has(tile.id.toLowerCase()))) return;
     if (mode === 'store') {
       state.arrived = tile; state.lastId = tile.id; save(); render();
       return window.openBusinessRichmanCard();
@@ -600,17 +620,25 @@
     var page = document.getElementById(PAGE_ID);
     if (!page) return Promise.resolve();
     var requestedMode = options.mode === 'store' && providers.store ? 'store' : 'card';
-    if (options.resume && mode === requestedMode && activeOwner === userKey() && state) { render(); return Promise.resolve(); }
-    if (loadingPromise && !options.force && mode === requestedMode && activeOwner === userKey()) return loadingPromise;
+    var requestedRoute = requestedMode === 'store' ? options.tradeRoute || null : null;
+    var sameGame = mode===requestedMode && tradeRoute===requestedRoute && activeOwner===userKey();
+    if (options.resume && sameGame && state) { render(); return Promise.resolve(); }
+    if (loadingPromise && !options.force && sameGame) return loadingPromise;
     var version = ++generation, owner = userKey();
-    mode = requestedMode; activeOwner = owner; state = null; opening = false;
+    mode = requestedMode; tradeRoute = requestedRoute; activeOwner = owner; state = null; opening = false;
     labels = mode === 'card' ? cardLabels : Object.assign({}, cardLabels, providers[mode].labels);
+    if (tradeRoute) Object.assign(labels, {
+      title: tradeRoute.name+'商路',subtitle:'擲骰走訪兩家店，點亮'+tradeRoute.flag+'。',
+      today:'商路任務',next:'下一站是哪家店？',roll:'擲骰前進',reset:'換一批店家'
+    });
     exitAction = typeof options.onExit === 'function' ? options.onExit : null;
     installStyles();
-    if (page.dataset.ready !== mode) {
+    var view = tradeRoute ? mode+':'+tradeRoute.id : mode;
+    if (page.dataset.ready !== view) {
       page.innerHTML = markup();
-      page.dataset.ready = mode;
+      page.dataset.ready = view;
     }
+    updateTradeProgress();
     document.getElementById('business-richman-content').innerHTML = '<div class="br-empty"><h3>' + labels.loading + '</h3><p>' + labels.privateNote + '</p></div>';
     document.getElementById('business-richman-feedback').hidden = true;
     closeArrival();
@@ -638,17 +666,24 @@
   window.openBusinessRichmanCard = async function () {
     var tile = state && state.arrived;
     if (!tile || opening || activeOwner !== userKey()) return;
-    var version = generation, owner = activeOwner, onExit = exitAction;
+    var version = generation, owner = activeOwner, onExit = exitAction, route = tradeRoute;
     if (!isCurrent(version, owner)) return;
     opening = true;
     closeArrival();
     var provider = providers[tile.type];
     try {
-      if (provider && typeof provider.open === 'function') await provider.open(tile, {isCurrent:function(){return isCurrent(version,owner);},onBack:function(){
-        if (version !== generation) return;
-        if (owner === userKey()) return window.openBusinessRichman({mode:tile.type,resume:true,onExit:onExit});
-        window.goPage('home');
-      }});
+      if (provider && typeof provider.open === 'function') await provider.open(tile, {
+        isCurrent:function(){return isCurrent(version,owner);},
+        readyLabel:route && (route.visited.size+1>=route.goal?'點亮'+route.flag+'並回商盟地圖':'完成走訪・返回棋盤'),
+        onBack:function(storeReady){
+          if (version !== generation) return;
+          if (owner === userKey() && (!route || route.isCurrent())) {
+            if (route && storeReady===true && route.visit(tile.id)) return window.exitBusinessRichman(true);
+            return window.openBusinessRichman({mode:tile.type,resume:true,onExit:onExit,tradeRoute:route});
+          }
+          window.goPage('home');
+        }
+      });
     } catch (error) {
       if (isCurrent(version,owner)) {
         var feedback = document.getElementById('business-richman-feedback');
@@ -659,14 +694,14 @@
       }
     } finally { if (version === generation) opening = false; }
   };
-  window.retryBusinessRichman = function () { return window.initBusinessRichman({mode:mode,force:true,onExit:exitAction}); };
+  window.retryBusinessRichman = function () { return window.initBusinessRichman({mode:mode,force:true,onExit:exitAction,tradeRoute:tradeRoute}); };
   window.leaveBusinessRichman = function () {
     generation++; loadingPromise = null; opening = false; closeArrival();
     if (state) state.rolling = false;
   };
-  window.exitBusinessRichman = function () {
+  window.exitBusinessRichman = function (completed) {
     window.leaveBusinessRichman();
-    if (exitAction) exitAction(); else window.goPage('home');
+    if (exitAction) exitAction(completed===true); else window.goPage('home');
   };
   window.resetBusinessRichman = function () {
     if (state && state.rolling || opening) return;

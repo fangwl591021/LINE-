@@ -74,7 +74,7 @@
     if(result.release_enabled!==true)return '全站網購交易尚未開放，顧客目前無法下單。店家收款設定已完成，請聯絡管理員確認。';
     return '';
   }
-  function mount(root, standalone, productId='', qrToken='', memberProduct='', section='', shopId='', initialPublicProductId='', applicationReview=null,initialCategory='',storefrontIsCurrent=null) {
+  function mount(root, standalone, productId='', qrToken='', memberProduct='', section='', shopId='', initialPublicProductId='', applicationReview=null,initialCategory='',storefrontIsCurrent=null,onStoreReady=null) {
     let shop=null, items=[], epoch=0, busy=false, productLimit=1, productCount=0, productNext='',managedShops=[],selectedManagementShop='';
     const storefrontActive=()=>!storefrontIsCurrent||(root.isConnected&&storefrontIsCurrent());
     const initialProductSession=initialPublicProductId?{owner:window.currentUserProfile?.userId,role:window.userRole,token:window.liff?.getAccessToken?.()}:null;
@@ -426,12 +426,13 @@
         const notice=root.querySelector('.shop-notice');if(notice)notice.hidden=true;
         const links=[['聯絡 LINE',s.line_url],['店家網站',s.website_url]].filter(([,url])=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}).map(([label,url])=>`<a class="shop-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
         content.innerHTML=`<article class="shop-store-intro">${photo(s.image_url,true)}<h2>${esc(s.name)}</h2><h3>店家介紹與服務</h3><p style="white-space:pre-line">${esc(s.description)}</p>${companyInfo(s)}<div class="shop-row">${links.join('')}<button data-do="copy" data-id="${esc(s.id)}">複製商城網址</button></div><p class="shop-meta">優惠內容請洽店家確認；此頁提供店家資訊與聯絡方式。</p></article>`;
-        return;
+        return s;
       }
       content.innerHTML=`<article class="shop-store-intro">${photo(s.image_url,true)}<h2>${esc(s.name)}</h2><p class="shop-company-description">${esc(s.description)}</p>${companyInfo(s)}<button data-do="copy" data-id="${esc(s.id)}">複製商城網址</button></article><h2>商品與服務</h2><div class="shop-grid">${result.products.map(p=>product(p)).join('')}</div>${result.products.length?'':'<p>店家尚未上架商品。</p>'}`;
       if(result.products.some(p=>p.purchase_mode==='online'))content.insertAdjacentHTML('afterbegin',standalone?`<a class="shop-link" href="${esc(loginLink(s.id))}">登入後線上選購</a>`:`<button data-do="online-buy" data-id="${esc(s.id)}">選擇本店網購商品</button>`);
       content.insertAdjacentHTML('beforeend',moreButton(result.product_next,false));
       content.querySelector('.shop-grid')?.classList.add('shop-browse-products');
+      return s;
     }
     function input(key,label,value='',max=200,multiline=false,type='text') {
       return `<label>${label}${multiline?`<textarea name="${key}" maxlength="${max}">${esc(value)}</textarea>`:`<input name="${key}" type="${type}" maxlength="${max}" value="${esc(value)}" ${['name','title','price'].includes(key)?'required':''} ${type==='number'?'min="0" step="0.01"':''}>`}</label>`;
@@ -1114,8 +1115,17 @@
       if(!standalone&&section==='admin-stores') {
         await adminStores();
       }else if(!standalone&&section==='store') {
-        await view(id);
+        const opened=await view(id);
         if(!initialProductCurrent())return;
+        if(onStoreReady){
+          if(!opened)return;
+          if(opened.id!==id || opened.status!=='active'){
+            content.replaceChildren();
+            throw Error('這家店目前無法走訪，請返回棋盤選擇其他店家。');
+          }
+          onStoreReady(opened.id);
+          return;
+        }
         const params=window.readActmasterInitialParams?.()||sourceParams();
         if(initialPublicProductId||params.has('shopItem')){
           const selected=initialPublicProductId||params.get('shopItem');

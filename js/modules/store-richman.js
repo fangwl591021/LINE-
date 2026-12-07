@@ -63,7 +63,10 @@
       if (!context.isCurrent()) return;
       if (!eligible(result.shop) || result.shop.id !== tile.id) throw new Error('這家店已下架，請重新擲骰探索其他店家。');
       if (typeof window.openStoreShop !== 'function') throw new Error('商城功能尚未載入，請重新整理。');
-      await window.openStoreShop('', '', '', 'store', tile.id, { onBack: context.onBack });
+      await window.openStoreShop('', '', '', 'store', tile.id, {
+        onBack: context.onBack,
+        storeReadyLabel: context.readyLabel
+      });
     }
   };
   window.registerBusinessRichmanProvider('store', provider);
