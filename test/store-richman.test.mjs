@@ -139,6 +139,51 @@ test('optional board return survives lazy storefront load and is absent from ord
  f.ids.get('page-store-shop').children[0].onclick();f.window.StoreShop={mount(){mounts++;}};
  f.document.head.children.find(c=>c.src?.includes('store-shop.js')).onload();await p;assert.equal(mounts,2,'Returning during load cannot mount a late storefront');
 });
+
+test('trade route counts a rendered visit once, avoids that shop and exits as completed',async()=>{
+ const f=setup(),finished=[];
+ const route={id:'wei',name:'魏・洛陽',flag:'魏旗',goal:2,visited:new Set(),isCurrent:()=>true,
+  visit(shopId){this.visited.add(shopId);return this.visited.size===this.goal;}};
+ await f.window.openStoreRichman({tradeRoute:route,onExit:completed=>finished.push(completed)});
+ await f.window.rollBusinessRichman();
+ const [first]=f.opened;
+ assert.match(first[5].storeReadyLabel,/返回棋盤/);
+ await first[5].onBack(false);
+ assert.equal(route.visited.size,0);
+ await f.window.openBusinessRichmanCard();
+ const [,retry]=f.opened;
+ assert.equal(retry[4],first[4]);
+ await retry[5].onBack(true);
+ assert.equal(route.visited.size,1);
+ await f.window.rollBusinessRichman();
+ const last=f.opened[2];
+ assert.notEqual(last[4],first[4]);
+ assert.equal(last[5].storeReadyLabel,'點亮魏旗並回商盟地圖');
+ await last[5].onBack(true);
+ assert.equal(route.visited.size,2);
+ assert.deepEqual(finished,[true]);
+ assert.equal(f.saved('store'),null);
+ assert.ok([...f.storage.keys()].some(key=>key.endsWith(':store:wei')));
+});
+
+test('the storefront back button reports only a confirmed current store, and only once',async()=>{
+ const f=setup(),visits=[];
+ let ready;
+ f.window.StoreShop={mount(root,...args){root.innerHTML='<p>商店</p>';ready=args.at(-1);}};
+ vm.runInContext(entry,f.context);
+ const open=()=>f.window.openStoreShop('','','','store',id(1),{storeReadyLabel:'完成走訪',onBack:result=>visits.push(result)});
+ const back=()=>f.ids.get('page-store-shop').children[0];
+ await open();
+ ready(id(2));back().onclick();
+ await open();
+ ready(id(1));
+ assert.equal(back().textContent,'完成走訪');
+ back().onclick();back().onclick();
+ await open();
+ f.window.currentUserProfile.userId='member-b';
+ ready(id(1));back().onclick();
+ assert.deepEqual(visits,[false,true,false]);
+});
 test('game-center independent exploration card bypasses reward/play path and returns to original page',async()=>{
  const f=setup(),events=[];let options;
  f.window.openStoreRichman=o=>{options=o;};f.window.currentPage='daily-checkin';

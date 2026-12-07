@@ -132,6 +132,14 @@
 .alliance-city {
   margin:0 -10px 12px;
 }
+.alliance-trade-instruction {
+  margin:0;
+  padding:5px 10px;
+  color:#ffedbf;
+  background:#123c2e;
+  font-size:12px;
+  text-align:center;
+}
 .alliance-city-map {
   position:relative;
   aspect-ratio:5 / 2;
@@ -150,16 +158,48 @@
 .alliance-city-mark {
   position:absolute;
   transform:translate(-50%,-50%);
-  padding:2px 5px;
+  display:grid;
+  grid-template-columns:auto auto;
+  justify-content:center;
+  align-content:center;
+  column-gap:4px;
+  min-height:44px;
+  padding:3px 6px;
   border:1px solid #f2ce83;
-  border-radius:5px;
+  border-radius:7px;
   color:#fff4d6;
   font:800 clamp(10px,2.8vw,17px)/1.2 "Noto Serif TC","PMingLiU",serif;
+  box-shadow:0 2px 7px #222a25a0;
   white-space:nowrap;
 }
-.alliance-city-mark-wei { left:47%; top:17%; background:#193e6e; }
+.alliance-city-mark > :first-child { grid-column:span 2; }
+.alliance-trade-flag { color:#ead5a6; }
+.alliance-trade-count { align-self:center; font:700 clamp(10px,2.4vw,12px)/1.1 system-ui,sans-serif; }
+.alliance-city-mark.is-lit { border-color:#fff0a3; box-shadow:0 0 4px 2px #ffe28e,0 0 14px #ffd675; }
+.alliance-city-mark.is-lit .alliance-trade-flag { color:#ffda62; }
+.alliance-city-mark-wei { left:47%; top:max(22px,17%); background:#193e6e; }
 .alliance-city-mark-shu { left:18%; top:52%; background:#194632; }
 .alliance-city-mark-wu { left:82%; top:59%; background:#762b22; }
+.br-trade-back {
+  flex-shrink:0;
+  min-height:44px;
+  padding:5px 10px;
+  border:1px solid #bd9c55;
+  border-radius:9px;
+  background:#194632;
+  color:#fff0c9;
+  font-weight:700;
+}
+.br-trade-progress {
+  margin:0 0 12px;
+  padding:8px 14px;
+  border:1px solid #bc9e67;
+  border-radius:9px;
+  background:#fff6df;
+  color:#194632;
+  font-weight:700;
+  text-align:center;
+}
 .alliance-city-audience {
   display:flex;
   flex-wrap:wrap;

@@ -133,6 +133,108 @@ async function serveMusicFiles(page) {
   });
 }
 
+test('the three-city trade mission visits two distinct rendered shops and returns to the original map', {skip:!playwright}, async t => {
+  const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+  const shops = [1,2].map(n=>({id:'00000000-0000-4000-8000-00000000000'+n,name:'商路測試店 '+n,
+    status:'active',category:'食',merchant_enabled:0}));
+  const merchantReads = new Map();
+  let failFirstLoad = true;
+  await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>.hidden{display:none}</style>'+
+      '<main id="page-admin-settings">'+entry+'</main><main id="page-business-richman" class="hidden"></main><main id="page-store-shop" class="hidden"></main>'}));
+  await serveMusicFiles(page);
+  await page.route('https://fixture.test/css/**',route=>route.fulfill({contentType:'text/css',
+    body:read(new URL(route.request().url()).pathname.slice(1))}));
+  await page.route('**/v1/alliance-quest',route=>route.fulfill({json:{
+    self:{name:'商路測試會員',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null
+  }}));
+  await page.route('**/v1/alliance-quest/*',route=>route.fulfill({json:{followers:10,items:[]}}));
+  await page.route('**/v1/store-shop?**',route=>{
+    const request=route.request(),params=new URL(request.url()).searchParams;
+    assert.equal(request.method(),'GET');
+    assert.equal(request.headers().authorization,undefined);
+    if(params.has('seed'))return route.fulfill({json:{success:true,shops}});
+    const shop=shops.find(s=>s.id===params.get('shop'));
+    const calls=(merchantReads.get(shop.id)||0)+1;
+    merchantReads.set(shop.id,calls);
+    if(calls===2 && failFirstLoad){
+      failFirstLoad=false;
+      return route.fulfill({status:503,json:{error:'暫時讀取失敗'}});
+    }
+    return route.fulfill({json:{success:true,shop,products:[]}});
+  });
+  await page.goto('https://fixture.test/');
+  await page.evaluate(()=>{
+    window.currentPage='admin-settings';
+    window.currentUserProfile={userId:'U'+'a'.repeat(32)};
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=>window.currentUserProfile.userId};
+    window.Config={WORKER_URL:location.origin};
+    window.goPage=page=>{
+      window.currentPage=page;
+      for(const panel of document.querySelectorAll('main[id^=page-]'))panel.classList.toggle('hidden',panel.id!=='page-'+page);
+    };
+    crypto.getRandomValues=array=>array.fill(0);
+  });
+  await page.addStyleTag({url:'/css/alliance-quest.css'});
+  for(const file of ['business-richman.js','store-richman.js','store-shop-entry.js'])await page.addScriptTag({url:'/js/modules/'+file});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  const opener=page.locator('#alliance-quest-entry');
+  const map=page.getByRole('dialog',{name:'商盟征途'});
+  const cities=map.locator('button[data-trade-city]');
+  const wei=cities.filter({hasText:'魏・洛陽'});
+  const shu=cities.filter({hasText:'蜀・成都'});
+  const progress=page.locator('#business-richman-trade-progress');
+  const roll=page.getByRole('button',{name:'擲骰前進'});
+  await opener.tap();
+  await wei.waitFor();
+  assert.ok(await cities.evaluateAll(marks=>marks.every(mark=>{
+    const bounds=mark.getBoundingClientRect();
+    return bounds.height>=44 && bounds.left>=0 && bounds.right<=innerWidth;
+  })));
+  await wei.tap();
+  await page.getByRole('heading',{name:'魏・洛陽商路'}).waitFor();
+  assert.match(await progress.innerText(),/0／2/);
+  await roll.tap();
+  await page.getByText('暫時讀取失敗',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'← 返回棋盤',exact:true}).tap();
+  assert.match(await progress.innerText(),/0／2/);
+  await roll.tap();
+  const finishFirst = page.getByRole('button',{name:'完成走訪・返回棋盤'});
+  await finishFirst.waitFor({timeout:20000});
+  const visitedOnce=await page.locator('.shop-store-intro h2').innerText();
+  await finishFirst.tap();
+  assert.match(await progress.innerText(),/1／2/);
+  await page.getByRole('button',{name:/商盟地圖/}).tap();
+  await wei.waitFor();
+  assert.match(await wei.innerText(),/1\/2/);
+  assert.match(await shu.innerText(),/0\/2/);
+  await wei.tap();
+  await roll.tap();
+  const finishSecond = page.getByRole('button',{name:'點亮魏旗並回商盟地圖'});
+  await finishSecond.waitFor({timeout:20000});
+  const visitedTwice=await page.locator('.shop-store-intro h2').innerText();
+  assert.notEqual(visitedOnce,visitedTwice);
+  await finishSecond.tap();
+  await map.getByText('魏旗已點亮',{exact:true}).waitFor();
+  assert.equal(await wei.getAttribute('class').then(value=>value.includes('is-lit')),true);
+  assert.deepEqual(new Set(await page.evaluate(()=>JSON.parse(localStorage.getItem(
+    'alliance-trade-route:v1:'+window.currentUserProfile.userId+':wei'
+  )))),new Set(shops.map(shop=>shop.id)));
+  assert.match(await shu.innerText(),/0\/2/);
+  assert.equal(await page.evaluate(()=>[window.currentPage,document.activeElement.dataset.tradeCity]).then(value=>value.join(',')),'admin-settings,wei');
+  await map.getByRole('button',{name:'返回',exact:true}).tap();
+  await opener.tap();
+  await wei.waitFor();
+  assert.match(await wei.getAttribute('aria-label'),/已點亮魏旗/);
+  await map.getByRole('button',{name:'返回',exact:true}).tap();
+  await page.evaluate(()=>{window.currentUserProfile.userId='U'+'b'.repeat(32);});
+  await opener.tap();
+  await wei.waitFor();
+  assert.match(await wei.innerText(),/0\/2/);
+});
+
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(() => browser.close());
@@ -207,7 +309,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.locator('.alliance-battle-map').waitFor({state:'hidden'});
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.locator('.alliance-battle-map').waitFor();
-  assert.deepEqual(await page.locator('.alliance-city-mark').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
+  assert.deepEqual(await page.locator('.alliance-city-mark > :first-child').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
   assert.ok(await page.locator('.alliance-city').evaluate(map=>map.getBoundingClientRect().bottom < map.nextElementSibling.getBoundingClientRect().top));
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
   await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();

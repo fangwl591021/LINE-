@@ -1,6 +1,7 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
+import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -47,23 +48,42 @@ import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
     if (known && audience.date) badge.append(node('small','截至 '+audience.date.replaceAll('-','/')));
   }
 
-  function createCity(signal) {
+  function createCity(signal,onTradeRoute) {
     const city = node('div','','alliance-city');
+    const status = node('p','選一座城，走訪兩家不同店家','alliance-trade-instruction');
+    status.setAttribute('role','status');
+    city.append(status);
     const map = node('div','','alliance-city-map');
-    map.setAttribute('role','img');
-    map.setAttribute('aria-label','三國疆域示意圖，藍旗魏國洛陽、綠旗蜀國成都、紅旗吳國建業。三方行軍交戰。');
+    map.setAttribute('role','group');
+    map.setAttribute('aria-label','三國地圖・商路任務');
     const animation = node('canvas','','alliance-battle-map');
     animation.setAttribute('aria-hidden','true');
     map.append(animation);
-    for (const [name,placement] of [['魏・洛陽','wei'],['蜀・成都','shu'],['吳・建業','wu']]) {
-      const mark = node('span',name,'alliance-city-mark alliance-city-mark-'+placement);
-      mark.setAttribute('aria-hidden','true');
+    for (const route of TRADE_CITIES) {
+      const mark = node('button','','alliance-city-mark alliance-city-mark-'+route.id);
+      mark.type = 'button';
+      mark.dataset.tradeCity = route.id;
+      const flag = node('span','⚑','alliance-trade-flag');
+      flag.setAttribute('aria-hidden','true');
+      mark.append(node('span',route.name),flag,node('small','','alliance-trade-count'));
+      mark.onclick = () => onTradeRoute(route);
       map.append(mark);
     }
     city.append(map,node('span','','alliance-city-audience'));
     showAudience(city);
     attachAllianceBattleMap(animation,signal);
     return city;
+  }
+
+  function paintTradeFlags(city,owner) {
+    for (const {id,name,flag} of TRADE_CITIES) {
+      const mark = city.querySelector('[data-trade-city="'+id+'"]');
+      const count = readTradeVisits(owner,id).size;
+      const completed = count===TRADE_VISIT_GOAL;
+      mark.classList.toggle('is-lit',completed);
+      mark.querySelector('.alliance-trade-count').textContent = completed?'已點亮':count+'/'+TRADE_VISIT_GOAL;
+      mark.setAttribute('aria-label',name+(completed?'，已點亮'+flag:`，商路任務，已走訪 ${count}／${TRADE_VISIT_GOAL} 家`));
+    }
   }
 
   function renderPerson(target, person, ownActions, city, leaderboard) {
@@ -148,7 +168,7 @@ import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
     return window.liff?.isLoggedIn?.() ? window.liff.getAccessToken?.() : '';
   }
 
-  function open(opener, scrollTop) {
+  function open(opener, scrollTop, tradeReturn) {
     if (scene?.open) return;
     const dialog = scene = node('dialog','','alliance-dialog');
     dialog.setAttribute('aria-labelledby','alliance-title');
@@ -176,7 +196,7 @@ import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
     const other = dialog.querySelector('[data-other]');
     const selfSlot = dialog.querySelector('[data-self]');
     const session = new AbortController();
-    const city = createCity(session.signal);
+    const city = createCity(session.signal,launchTradeRoute);
     let selected, pending = false, nextPage = 0;
     let token, audienceRequest, leaderboard;
     dialog.addEventListener('close', () => {
@@ -187,6 +207,34 @@ import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
     }, { once:true });
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
+
+    function launchTradeRoute(route) {
+      const owner = window.currentUserProfile?.userId;
+      const isCurrent = () => Boolean(owner && token && currentToken()===token && window.currentUserProfile?.userId===owner);
+      const status = city.querySelector('.alliance-trade-instruction');
+      if (!isCurrent()) { status.textContent = '請重新登入 LINE 後，再開啟商路任務。'; return; }
+      if (typeof window.openStoreRichman !== 'function') { status.textContent = '商城大富翁尚未載入，請稍後再試。'; return; }
+      const visited = readTradeVisits(owner,route.id);
+      if (visited.size===TRADE_VISIT_GOAL) { status.textContent = route.flag+'已點亮，可以選擇其他城池的商路。'; return; }
+      const previousPage = window.currentPage || 'home';
+      const tradeRoute = {
+        ...route,visited,isCurrent,goal:TRADE_VISIT_GOAL,
+        visit(id) {
+          if (!isCurrent()) return false;
+          tradeRoute.visited = recordTradeVisit(owner,route.id,id);
+          return tradeRoute.visited.size===TRADE_VISIT_GOAL;
+        }
+      };
+      const onExit = completed => {
+        if (!opener.isConnected || !isCurrent()) { window.goPage('home',true); return; }
+        window.goPage(previousPage,true);
+        open(opener,0,{...route,completed});
+      };
+      dialog.addEventListener('close',() => {
+        if (isCurrent()) void window.openStoreRichman({tradeRoute,onExit});
+      },{once:true});
+      dialog.close();
+    }
 
     function ownActions(person) {
       const actions = node('nav','','alliance-person-actions');
@@ -298,8 +346,12 @@ import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
           selfSlot.replaceChildren(button);
           dialog.querySelector('[data-empty]').hidden = data.items.length > 0;
           button.click();
+          paintTradeFlags(city,window.currentUserProfile?.userId);
           detail.scrollTop = scrollTop ?? 0;
-          if (scrollTop!==undefined) detail.querySelector('[data-alliance-unread-button]')?.focus({preventScroll:true});
+          if (tradeReturn) {
+            if (tradeReturn.completed) city.querySelector('.alliance-trade-instruction').textContent = tradeReturn.flag+'已點亮';
+            city.querySelector('[data-trade-city="'+tradeReturn.id+'"]')?.focus({preventScroll:true});
+          } else if (scrollTop!==undefined) detail.querySelector('[data-alliance-unread-button]')?.focus({preventScroll:true});
         }
         data.items.forEach(appendMember);
         nextPage = Number.isSafeInteger(data.nextPage) ? data.nextPage : null;

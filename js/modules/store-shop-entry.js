@@ -10,7 +10,7 @@
         document.head.appendChild(css);
       }
       const script = document.createElement('script');
-      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4';
+      script.src = 'js/modules/store-shop.js?v=77&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1';
       const timer = setTimeout(() => finish(new Error('商城載入逾時，請重試')), 15000);
       function finish(error) {
         clearTimeout(timer); script.onload = script.onerror = null;
@@ -163,13 +163,20 @@
     window.goPage('store-shop');
     const root = document.getElementById('page-store-shop');
     root.innerHTML = '<p role="status">商城載入中…</p><button type="button" onclick="window.goPage(\'home\')">返回首頁</button>';
-    let returned = false;
+    let returned = false, storeReady = false, returnButton;
     function addReturn() {
       if (typeof options.onBack !== 'function') return;
       const back = document.createElement('button');
       back.type = 'button'; back.textContent = options.backLabel || '← 返回棋盤'; back.className = 'shop-link';
       back.style.cssText = 'position:sticky;top:0;z-index:30;min-height:44px;margin:8px;padding:10px 16px;background:#fff;color:#047857;border:1px solid #047857;border-radius:12px;font-weight:700';
-      back.onclick = () => { returned = true; options.onBack(); }; root.prepend(back);
+      back.onclick = () => {
+        if (returned) return;
+        returned = true;
+        if (options.storeReadyLabel) options.onBack(storeReady);
+        else options.onBack();
+      };
+      root.prepend(back);
+      returnButton = back;
     }
     addReturn();
     const owner = window.currentUserProfile?.userId, token = window.liff?.getAccessToken?.();
@@ -183,7 +190,13 @@
         if (entry?.kind === 'product') {
           if (window.StoreShop.supportsPublicProductTarget !== true) throw new Error('商城正在更新，請重新開啟原商品卡片。');
           window.StoreShop.mount(root, false, '', '', '', 'store', entry.shopId, entry.productId);
-        } else window.StoreShop.mount(root, false, productId, qrToken, memberProduct, entry === 'mall' ? 'discovery' : entry === 'details' ? 'point-history' : section, shopId,'',options.applicationReview||null,options.initialCategory||'');
+        } else window.StoreShop.mount(root, false, productId, qrToken, memberProduct, entry === 'mall' ? 'discovery' : entry === 'details' ? 'point-history' : section, shopId,'',options.applicationReview||null,options.initialCategory||'',null,
+          options.storeReadyLabel ? id => {
+            if (returned || id!==shopId || ticket!==opening || window.currentPage!=='store-shop' ||
+                owner!==window.currentUserProfile?.userId || token!==window.liff?.getAccessToken?.()) return;
+            storeReady = true;
+            if (returnButton) returnButton.textContent = options.storeReadyLabel;
+          } : null);
         addReturn();
       }
     } catch(error) {
