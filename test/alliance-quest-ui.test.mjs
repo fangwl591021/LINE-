@@ -235,6 +235,84 @@ test('the three-city trade mission visits two distinct rendered shops and return
   assert.match(await wei.innerText(),/0\/2/);
 });
 
+test('carriage is a separate map flow with its own dice, visits and city flags', {skip:!playwright}, async t => {
+  const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+  const shops = [1,2].map(n=>({id:'00000000-0000-4000-8000-00000000000'+n,name:'馬車測試店 '+n,status:'active'}));
+  const visited = [];
+  let failFirst = true;
+  await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry}));
+  await serveMusicFiles(page);
+  await page.route('https://fixture.test/assets/alliance-carriage-*.webp',route=>route.fulfill({
+    contentType:'image/webp',body:readFileSync(new URL('..'+new URL(route.request().url()).pathname,import.meta.url))
+  }));
+  await page.route('https://fixture.test/css/**',route=>route.fulfill({contentType:'text/css',
+    body:read(new URL(route.request().url()).pathname.slice(1))}));
+  await page.route('**/v1/alliance-quest',route=>route.fulfill({json:{self:{
+    name:'馬車測試會員',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null}}));
+  await page.route('**/v1/alliance-quest/*',route=>route.fulfill({json:{followers:10,items:[]}}));
+  await page.route('**/v1/store-shop?**',route=>{
+    const request=route.request(),params=new URL(request.url()).searchParams;
+    assert.equal(request.method(),'GET');
+    assert.equal(request.headers().authorization,undefined);
+    if (params.has('seed'))return route.fulfill({json:{success:true,shops}});
+    const shop=shops.find(item=>item.id===params.get('shop'));
+    if (failFirst) { failFirst=false; return route.fulfill({status:503,json:{}}); }
+    visited.push(shop.id);
+    return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介'},products:[{title:'店家商品',price_cents:5000}]}});
+  });
+  await page.goto('https://fixture.test/');
+  await page.evaluate(()=>{
+    window.currentUserProfile={userId:'U'+'a'.repeat(32)};
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=>window.currentUserProfile.userId};
+    window.Config={WORKER_URL:location.origin};
+    crypto.getRandomValues=array=>{array.set([2,3]);return array;};
+    window.openStoreRichman=()=>{throw Error('The carriage flow may not call the original game');};
+  });
+  await page.addStyleTag({url:'/css/alliance-quest.css'});
+  await page.addStyleTag({url:'/css/alliance-carriage-route.css'});
+  await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  await page.locator('#alliance-quest-entry').tap();
+  const alliance=page.getByRole('dialog',{name:'商盟征途'});
+  const original=alliance.locator('[data-trade-city=wei]');
+  const launch=alliance.getByRole('button',{name:/^馬車商路/});
+  await launch.tap();
+  const scene=page.getByRole('dialog',{name:'馬車商路',exact:true});
+  const dice=scene.getByRole('button',{name:'擲骰前進'});
+  const marker=scene.getByRole('img',{name:'馬車所在位置'});
+  await marker.evaluate(img=>img.decode());
+  const start=await marker.evaluate(img=>img.style.top);
+  await dice.tap();
+  assert.notEqual(await marker.evaluate(img=>img.style.top),start);
+  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  await page.getByText('商城暫時無法讀取。',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
+  await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
+  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  await page.getByText('店家商品',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'完成走訪',exact:true}).tap();
+  await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await launch.tap();
+  await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
+  await dice.tap();
+  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  const finish=page.getByRole('button',{name:'點亮魏旗並回商盟地圖',exact:true});
+  await page.getByText('店家商品',{exact:false}).waitFor();
+  await finish.tap();
+  await alliance.getByRole('button',{name:/已點亮 魏旗/}).waitFor();
+  assert.match(await original.innerText(),/0\/2/);
+  assert.deepEqual(visited,shops.map(shop=>shop.id));
+  assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);
+  await launch.tap();
+  await scene.getByText('魏旗已點亮',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'蜀・成都',exact:true}).tap();
+  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+});
+
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(() => browser.close());
