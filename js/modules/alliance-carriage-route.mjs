@@ -1,4 +1,5 @@
 import { TRADE_CITIES } from './alliance-trade-routes.mjs?v=1';
+import { normalizeLineContact } from './member-chat-line-contact.js';
 
 const ROUTE = [
   [31,69.4],[38,70],[45,70.1],[52,70.1],[59,70.3],[66,69.8],[73,68.3],[77.1,64.3],
@@ -31,6 +32,55 @@ function button(text,handler,className='') {
   el.type = 'button';
   el.onclick = handler;
   return el;
+}
+
+function publicStoreUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol==='https:' && !url.username && !url.password) return url.href;
+  } catch {}
+  return '';
+}
+
+function storePhoto(imageUrl) {
+  const url = publicStoreUrl(imageUrl);
+  if (!url) return null;
+  const photo = element('img','','carriage-store-photo');
+  photo.src = url;
+  photo.alt = '';
+  photo.referrerPolicy = 'no-referrer';
+  photo.addEventListener('error',()=>photo.remove(),{once:true});
+  return photo;
+}
+
+function storeElectronicCard(shop,name) {
+  const card = element('article','','carriage-store-card-content');
+  const photo = storePhoto(shop.image_url);
+  if (photo) card.append(photo);
+  card.append(element('h3',name));
+  if (shop.description) card.append(element('p',shop.description));
+  if (shop.address) card.append(element('p',shop.address));
+  const dial = String(shop.phone || '').replace(/[\s().-]/g,'');
+  const address = String(shop.address || '').trim();
+  const map = publicStoreUrl(shop.maps_url) || (address ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address) : '');
+  const contacts = element('div','','carriage-store-card-links');
+  for (const [label,href] of [
+    ['聯絡 LINE',normalizeLineContact(shop.line_url)],
+    ['撥打電話',/^\+?\d{8,15}$/.test(dial) ? 'tel:'+dial : ''],
+    ['店家網站',publicStoreUrl(shop.website_url)],
+    ['查看地圖',map]
+  ]) {
+    if (!href) continue;
+    const link = element('a',label);
+    link.href = href;
+    if (!href.startsWith('tel:')) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    contacts.append(link);
+  }
+  if (contacts.childElementCount) card.append(contacts);
+  return card;
 }
 
 const point = (el,[x,y]) => { el.style.left = x+'%'; el.style.top = y+'%'; };
@@ -460,25 +510,35 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     shopFoot.append(visitHint,actions,interestStatus);
     shop.append(header,body,shopFoot);
     const canRead = () => current() && shop.open;
-    let catalogueDialog;
-    async function openCatalogue(opener,productId='') {
-      if (!canRead() || catalogueDialog?.open) return;
-      const popup = catalogueDialog = element('dialog','','carriage-dialog');
-      const title = productId ? '商品詳情' : '店內商品';
+    let storePopup;
+    function openStorePopup(opener,title,card=false) {
+      if (!canRead() || storePopup?.open) return null;
+      const popup = storePopup = element('dialog','','carriage-dialog');
+      if (card) popup.classList.add('carriage-store-card');
       popup.setAttribute('aria-label',title);
       const popupHeader = element('header','','carriage-header');
-      popupHeader.append(button('‹ 返回店面',()=>popup.close()),element('h2',title));
-      const host = element('div','','carriage-catalogue-body');
+      const close = button(card?'×':'‹ 返回店面',()=>popup.close());
+      const heading = element('h2',title);
+      if (card) {
+        close.setAttribute('aria-label','關閉電子名片');
+        popupHeader.append(heading,close);
+      } else popupHeader.append(close,heading);
+      const host = element('div','','carriage-popup-body');
       popup.append(popupHeader,host);
       popup.addEventListener('close',()=>{
         popup.remove();
-        if (catalogueDialog!==popup) return;
-        catalogueDialog = null;
+        if (storePopup!==popup) return;
+        storePopup = null;
         if (canRead()) opener.focus({preventScroll:true});
       },{once:true});
       shop.append(popup);
       popup.showModal();
-      const isCurrent = () => canRead() && popup.open;
+      return {host,isCurrent:()=>canRead() && popup.open};
+    }
+    async function openCatalogue(opener,productId='') {
+      const view = openStorePopup(opener,productId ? '商品詳情' : '店內商品');
+      if (!view) return;
+      const {host,isCurrent} = view;
       try {
         await window.mountStorefrontPopup(host,stop.shop.id,isCurrent,productId);
       } catch {
@@ -487,7 +547,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     }
     shop.addEventListener('close',()=>{
       request.abort();
-      if (catalogueDialog?.open) catalogueDialog.close();
+      if (storePopup?.open) storePopup.close();
       shop.remove();
       if (shopDialog===shop) shopDialog = null;
       if (current() && returnFocus?.isConnected && !returnFocus.disabled && !returnFocus.hidden) returnFocus.focus({preventScroll:true});
@@ -500,16 +560,9 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const data = result.shop;
       if (data?.id!==stop.shop.id || data.status!=='active') throw Error('這家店暫時無法走訪。');
       shopTitle.textContent = data.name || stop.shop.name;
-      const photo = element('img','','carriage-store-photo');
-      try {
-        const url = new URL(data.image_url);
-        if (url.protocol==='https:' && !url.username && !url.password) {
-          photo.src = url.href; photo.alt = ''; photo.referrerPolicy = 'no-referrer';
-          photo.addEventListener('error',()=>photo.remove(),{once:true});
-        }
-      } catch {}
+      const photo = storePhoto(data.image_url);
       body.replaceChildren();
-      if (photo.hasAttribute('src')) body.append(photo);
+      if (photo) body.append(photo);
       if (data.description) body.append(element('p',data.description));
       const products = Array.isArray(result.products)
         ? result.products.filter(product=>typeof product?.id==='string' && /^[A-Za-z0-9-]{1,80}$/.test(product.id))
@@ -527,7 +580,13 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
         }
         body.append(element('h3','商品與服務'),list);
         if (result.product_next) body.append(button('查看全部商品',event=>void openCatalogue(event.currentTarget)));
-      } else body.append(element('p','這家店目前沒有上架商品。'));
+      } else {
+        const viewCard = button('查看電子名片',()=>{
+          const view = openStorePopup(viewCard,'店家電子名片',true);
+          if (view) view.host.append(storeElectronicCard(data,shopTitle.textContent));
+        },'carriage-primary');
+        body.append(element('p','這家店目前沒有上架商品。','carriage-no-products'),viewCard);
+      }
       done.disabled = false;
       interest.disabled = notifiedShops.has(stop.shop.id);
       if (interest.disabled) interest.textContent = '已送出通知';
