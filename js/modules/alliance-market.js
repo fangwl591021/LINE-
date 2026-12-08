@@ -1,5 +1,5 @@
 import { createChatClient } from './member-chat.js?v=19';
-import { attachAllianceMusic } from './alliance-music.mjs?v=5';
+import { attachAllianceMusic } from './alliance-music.mjs?v=6';
 import { advisorEventSearch } from './alliance-advisor-events.mjs?v=3';
 
 let proactiveCache;

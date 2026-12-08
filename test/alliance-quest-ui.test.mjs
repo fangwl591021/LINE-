@@ -124,7 +124,7 @@ async function serveMusicFiles(page) {
     const path = new URL(route.request().url()).pathname.slice(1);
     return route.fulfill({contentType:'text/javascript',body:read(path)});
   });
-  await page.route(/^https:\/\/fixture\.test\/assets\/alliance-(?:market-(?:city-gates-v2|shop-ambience-v1)\.mp3|quest-three-kingdoms-v1\.webp)$/,route => {
+  await page.route(/^https:\/\/fixture\.test\/assets\/alliance-(?:(?:market-(?:city-gates-v2|shop-ambience-v1)|home-(?:shu-path|luoyang-lanterns|river-evening)-v1)\.mp3|quest-three-kingdoms-v1\.webp)$/,route => {
     const path = new URL(route.request().url()).pathname;
     return route.fulfill({
       contentType:path.endsWith('.webp')?'image/webp':'audio/mpeg',
@@ -819,7 +819,7 @@ test('phone starts shared music and shows the strategist portrait before the gre
   await page.waitForFunction(() => audioInstances[0].currentTime > 0 && !audioInstances[0].paused);
   assert.equal(await page.evaluate(() => audioInstances.length),1);
   assert.equal(await journey.locator('header').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-  assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-market-city-gates-v2\.mp3$/);
+  assert.match(await page.evaluate(()=>audioInstances[0].currentSrc),/alliance-(?:market-city-gates-v2|home-.+-v1)\.mp3$/);
 
   await journey.getByRole('button',{name:'商盟集市'}).tap();
   const market = page.getByRole('dialog',{name:'商盟集市'});
@@ -894,6 +894,25 @@ test('the shop street plays its own recorded audio and honors mute, visibility a
   const credit = market.locator('.market-shop-audio-credit');
   await credit.waitFor({state:'hidden'});
   await page.waitForFunction(() => audioInstances[0].currentTime > 0);
+  const visitedTracks = new Set();
+  for (let count = 0; count < 4; count++) {
+    const previous = await page.evaluate(() => {
+      const music = audioInstances[0];
+      music.playbackRate = 12;
+      return music.currentSrc;
+    });
+    assert.equal(visitedTracks.has(previous),false);
+    visitedTracks.add(previous);
+    await page.waitForFunction(url => {
+      const music = audioInstances[0];
+      return music.currentSrc!==url && !music.paused && music.currentTime>0;
+    },previous);
+  }
+  assert.deepEqual([...visitedTracks].map(url=>new URL(url).pathname.split('/').at(-1)).sort(),[
+    'alliance-home-luoyang-lanterns-v1.mp3','alliance-home-river-evening-v1.mp3',
+    'alliance-home-shu-path-v1.mp3','alliance-market-city-gates-v2.mp3'
+  ]);
+  const playingMusic = await page.evaluate(() => audioInstances[0].currentSrc);
   await market.getByRole('button',{name:'好店街',exact:true}).tap();
   await market.getByRole('button',{name:'關閉音效'}).waitFor();
   await credit.waitFor();
@@ -916,6 +935,7 @@ test('the shop street plays its own recorded audio and honors mute, visibility a
   await market.getByRole('button',{name:'關閉配樂'}).waitFor();
   await credit.waitFor({state:'hidden'});
   await page.waitForFunction(() => !audioInstances[0].paused && audioInstances[1].paused);
+  assert.equal(await page.evaluate(() => audioInstances[0].currentSrc),playingMusic);
   await market.getByRole('button',{name:'好店街',exact:true}).tap();
   await market.getByRole('button',{name:'關閉音效'}).tap();
   await market.getByRole('button',{name:/返回/}).tap();
