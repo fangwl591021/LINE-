@@ -294,7 +294,9 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     const shop=shops.find(item=>item.id===params.get('shop'));
     if (failFirst) { failFirst=false; return route.fulfill({status:503,json:{}}); }
     visited.push(shop.id);
-    return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介'},products:shop===shops[2]?[]:[product],
+    const cardFields = shop===shops[2] ? {listing_only:1,phone:'(02) 2345-6789',line_url:'https://lin.ee/example',
+      website_url:'javascript:alert(1)',address:'測試店地址'} : {};
+    return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介',...cardFields},products:shop===shops[2]?[]:[product],
       product_next:shop===shops[0]?'more-products':null}});
   });
   await page.route('**/v1/store-shop/products?**',route=>{
@@ -368,6 +370,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await scene.getByText('已走訪 0 家店',{exact:true}).waitFor();
   await enter.tap();
   const viewProduct = page.getByRole('button',{name:/店家商品.*查看商品/});
+  assert.equal(await page.getByRole('button',{name:'查看電子名片',exact:true}).count(),0);
   const productPopup = page.getByRole('dialog',{name:'商品詳情',exact:true});
   const closeProduct = productPopup.getByRole('button',{name:'‹ 返回店面',exact:true});
   await viewProduct.tap();
@@ -423,6 +426,19 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await arrival.getByText('馬車測試店 3',{exact:true}).waitFor();
   await enter.tap();
   await page.getByText('這家店目前沒有上架商品。',{exact:true}).waitFor();
+  const cardEntry = page.getByRole('button',{name:'查看電子名片',exact:true});
+  const cardPopup = page.getByRole('dialog',{name:'店家電子名片',exact:true});
+  await cardEntry.tap();
+  await cardPopup.getByRole('heading',{name:'馬車測試店 3',exact:true}).waitFor();
+  await cardPopup.getByText('店面簡介',{exact:true}).waitFor();
+  assert.equal(await cardPopup.getByRole('link',{name:'聯絡 LINE'}).getAttribute('href'),'https://lin.ee/example');
+  assert.equal(await cardPopup.getByRole('link',{name:'撥打電話'}).getAttribute('href'),'tel:0223456789');
+  assert.equal(await cardPopup.getByRole('link',{name:'店家網站'}).count(),0);
+  assert.equal(new URL(await cardPopup.getByRole('link',{name:'查看地圖'}).getAttribute('href')).searchParams.get('query'),'測試店地址');
+  await cardPopup.getByRole('button',{name:'關閉電子名片'}).tap();
+  await cardPopup.waitFor({state:'hidden'});
+  assert.equal(await cardEntry.evaluate(el=>document.activeElement===el),true);
+  assert.deepEqual(visited,[shops[0].id,shops[0].id,shops[1].id,shops[1].id,shops[2].id]);
   await finish.tap();
   await scene.getByText('已走訪 3 家店',{exact:true}).waitFor();
   await page.evaluate(()=>{
