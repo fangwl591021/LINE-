@@ -174,9 +174,7 @@
 }
 .alliance-city-mark > :first-child { grid-column:span 2; }
 .alliance-trade-flag { color:#ead5a6; }
-.alliance-trade-count { align-self:center; font:700 clamp(10px,2.4vw,12px)/1.1 system-ui,sans-serif; }
-.alliance-city-mark.is-lit { border-color:#fff0a3; box-shadow:0 0 4px 2px #ffe28e,0 0 14px #ffd675; }
-.alliance-city-mark.is-lit .alliance-trade-flag { color:#ffda62; }
+.alliance-visit-label { align-self:center; font:700 clamp(10px,2.4vw,12px)/1.1 system-ui,sans-serif; }
 .alliance-city-mark-wei { left:47%; top:max(22px,17%); background:#193e6e; }
 .alliance-city-mark-shu { left:18%; top:52%; background:#194632; }
 .alliance-city-mark-wu { left:82%; top:59%; background:#762b22; }

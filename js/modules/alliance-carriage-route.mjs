@@ -1,4 +1,4 @@
-import { TRADE_CITIES, TRADE_VISIT_GOAL } from './alliance-trade-routes.mjs?v=1';
+import { TRADE_CITIES } from './alliance-trade-routes.mjs?v=1';
 
 const ROUTE = [
   [31,69.4],[38,70],[45,70.1],[52,70.1],[59,70.3],[66,69.8],[73,68.3],[77.1,64.3],
@@ -71,7 +71,7 @@ function stateFor(owner,city) {
     step:Number.isInteger(saved?.step) && saved.step>=0 && saved.step<ROUTE.length ? saved.step : 0,
     direction:saved?.direction===-1 ? -1 : 1,
     dice:Array.isArray(saved?.dice) && saved.dice.length===2 && saved.dice.every(n=>Number.isInteger(n)&&n>=1&&n<=6) ? saved.dice : [1,1],
-    visits:[...new Set((Array.isArray(saved?.visits)?saved.visits:[]).filter(id=>typeof id==='string'&&UUID.test(id)))].slice(0,TRADE_VISIT_GOAL),
+    visits:[...new Set((Array.isArray(saved?.visits)?saved.visits:[]).filter(id=>typeof id==='string'&&UUID.test(id)))],
     stopId:typeof saved?.stopId==='string' && UUID.test(saved.stopId) ? saved.stopId : ''
   };
 }
@@ -80,10 +80,6 @@ function save(owner,city,state) {
   const key = keyFor(owner,city), copy = structuredClone(state);
   memory.set(key,copy);
   try { localStorage.setItem(key,JSON.stringify(copy)); } catch {}
-}
-
-export function carriageVisitCount(owner,cityId) {
-  return owner ? stateFor(owner,cityId).visits.length : 0;
 }
 
 function carriageApiUrl(path,params) {
@@ -108,7 +104,7 @@ function landmarkFor(stops,step) {
   return stops.reduce((closest,stop)=>distance(stop)<distance(closest)?stop:closest,stops[0]);
 }
 
-export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onReturn}) {
+export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent}) {
   if (active?.open || !isCurrent()) return;
   const scene = active = element('dialog','','carriage-dialog');
   const life = new AbortController();
@@ -169,38 +165,35 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   const visit = button('進入店家',()=>void browse(currentStop()),'carriage-primary');
   arrival.append(shopName,visit);
   const retry = button('重新載入店家',()=>void select(city));
+  const shuffle = button('換一批店家',()=>void select(city,{rotate:true}));
   controls.append(dice,roll);
   board.append(marker,controls,arrival);
-  foot.append(status,retry);
+  foot.append(status,retry,shuffle);
   const main = element('div','','carriage-scroll');
   main.append(cities,progress,board);
   scene.append(head,main,foot);
   let city = TRADE_CITIES.find(route=>route.id===cityId) ?? TRADE_CITIES[0];
-  let state, stops = [], loading, moving = false, generation = 0, shopDialog, completed;
+  let state, stops = [], loading, moving = false, generation = 0, shopDialog;
   let wheelAngle = 0;
   const current = () => scene.open && parent.open && isCurrent();
   const currentStop = () => stops.find(stop=>stop.shop.id===state?.stopId);
 
   function paint() {
-    const count = state.visits.length, finished = count===TRADE_VISIT_GOAL;
     const stop = currentStop();
     title.textContent = city.name+'馬車商路';
-    progress.textContent = finished ? city.flag+'已點亮' : '已走訪 '+count+'／'+TRADE_VISIT_GOAL+' 家店';
-    progress.classList.toggle('is-lit',finished);
+    progress.textContent = '已走訪 '+state.visits.length+' 家店';
     diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
       pip.classList.toggle('is-pip',PIPS[state.dice[i]-1].includes(index))));
     dice.setAttribute('aria-label',state.dice.join(' 加 ')+' 點');
-    roll.disabled = moving || finished || stops.length<TRADE_VISIT_GOAL;
-    const canEnter = Boolean(stop && !moving && !finished && !state.visits.includes(stop.shop.id));
+    roll.disabled = moving || stops.length===0;
+    shuffle.disabled = moving;
+    const canEnter = Boolean(stop && !moving);
     arrival.hidden = !canEnter;
     shopName.textContent = canEnter ? stop.shop.name : '';
     for (const dot of dots) dot.classList.remove('is-shop');
     for (const stop of stops) dots[stop.step].classList.add('is-shop');
     for (const tab of cities.children) {
       const selected = tab.dataset.city===city.id;
-      const done = carriageVisitCount(owner,tab.dataset.city)===TRADE_VISIT_GOAL;
-      tab.classList.toggle('is-lit',done);
-      tab.setAttribute('aria-label',tab.textContent+(done?'，已點亮城旗':''));
       tab.setAttribute('aria-pressed',String(selected));
       tab.disabled = moving;
     }
@@ -224,17 +217,19 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     marker.style.setProperty('--carriage-turn',turnFrom(heading,base)+'deg');
   }
 
-  async function select(choice) {
+  async function select(choice,{rotate=false}={}) {
     if (!current() || moving) return;
     loading?.abort();
     const request = loading = new AbortController(), ticket = ++generation;
     city = choice;
     scene.dataset.city = city.id;
     state = stateFor(owner,city.id);
-    if (!state.seed) state.seed = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(16).padStart(8,'0')).join('');
+    if (rotate) state.stopId = '';
+    if (!state.seed || rotate) state.seed = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(16).padStart(8,'0')).join('');
     save(owner,city.id,state);
     stops = [];
     retry.hidden = true;
+    shuffle.hidden = true;
     status.textContent = '正在安排沿途店家…';
     paint();
     marker.scrollIntoView({block:'nearest'});
@@ -244,12 +239,11 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       const shops = new Map();
       for (const shop of result.shops || []) {
         if (shop.status==='active' && UUID.test(shop.id) && typeof shop.name==='string' && shop.name.trim()) shops.set(shop.id,shop);
-        if (shops.size===SHOP_STEPS.length) break;
       }
-      stops = [...shops.values()].map((shop,index)=>({step:SHOP_STEPS[index],shop}));
-      status.textContent = state.visits.length===TRADE_VISIT_GOAL ? '這座城已完成，可以選擇另一座城。' :
-        stops.length<TRADE_VISIT_GOAL ? '目前公開店家不足兩家，請稍後再試。' : '本局有 '+stops.length+' 家沿途店家。';
-      retry.hidden = stops.length>=TRADE_VISIT_GOAL;
+      stops = [...shops.values()].slice(0,SHOP_STEPS.length).map((shop,index)=>({step:SHOP_STEPS[index],shop}));
+      status.textContent = stops.length ? '本局有 '+stops.length+' 家沿途店家。' : '目前沒有公開店家。';
+      retry.hidden = stops.length>0;
+      shuffle.hidden = shops.size<=SHOP_STEPS.length;
     } catch {
       if (!current() || ticket!==generation) return;
       status.textContent = '店家暫時無法載入，請重試。';
@@ -311,14 +305,13 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     const stop = landmarkFor(stops,state.step);
     state.stopId = stop.shop.id;
     save(owner,city.id,state);
-    status.textContent = state.visits.includes(stop.shop.id) ? '已走訪這家店，可以繼續擲骰。' : '馬車已停靠。';
+    status.textContent = state.visits.includes(stop.shop.id) ? '來過這家店，可以再次進入。' : '馬車已停靠。';
     paint();
   }
 
   async function browse(stop) {
-    if (!current() || moving || shopDialog?.open || currentStop()!==stop || !stop ||
-        state.visits.length>=TRADE_VISIT_GOAL || state.visits.includes(stop.shop.id)) return;
-    const focus = document.activeElement;
+    if (!current() || moving || shopDialog?.open || !stop || currentStop()!==stop) return;
+    let returnFocus = document.activeElement;
     const shop = shopDialog = element('dialog','','carriage-dialog carriage-store');
     shop.setAttribute('aria-label',stop.shop.name);
     const request = new AbortController();
@@ -327,7 +320,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     header.append(button('‹ 返回商路',()=>shop.close()),shopTitle);
     const body = element('div','載入店面中…','carriage-store-body');
     const shopFoot = element('footer','','carriage-footer');
-    const visitHint = element('p','走訪兩家後點亮'+city.flag+'，並返回商盟地圖。','carriage-visit-hint');
+    const visitHint = element('p','完成走訪後可繼續擲骰。','carriage-visit-hint');
     visitHint.id = 'carriage-visit-hint';
     const actions = element('div','','carriage-visit-actions');
     const interestStatus = element('p','','carriage-interest-status');
@@ -370,17 +363,12 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       if (!canRead() || done.disabled) return;
       done.disabled = true;
       const recorded = stateFor(owner,city.id).visits;
-      state.visits = [...new Set([...recorded,...state.visits,stop.shop.id])].slice(0,TRADE_VISIT_GOAL);
+      state.visits = [...new Set([...recorded,...state.visits,stop.shop.id])];
       save(owner,city.id,state);
+      returnFocus = roll;
       shop.close();
       paint();
-      if (state.visits.length===TRADE_VISIT_GOAL) {
-        completed = city;
-        scene.close();
-      } else {
-        status.textContent = '已走訪 '+stop.shop.name;
-        roll.focus({preventScroll:true});
-      }
+      status.textContent = '已走訪 '+stop.shop.name;
     },'carriage-primary');
     done.disabled = true;
     done.setAttribute('aria-describedby',visitHint.id);
@@ -392,7 +380,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       request.abort();
       shop.remove();
       if (shopDialog===shop) shopDialog = null;
-      if (current() && focus?.isConnected && !focus.disabled && !focus.hidden) focus.focus({preventScroll:true});
+      if (current() && returnFocus?.isConnected && !returnFocus.disabled && !returnFocus.hidden) returnFocus.focus({preventScroll:true});
     },{once:true});
     document.body.append(shop);
     shop.showModal();
@@ -446,10 +434,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     if (shopDialog?.open) shopDialog.close();
     scene.remove();
     if (active===scene) active = null;
-    if (parent.open && isCurrent()) {
-      onReturn(completed);
-      opener.focus({preventScroll:true});
-    }
+    if (parent.open && isCurrent()) opener.focus({preventScroll:true});
   },{once:true});
   document.body.append(scene);
   scene.showModal();

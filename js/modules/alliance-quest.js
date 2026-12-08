@@ -2,7 +2,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
-import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-route.mjs?v=7';
+import { openAllianceCarriage } from './alliance-carriage-route.mjs?v=8';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -51,7 +51,7 @@ import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-ro
 
   function createCity(signal,onCarriage,onTradeRoute) {
     const city = node('div','','alliance-city');
-    const status = node('p','馬車商路 · 點城池開始走訪','alliance-trade-instruction');
+    const status = node('p','馬車商路 · 點城池自由參訪','alliance-trade-instruction');
     status.setAttribute('role','status');
     city.append(status);
     const map = node('div','','alliance-city-map');
@@ -69,9 +69,10 @@ import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-ro
       mark.type = 'button';
       mark.dataset.tradeCity = route.id;
       mark.setAttribute('aria-haspopup','dialog');
+      mark.setAttribute('aria-label',route.name+'，馬車商路，自由參訪');
       const flag = node('span','⚑','alliance-trade-flag');
       flag.setAttribute('aria-hidden','true');
-      mark.append(node('span',route.name),flag,node('small','','alliance-trade-count'));
+      mark.append(node('span',route.name),flag,node('small','自由參訪','alliance-visit-label'));
       mark.onclick = () => onCarriage(route,mark);
       map.append(mark);
       const boardRoute = node('button',route.name);
@@ -86,14 +87,8 @@ import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-ro
     return city;
   }
 
-  function paintTradeFlags(city,owner) {
+  function paintBoardTradeFlags(city,owner) {
     for (const {id,name,flag} of TRADE_CITIES) {
-      const mark = city.querySelector('[data-trade-city="'+id+'"]');
-      const count = carriageVisitCount(owner,id);
-      const completed = count===TRADE_VISIT_GOAL;
-      mark.classList.toggle('is-lit',completed);
-      mark.querySelector('.alliance-trade-count').textContent = completed?'已點亮':count+'/'+TRADE_VISIT_GOAL;
-      mark.setAttribute('aria-label',name+(completed?'，馬車商路，已點亮'+flag:`，馬車商路，已走訪 ${count}／${TRADE_VISIT_GOAL} 家`));
       const boardRoute = city.querySelector('[data-board-trade-city="'+id+'"]');
       const boardCount = readTradeVisits(owner,id).size;
       const boardCompleted = boardCount===TRADE_VISIT_GOAL;
@@ -233,13 +228,7 @@ import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-ro
         status.textContent = '請重新登入 LINE 後，再開啟馬車商路。';
         return;
       }
-      openAllianceCarriage({
-        parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,
-        onReturn:completed=>{
-          paintTradeFlags(city,owner);
-          if (completed) status.textContent = '馬車商路已點亮'+completed.flag;
-        }
-      });
+      openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent});
     }
 
     function launchTradeRoute(route) {
@@ -380,7 +369,7 @@ import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-ro
           selfSlot.replaceChildren(button);
           dialog.querySelector('[data-empty]').hidden = data.items.length > 0;
           button.click();
-          paintTradeFlags(city,window.currentUserProfile?.userId);
+          paintBoardTradeFlags(city,window.currentUserProfile?.userId);
           detail.scrollTop = scrollTop ?? 0;
           if (tradeReturn) {
             if (tradeReturn.completed) city.querySelector('.alliance-trade-instruction').textContent = '棋盤商路已點亮'+tradeReturn.flag;

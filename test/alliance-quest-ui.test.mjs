@@ -237,7 +237,7 @@ test('the three-city trade mission visits two distinct rendered shops and return
   assert.match(await wei.innerText(),/0\/2/);
 });
 
-test('carriage is a separate map flow with its own dice, visits and city flags', {skip:!playwright}, async t => {
+test('carriage allows free visits, revisits and new shops without ending the route', {skip:!playwright}, async t => {
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
@@ -247,6 +247,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   const visited = [];
   const notices = [];
   let failFirst = true;
+  let catalogueSize = shops.length;
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
     body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry}));
   await serveMusicFiles(page);
@@ -271,7 +272,10 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
     const request=route.request(),params=new URL(request.url()).searchParams;
     assert.equal(request.method(),'GET');
     assert.equal(request.headers().authorization,undefined);
-    if (params.has('seed'))return route.fulfill({json:{success:true,shops}});
+    if (params.has('seed')) {
+      const ordered=params.get('seed')==='0000000800000009' ? [shops.at(-1),...shops.slice(0,-1)] : shops;
+      return route.fulfill({json:{success:true,shops:ordered.slice(0,catalogueSize)}});
+    }
     const shop=shops.find(item=>item.id===params.get('shop'));
     if (failFirst) { failFirst=false; return route.fulfill({status:503,json:{}}); }
     visited.push(shop.id);
@@ -292,6 +296,8 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   const alliance=page.getByRole('dialog',{name:'商盟征途'});
   const original=alliance.locator('[data-board-trade-city=shu]');
   const launch=alliance.locator('[data-trade-city=shu]');
+  await launch.waitFor();
+  assert.deepEqual(await alliance.locator('.alliance-city-mark small').allTextContents(),Array(3).fill('自由參訪'));
   await launch.tap();
   const scene=page.getByRole('dialog',{name:'馬車商路',exact:true});
   await scene.getByRole('heading',{name:'蜀・成都馬車商路',exact:true}).waitFor();
@@ -321,7 +327,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.equal(await interest.isEnabled(),false);
   assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
   await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
-  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+  await scene.getByText('已走訪 0 家店',{exact:true}).waitFor();
   await enter.tap();
   await page.getByText('店家商品',{exact:false}).waitFor();
   const finish=page.locator('.carriage-store footer').getByRole('button',{name:'完成走訪',exact:true});
@@ -333,30 +339,73 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.equal(await page.getByRole('button',{name:'已送出通知',exact:true}).isEnabled(),false);
   assert.deepEqual(notices,[shops[0].id,shops[0].id]);
   await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
-  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+  await scene.getByText('已走訪 0 家店',{exact:true}).waitFor();
   await enter.tap();
   await page.getByRole('button',{name:'已送出通知',exact:true}).waitFor();
   await finish.tap();
-  await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
+  await scene.getByText('已走訪 1 家店',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
   await launch.tap();
-  await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
+  await scene.getByText('已走訪 1 家店',{exact:true}).waitFor();
   await dice.tap();
   await arrival.getByText('馬車測試店 2',{exact:true}).waitFor();
   await enter.tap();
   await page.getByText('店家商品',{exact:false}).waitFor();
   assert.equal(await finish.getAttribute('aria-describedby'),'carriage-visit-hint');
-  await page.getByText('走訪兩家後點亮蜀旗，並返回商盟地圖。',{exact:true}).waitFor();
+  await page.getByText('完成走訪後可繼續擲骰。',{exact:true}).waitFor();
   await finish.tap();
-  await alliance.getByText('馬車商路已點亮蜀旗',{exact:true}).waitFor();
-  assert.match(await launch.getAttribute('aria-label'),/已點亮蜀旗/);
+  await scene.getByText('已走訪 2 家店',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  assert.match(await launch.getAttribute('aria-label'),/自由參訪/);
   assert.match(await original.textContent(),/0\/2/);
   assert.deepEqual(visited,[shops[0].id,shops[0].id,shops[1].id]);
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);
   await launch.tap();
-  await scene.getByText('蜀旗已點亮',{exact:true}).waitFor();
+  await scene.getByText('已走訪 2 家店',{exact:true}).waitFor();
+  await arrival.getByText('馬車測試店 2',{exact:true}).waitFor();
+  await enter.tap();
+  await page.getByText('店家商品',{exact:false}).waitFor();
+  await finish.tap();
+  await scene.getByText('已走訪 2 家店',{exact:true}).waitFor();
+  await dice.tap();
+  await arrival.getByText('馬車測試店 3',{exact:true}).waitFor();
+  await enter.tap();
+  await page.getByText('店家商品',{exact:false}).waitFor();
+  await finish.tap();
+  await scene.getByText('已走訪 3 家店',{exact:true}).waitFor();
+  await page.evaluate(()=>{
+    crypto.getRandomValues=array=>{
+      array.set([8,9]);
+      crypto.getRandomValues=next=>{next.set([2,3]);return next;};
+      return array;
+    };
+  });
+  await scene.getByRole('button',{name:'換一批店家',exact:true}).tap();
+  await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
+  assert.equal(await arrival.isVisible(),false);
+  assert.equal(await page.evaluate(()=>{
+    const saved=JSON.parse(localStorage.getItem('alliance-carriage:v1:'+window.currentUserProfile.userId+':shu'));
+    return saved.seed;
+  }),'0000000800000009');
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await launch.tap();
+  await scene.getByText('已走訪 3 家店',{exact:true}).waitFor();
+  catalogueSize = 0;
+  await scene.getByRole('button',{name:'吳・建業',exact:true}).tap();
+  await scene.getByText('目前沒有公開店家。',{exact:true}).waitFor();
+  assert.equal(await dice.isEnabled(),false);
+  catalogueSize = 1;
+  await scene.getByRole('button',{name:'重新載入店家',exact:true}).tap();
+  await scene.getByText('本局有 1 家沿途店家。',{exact:true}).waitFor();
+  await dice.tap();
+  await arrival.getByText('馬車測試店 1',{exact:true}).waitFor();
+  await enter.tap();
+  await page.getByText('店家商品',{exact:false}).waitFor();
+  await finish.tap();
+  await scene.getByText('已走訪 1 家店',{exact:true}).waitFor();
+  catalogueSize = shops.length;
   await scene.getByRole('button',{name:'魏・洛陽',exact:true}).tap();
-  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+  await scene.getByText('已走訪 0 家店',{exact:true}).waitFor();
 
   await page.emulateMedia({reducedMotion:'no-preference'});
   const weiKey='alliance-carriage:v1:U'+'a'.repeat(32)+':wei';
