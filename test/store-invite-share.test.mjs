@@ -13,6 +13,8 @@ const personalUrl='https://shop.smartmenu.tw/i/ERERESIiQzOERFVVVVVVVQ';
 const storeUrl=brandedStoreInviteUrl(shopId);
 function setup() {
   const elements = new Map(), requests = [], copied = [], shared = [], toasts = [];
+  const listeners = new Map();
+  const addEventListener = (event,listener) => listeners.set(event,listener);
   function element(id) {
     if (!elements.has(id)) {
       const classes = new Set(id === 'invite-link-modal' ? ['hidden'] : []);
@@ -26,11 +28,11 @@ function setup() {
   let token = 'test-token';
   const liff = {isLoggedIn:()=>!!token, getAccessToken:()=>token,
     shareTargetPicker:async messages=>{shared.push(messages);return {status:'success'};}};
-  const window = {location:new URL('https://store.test/LINE-/index.html?code=secret&ref=old'), liff,
+  const window = {location:new URL('https://store.test/LINE-/index.html?code=secret&ref=old'), liff, addEventListener,
     Config:{WORKER_URL:'https://worker.test/'}, showToast:(...args)=>toasts.push(args),
     createSignedFriendInvite:async()=>personalUrl};
   const context = vm.createContext({window,liff,URL,URLSearchParams,AbortController,AbortSignal,setTimeout,clearTimeout,
-    navigator:{clipboard:{writeText:async url=>copied.push(url)}}, document:{getElementById:element},
+    navigator:{clipboard:{writeText:async url=>copied.push(url)}}, document:{getElementById:element, addEventListener},
     currentUserProfile:{userId:'U_OWNER'}, currentUser:{name:'店主',storeid:'not-a-shop-uuid',role:'user'},
     currentNetworkId:'owner-network', LIFF_ID:'test',
     fetch:(url,options)=>new Promise(resolve=>requests.push({url,options,resolve})), console});
@@ -38,7 +40,8 @@ function setup() {
   function reply(index=0, payload={success:true,shop,store_invite_url:storeUrl}, ok=true) {
     requests[index].resolve({ok,json:async()=>payload});
   }
-  return {window,context,element,requests,reply,copied,shared,toasts,setToken:value=>token=value};
+  return {window,context,element,requests,reply,copied,shared,toasts,setToken:value=>token=value,
+    fire:event=>listeners.get(event)?.()};
 }
 test('default personal invitation uses a signed link; QR, copy and LINE all use that URL',async()=>{
   const s=setup();await s.window.showInviteLink();
@@ -157,6 +160,48 @@ test('logged out and tampered input cannot share or perform an owner lookup',asy
   assert.match(s.element('invite-destination-status').textContent,/請先登入/);
   s.setToken('test-token');await s.window.showInviteLink();s.element('invite-link-input').value='https://evil.test/';
   await s.window.copyInviteLink();await s.window.shareInviteLink();assert.equal(s.copied.length+s.shared.length,0);
+});
+test('a new LINE token invalidates old store and personal links even while the member profile is still cached',async()=>{
+  for (const mode of ['function','store']) {
+    for (const action of ['copyInviteLink','shareInviteLink']) {
+      const s=setup();
+      const pending=s.window.showInviteLink(mode);
+      if (mode==='store') s.reply();
+      await pending;
+      assert.ok(s.element('invite-link-input').value);
+      s.setToken('another-account-token');
+      await s.window[action]();
+      assert.equal(s.copied.length+s.shared.length,0);
+      assert.equal(s.element('invite-link-input').value,'');
+      assert.equal(s.element('invite-qr-img').src,undefined);
+      assert.equal(s.element('invite-share-content').hidden,true);
+      assert.equal(s.element('invite-link-modal').classList.contains('hidden'),true);
+      assert.match(s.toasts.at(-1)[0],/登入狀態已變更/);
+    }
+  }
+});
+test('returning to a tab after an account change clears the old QR; reopening loads the second owner',async()=>{
+  const s=setup();
+  const first=s.window.showInviteLink('store');
+  s.reply();await first;
+  s.fire('visibilitychange');
+  assert.equal(s.element('invite-link-input').value,storeUrl,'the same session can return to its QR');
+  s.context.currentUserProfile={userId:'U_OTHER'};
+  s.setToken('second-account-token');
+  s.fire('focus');
+  assert.equal(s.element('invite-link-input').value,'');
+  assert.equal(s.element('invite-link-modal').classList.contains('hidden'),true);
+  const second=s.window.showInviteLink('store');
+  assert.equal(s.requests[1].options.headers.Authorization,'Bearer second-account-token');
+  const otherShop={...shop,id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',name:'第二位店家的商城'};
+  const otherUrl=brandedStoreInviteUrl(otherShop.id);
+  s.reply(1,{success:true,shop:otherShop,store_invite_url:otherUrl});await second;
+  await s.window.shareInviteLink();
+  assert.equal(s.element('invite-link-input').value,otherUrl);
+  assert.ok(s.shared[0][0].text.endsWith(otherUrl));
+  s.setToken('');
+  s.fire('pageshow');
+  assert.equal(s.element('invite-link-input').value,'');
 });
 test('main and public pages load the same helper before their consumers; lazy store version is synchronized',()=>{
   const html=read('index.html'),publicHtml=read('store-shop.html'),entry=read('js/modules/store-shop-entry.js');

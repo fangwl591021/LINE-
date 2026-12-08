@@ -388,16 +388,27 @@ window.addCrmCustomTag = function() {
 // ============ 個人邀約連結 (放在設定頁上方) ============
 let storeInviteDialog = null;
 const inviteElement = id => document.getElementById(id);
-function inviteDialogIsCurrent(state) {
-  return state === storeInviteDialog && currentUserProfile?.userId === state.userId && !inviteElement('invite-link-modal')?.classList.contains('hidden');
+const inviteAccessToken = () => window.liff?.isLoggedIn?.() ? String(window.liff.getAccessToken?.() || '') : '';
+function matchesInviteSession(state) {
+  return currentUserProfile?.userId === state.userId && inviteAccessToken() === state.token;
 }
-function renderInviteDestination(state, url, status, {error = false, manage = false} = {}) {
-  if (!inviteDialogIsCurrent(state)) return;
-  state.url = url;
+function requireInviteSession(state) {
+  if (!state || state !== storeInviteDialog || inviteElement('invite-link-modal')?.classList.contains('hidden')) return false;
+  if (matchesInviteSession(state)) return true;
+  window.closeInviteModal();
+  window.showToast('LINE 登入狀態已變更，請重新開啟邀約連結。', true);
+  return false;
+}
+function checkInviteSessionOnReturn() {
+  if (!document.hidden) requireInviteSession(storeInviteDialog);
+}
+window.addEventListener('focus', checkInviteSessionOnReturn);
+window.addEventListener('pageshow', checkInviteSessionOnReturn);
+document.addEventListener('visibilitychange', checkInviteSessionOnReturn);
+
+function setInviteShareOutput(url) {
   const content = inviteElement('invite-share-content');
   if (content) content.hidden = !url;
-  const manageButton = inviteElement('invite-manage-button');
-  if (manageButton) manageButton.hidden = !manage;
   const input = inviteElement('invite-link-input');
   if (input) input.value = url;
   const image = inviteElement('invite-qr-img');
@@ -410,6 +421,14 @@ function renderInviteDestination(state, url, status, {error = false, manage = fa
     const button = inviteElement(id);
     if (button) button.disabled = !url;
   }
+}
+
+function renderInviteDestination(state, url, status, {error = false, manage = false} = {}) {
+  if (!requireInviteSession(state)) return;
+  state.url = url;
+  setInviteShareOutput(url);
+  const manageButton = inviteElement('invite-manage-button');
+  if (manageButton) manageButton.hidden = !manage;
   for (const mode of ['function','store']) inviteElement('invite-destination-' + mode)?.setAttribute('aria-pressed', String(state.mode === mode));
   const statusEl = inviteElement('invite-destination-status');
   if (statusEl) {
@@ -435,14 +454,14 @@ window.showInviteLink = function(destination = 'function') {
 
   if (trackingEl) trackingEl.textContent = '追蹤碼:' + tracking;
   storeInviteDialog?.controller?.abort();
-  storeInviteDialog = {userId:myUserId, mode:'function', url:'', request:0};
+  storeInviteDialog = {userId:myUserId, token:inviteAccessToken(), mode:'function', url:'', request:0};
   if (modal) modal.classList.remove('hidden');
   return window.selectInviteDestination(destination === 'store' ? 'store' : 'function');
 };
 
 window.selectInviteDestination = async function(destination) {
   const state = storeInviteDialog;
-  if (!state || !inviteDialogIsCurrent(state)) return;
+  if (!requireInviteSession(state)) return;
   state.controller?.abort();
   const request = ++state.request;
   state.mode = destination === 'store' ? 'store' : 'function';
@@ -452,12 +471,13 @@ window.selectInviteDestination = async function(destination) {
     state.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
+      if (!state.token) throw new Error('請先登入，再產生個人邀請連結。');
       if (typeof window.createSignedFriendInvite !== 'function') throw new Error('邀請功能尚未載入，請重新整理。');
       const url = await window.createSignedFriendInvite({ signal: controller.signal });
-      if (!inviteDialogIsCurrent(state) || state.request !== request || state.mode !== 'function') return;
+      if (state.request !== request || !requireInviteSession(state)) return;
       renderInviteDestination(state, url, '原功能頁邀請');
     } catch (error) {
-      if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '產生邀請連結逾時，請再點一次「原功能頁」重試。' : error.message, {error:true});
+      if (state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '產生邀請連結逾時，請再點一次「原功能頁」重試。' : error.message, {error:true});
     } finally {
       clearTimeout(timeout);
     }
@@ -468,7 +488,7 @@ window.selectInviteDestination = async function(destination) {
   state.controller = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const token = window.liff?.isLoggedIn?.() && window.liff.getAccessToken();
+    const {token} = state;
     if (!token) throw new Error('請先登入，再產生商城邀請連結。');
     const base = String(window.Config?.WORKER_URL || '').replace(/\/+$/, '');
     if (!base || !window.StoreInviteRoute) throw new Error('商城入口尚未載入，請重新整理後再試。');
@@ -477,7 +497,7 @@ window.selectInviteDestination = async function(destination) {
     });
     if (!response.ok) throw new Error('無法讀取店面，請稍後重試；若已登出請重新登入。');
     const result = await response.json();
-    if (!inviteDialogIsCurrent(state) || state.request !== request || window.liff?.getAccessToken?.() !== token) return;
+    if (state.request !== request || !requireInviteSession(state)) return;
     if (!result.success) throw new Error('無法讀取店面，請稍後重試。');
     const shop = result.shop;
     if (!shop || shop.status !== 'active') {
@@ -495,7 +515,7 @@ window.selectInviteDestination = async function(destination) {
     }
     renderInviteDestination(state, url, state.shopName + '｜店家商城');
   } catch (error) {
-    if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '讀取逾時，請再點一次「店家商城」重試。' : error.message, {error:true});
+    if (state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '讀取逾時，請再點一次「店家商城」重試。' : error.message, {error:true});
   } finally {
     clearTimeout(timeout);
   }
@@ -504,19 +524,20 @@ window.selectInviteDestination = async function(destination) {
 window.closeInviteModal = function() {
   storeInviteDialog?.controller?.abort();
   storeInviteDialog = null;
+  setInviteShareOutput('');
   document.getElementById('invite-link-modal')?.classList.add('hidden');
 };
 
 window.openInviteStoreManagement = function() {
   const state = storeInviteDialog;
-  if (!state || !inviteDialogIsCurrent(state) || inviteElement('invite-manage-button')?.hidden !== false) return;
+  if (!requireInviteSession(state) || inviteElement('invite-manage-button')?.hidden !== false) return;
   if (typeof window.openStoreShop !== 'function') return window.showToast('商城管理尚未載入，請稍後再試。', true);
   const returnPage = window.currentPage || 'admin-settings';
   window.closeInviteModal();
   return window.openStoreShop('', '', '', 'manage', '', {
     backLabel:'返回邀約連結',
     onBack() {
-      if (currentUserProfile?.userId !== state.userId || !window.liff?.isLoggedIn?.()) return window.goPage('home');
+      if (!matchesInviteSession(state)) return window.goPage('home');
       window.goPage(returnPage);
       return window.showInviteLink('store');
     }
@@ -526,7 +547,7 @@ window.openInviteStoreManagement = function() {
 window.copyInviteLink = async function() {
   const state = storeInviteDialog;
   const input = document.getElementById('invite-link-input');
-  if (!state?.url || !inviteDialogIsCurrent(state) || input?.value !== state.url) return;
+  if (!state?.url || !requireInviteSession(state) || input?.value !== state.url) return;
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(state.url);
     else {
@@ -540,7 +561,7 @@ window.copyInviteLink = async function() {
 window.shareInviteLink = async function() {
   const state = storeInviteDialog;
   const input = document.getElementById('invite-link-input');
-  if (!state?.url || !inviteDialogIsCurrent(state) || input?.value !== state.url || !liff.isLoggedIn()) return;
+  if (!state?.url || !requireInviteSession(state) || input?.value !== state.url || !state.token) return;
   const url = state.url;
   const text = state.mode === 'store'
     ? '🛍 邀請您逛逛「' + state.shopName + '」\n直接查看店家商品；網購商品可登入後選購。\n\n' + url
