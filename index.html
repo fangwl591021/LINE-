@@ -136,6 +136,21 @@
     .home-quick-circle.has-unread-mail .home-quick-mail-icon {
       animation: inboxMailPulse 1.15s ease-in-out infinite;
     }
+    #inbox-nav-button { position: relative; }
+    .home-inbox-unread-badge {
+      position: absolute;
+      z-index: 1;
+      inset: 5px 6px auto auto;
+      min-width: 20px;
+      padding: 0 4px;
+      border: 1px solid #fff;
+      border-radius: 999px;
+      color: #fff;
+      background: #c91830;
+      font: 800 11px/18px system-ui, sans-serif;
+      text-align: center;
+      pointer-events: none;
+    }
     .home-quick-circle.needs-my-card .home-quick-icon {
       animation: myCardPulse 1.15s ease-in-out infinite;
     }
@@ -283,7 +298,7 @@
 <script src="js/modules/dealer-account.js?v=3" defer></script>
 <link rel="stylesheet" href="css/alliance-quest.css?v=14">
 <link rel="stylesheet" href="css/alliance-carriage-route.css?v=8">
-<script type="module" src="js/modules/alliance-quest.js?v=27"></script>
+<script type="module" src="js/modules/alliance-quest.js?v=28"></script>
 <link rel="stylesheet" href="css/alliance-market.css?v=38">
 <script type="module" src="js/modules/alliance-market.js?v=54"></script>
 <link rel="stylesheet" href="css/home-discovery-20261110.css?v=15">
@@ -1398,10 +1413,10 @@
             <span class="home-quick-icon material-symbols-outlined text-slate-900">event_note</span>
             <span class="home-quick-label">個人行事曆</span>
           </button>
-          <button id="inbox-nav-button" onclick="window.goPage('inbox')" class="home-quick-circle group relative">
+          <button id="inbox-nav-button" type="button" onclick="window.goPage('inbox')" class="home-quick-circle group relative" aria-label="收件夾">
             <span class="home-quick-icon home-quick-mail-icon material-symbols-outlined text-sky-500">mail</span>
             <span class="home-quick-label">收件夾</span>
-            <span id="inbox-unread-badge" class="hidden absolute top-0 right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-black leading-5 text-center shadow-sm">0</span>
+            <span id="inbox-unread-badge" class="hidden home-inbox-unread-badge" aria-hidden="true"></span>
           </button>
           <button type="button" onclick="window.openBusinessRichman?.()" class="home-quick-circle group" aria-label="開啟人脈島">
             <span class="home-quick-icon material-symbols-outlined text-emerald-600">travel_explore</span>
@@ -2109,6 +2124,7 @@
       </div>
 
       <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+        <button id="inbox-private-unread" type="button" class="hidden w-full p-4 text-left font-bold text-teal-800 bg-teal-50" onclick="window.openExchangeZone?.({tab:'threads'})"></button>
         <div id="inbox-list" class="divide-y divide-slate-100"></div>
       </div>
     </div>
@@ -3087,12 +3103,12 @@
 <script src="js/modules/activity-entry.js?v=2"></script>
 <script src="js/modules/business-networking-lab.js?v=1.9"></script>
 <script src="js/modules/customers.js?v=1.2"></script>
-<script src="js/modules/inbox.js?v=1.21&cardlinks=1"></script>
+<script src="js/modules/inbox.js?v=1.22&cardlinks=1"></script>
 <script src="js/modules/settings.js?v=7.10"></script>
 <script src="js/modules/platform-shop.js?v=1.0"></script>
 <script src="js/modules/partner-directory.js?v=1.0"></script>
 <script src="js/modules/exchange-zone.js?v=1.31&return=1"></script>
-<script src="js/modules/member-chat-unread.js?v=3"></script>
+<script src="js/modules/member-chat-unread.js?v=4"></script>
 <script src="js/modules/partner-onboarding.js?v=1"></script>
 <script src="js/modules/admin-partners.js?v=1.4"></script>
 <script src="js/modules/purchase.js?v=1.4"></script>

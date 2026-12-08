@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
 import { handleAllianceQuest } from '../worker/alliance-quest.mjs';
 import { findAdvisorActivities } from '../js/modules/alliance-advisor-events.mjs';
 
@@ -68,6 +69,37 @@ function fixture(t) {
   }),env,fetcher);
   return { sql,add,api,env,fetcher };
 }
+
+test('carriage visits persist for verified LINE accounts across sessions and merge old journeys', async t => {
+  const {sql,env,fetcher} = fixture(t);
+  sql.exec(readFileSync(new URL('../migrations/0106_alliance_carriage_visits.sql',import.meta.url),'utf8'));
+  sql.exec('CREATE TABLE point_redemption_partners(partner_handle TEXT UNIQUE)');
+  const shop = '10000000-0000-4000-8000-00000000000a';
+  const partner = '20000000-0000-4000-8000-00000000000b';
+  const missing = '30000000-0000-4000-8000-00000000000c';
+  sql.prepare("INSERT INTO store_shop_stores VALUES (?,'已撤下的店面',?,'draft','2026-12-01')").run(shop,uid(2));
+  sql.prepare('INSERT INTO point_redemption_partners VALUES (?)').run('partner_'+partner.replaceAll('-',''));
+  const call = (token,body,query='') => handleAllianceQuest(new Request(path+'/carriage-visits'+query,{
+    method:body===undefined?'GET':'POST',headers:token?{Authorization:'Bearer '+token}:{},
+    body:body===undefined?undefined:JSON.stringify(body)
+  }),env,fetcher);
+  assert.equal((await call('expired')).status,401);
+  assert.equal((await call('999')).status,403);
+  assert.equal((await call('1',undefined,'?uid='+uid(4))).status,400);
+  assert.equal((await call('1',{uid:uid(4),visits:[['wei',shop]]})).status,400);
+  assert.equal((await call('1',{visits:[['other',shop]]})).status,400);
+  assert.equal((await call('1',{visits:Array.from({length:97},()=>['wei',shop])})).status,400);
+  const received = [['wei',shop],['shu',shop.toUpperCase()],['wei',partner],['wei',missing]];
+  const expected = [['shu',shop],['wei',shop],['wei',partner]];
+  for (const token of ['11','1']) {
+    const response = await call(token,{visits:received});
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{uid:uid(Number(token)),visits:expected});
+  }
+  assert.deepEqual(await (await call('1')).json(),{uid:uid(1),visits:expected});
+  assert.deepEqual(await (await call('4')).json(),{uid:uid(4),visits:[]});
+  assert.equal(sql.prepare('SELECT count(*) AS total FROM alliance_carriage_visits').get().total,3);
+});
 
 test('carriage store interest reaches the selected public store owner and retries with the same key', async t => {
   const {sql,env,fetcher} = fixture(t);

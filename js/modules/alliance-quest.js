@@ -2,7 +2,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
-import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-carriage-route.mjs?v=9';
+import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=10';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -154,6 +154,13 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
       counters.append(metric);
     }
     performance.append(node('h3',isSelf?'我的合作戰績':'合作戰績'),counters);
+    if (isSelf) {
+      const visitStatus = node('p','','alliance-muted');
+      visitStatus.dataset.carriageSyncStatus = '';
+      visitStatus.setAttribute('role','status');
+      visitStatus.hidden = true;
+      performance.append(visitStatus);
+    }
 
     const records = node('section','','alliance-card');
     records.append(node('h3','近期成交'));
@@ -215,6 +222,7 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
     const city = createCity(session.signal,launchCarriage,launchTradeRoute);
     let selected, pending = false, nextPage = 0;
     let token, audienceRequest, leaderboard;
+    let visitSync = Promise.resolve();
     dialog.addEventListener('close', () => {
       session.abort();
       dialog.remove();
@@ -224,6 +232,35 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
 
+    function syncVisits() {
+      const owner = window.currentUserProfile?.userId, access = token;
+      const sameAccount = () => currentToken()===access && window.currentUserProfile?.userId===owner;
+      if (!owner || !access || !sameAccount()) return;
+      function updateCount(count) {
+        const metric = detail.querySelector('[data-carriage-visited-stores]');
+        if (dialog.open && sameAccount() && metric) metric.textContent = numberFormat.format(count);
+      }
+      updateCount(countVisitedCarriageStores(owner));
+      function updateStatus(text) {
+        const status = detail.querySelector('[data-carriage-sync-status]');
+        if (dialog.open && sameAccount() && status) {
+          status.hidden = !text;
+          status.textContent = text;
+        }
+      }
+      visitSync = visitSync.then(async()=>{
+        if (!sameAccount()) return;
+        updateStatus('正在同步拜訪紀錄…');
+        try {
+          const {count,hasUnmatched} = await syncVisitedCarriageStores(owner,access);
+          updateCount(count);
+          updateStatus(hasUnmatched?'有舊店家已無法辨識，原紀錄保留在此裝置。':'');
+        } catch {
+          updateStatus('拜訪紀錄暫時無法同步，重新連線或開啟商盟征途時會重試。');
+        }
+      });
+    }
+
     function launchCarriage(route,mark) {
       const owner = window.currentUserProfile?.userId;
       const isCurrent = () => Boolean(dialog.open && owner && token && currentToken()===token && window.currentUserProfile?.userId===owner);
@@ -232,12 +269,7 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
         status.textContent = '請重新登入 LINE 後，再開啟馬車商路。';
         return;
       }
-      openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,
-        onReturn:()=>{
-          const count = detail.querySelector('[data-carriage-visited-stores]');
-          if (count) count.textContent = numberFormat.format(countVisitedCarriageStores(owner));
-        }
-      });
+      openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,onVisit:syncVisits});
     }
 
     function launchTradeRoute(route) {
@@ -319,6 +351,7 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
         selected = button;
         button.setAttribute('aria-pressed','true');
         renderPerson(detail,person,isSelf?ownActions(person):null,city,leaderboard);
+        if (isSelf) syncVisits();
         window.syncMemberChatUnread?.();
       };
       return button;
@@ -412,8 +445,11 @@ import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-car
     }
     more.onclick = load;
     document.addEventListener('visibilitychange',() => {
-      if (!document.hidden && token && currentToken() !== token) dialog.close();
+      if (document.hidden || !token) return;
+      if (currentToken()!==token) dialog.close();
+      else syncVisits();
     },{ signal:session.signal });
+    window.addEventListener('online',syncVisits,{signal:session.signal});
     document.body.append(dialog);
     dialog.showModal();
     window.trackAllianceMemberChatUnread?.(dialog);

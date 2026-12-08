@@ -71,13 +71,16 @@ function stateFor(owner,city) {
     step:Number.isInteger(saved?.step) && saved.step>=0 && saved.step<ROUTE.length ? saved.step : 0,
     direction:saved?.direction===-1 ? -1 : 1,
     dice:Array.isArray(saved?.dice) && saved.dice.length===2 && saved.dice.every(n=>Number.isInteger(n)&&n>=1&&n<=6) ? saved.dice : [1,1],
-    visits:[...new Set((Array.isArray(saved?.visits)?saved.visits:[]).filter(id=>typeof id==='string'&&UUID.test(id)))],
+    visits:[...new Set((Array.isArray(saved?.visits)?saved.visits:[])
+      .filter(id=>typeof id==='string'&&UUID.test(id)).map(id=>id.toLowerCase()))],
     stopId:typeof saved?.stopId==='string' && UUID.test(saved.stopId) ? saved.stopId : ''
   };
 }
 
 function save(owner,city,state) {
-  const key = keyFor(owner,city), copy = structuredClone(state);
+  const key = keyFor(owner,city);
+  state.visits = [...new Set([...stateFor(owner,city).visits,...state.visits])];
+  const copy = structuredClone(state);
   memory.set(key,copy);
   try { localStorage.setItem(key,JSON.stringify(copy)); } catch {}
 }
@@ -96,6 +99,37 @@ function carriageApiUrl(path,params) {
   return url;
 }
 
+export async function syncVisitedCarriageStores(owner,access) {
+  const url = carriageApiUrl('/v1/alliance-quest/carriage-visits');
+  async function exchange(visits) {
+    const headers = {Authorization:'Bearer '+access};
+    if (visits) headers['Content-Type'] = 'application/json';
+    const response = await fetch(url,{
+      method:visits?'POST':'GET',credentials:'omit',cache:'no-store',headers,
+      body:visits?JSON.stringify({visits}):undefined,signal:AbortSignal.timeout(12000)
+    });
+    const result = await response.json();
+    if (!response.ok || result.uid!==owner || !Array.isArray(result.visits)) throw Error('拜訪紀錄暫時無法同步。');
+    return result.visits;
+  }
+  let synced = await exchange();
+  const known = new Set(synced.map(visit=>visit.join(':')));
+  const pending = TRADE_CITIES.flatMap(({id})=>stateFor(owner,id).visits
+    .filter(shopId=>!known.has(id+':'+shopId)).map(shopId=>[id,shopId]));
+  for (let start=0; start<pending.length; start+=96) synced = await exchange(pending.slice(start,start+96));
+  for (const {id} of TRADE_CITIES) {
+    const state = stateFor(owner,id);
+    state.visits.push(...synced.filter(([city])=>city===id).map(([,shopId])=>shopId));
+    if (state.visits.length) save(owner,id,state);
+  }
+  active?.dispatchEvent(new CustomEvent('carriage-visits-synced',{detail:owner}));
+  const imported = new Set(synced.map(visit=>visit.join(':')));
+  return {
+    count:new Set(synced.map(([,shopId])=>shopId)).size,
+    hasUnmatched:pending.some(visit=>!imported.has(visit.join(':')))
+  };
+}
+
 async function catalog(params,signal) {
   const url = carriageApiUrl('/v1/store-shop',params);
   const response = await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
@@ -110,7 +144,7 @@ function landmarkFor(stops,step) {
   return stops.reduce((closest,stop)=>distance(stop)<distance(closest)?stop:closest,stops[0]);
 }
 
-export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onReturn}) {
+export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVisit}) {
   if (active?.open || !isCurrent()) return;
   const scene = active = element('dialog','','carriage-dialog');
   const life = new AbortController();
@@ -183,11 +217,18 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   let wheelAngle = 0;
   const current = () => scene.open && parent.open && isCurrent();
   const currentStop = () => stops.find(stop=>stop.shop.id===state?.stopId);
+  const paintVisits = () => {
+    state.visits = stateFor(owner,city.id).visits;
+    progress.textContent = '已走訪 '+state.visits.length+' 家店';
+  };
+  scene.addEventListener('carriage-visits-synced',event=>{
+    if (event.detail===owner && current()) paintVisits();
+  },{signal:life.signal});
 
   function paint() {
     const stop = currentStop();
     title.textContent = city.name+'馬車商路';
-    progress.textContent = '已走訪 '+state.visits.length+' 家店';
+    paintVisits();
     diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
       pip.classList.toggle('is-pip',PIPS[state.dice[i]-1].includes(index))));
     dice.setAttribute('aria-label',state.dice.join(' 加 ')+' 點');
@@ -260,7 +301,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
 
   async function glide(ride,direction,isActive) {
     const path = sampleRoad(ride,direction), length = path.at(-1).length;
-    const duration = 340+length*18;
+    const duration = 420+length*24;
     const roadPixels = board.clientWidth/100;
     const wheelRadius = wheels[1].offsetWidth/2;
     const stride = marker.offsetWidth*0.43;
@@ -368,9 +409,9 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     const done = button('完成走訪',()=>{
       if (!canRead() || done.disabled) return;
       done.disabled = true;
-      const recorded = stateFor(owner,city.id).visits;
-      state.visits = [...new Set([...recorded,...state.visits,stop.shop.id])];
+      state.visits.push(stop.shop.id);
       save(owner,city.id,state);
+      onVisit?.();
       returnFocus = roll;
       shop.close();
       paint();
@@ -440,10 +481,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     if (shopDialog?.open) shopDialog.close();
     scene.remove();
     if (active===scene) active = null;
-    if (parent.open && isCurrent()) {
-      onReturn?.();
-      opener.focus({preventScroll:true});
-    }
+    if (parent.open && isCurrent()) opener.focus({preventScroll:true});
   },{once:true});
   document.body.append(scene);
   scene.showModal();

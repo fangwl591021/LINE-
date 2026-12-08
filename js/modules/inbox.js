@@ -391,41 +391,78 @@
     }
   };
 
-  window.refreshInboxBadge = async function (options = {}) {
+  let inboxBadgeOwner = '';
+  let privateUnread = 0;
+  let inboxBadgeEpoch = 0;
+
+  function paintInboxBadge() {
     const button = $("inbox-nav-button");
     const badge = $("inbox-unread-badge");
     if (!button || !badge) return;
-
-    if (!canUseInbox()) {
-      button.classList.add("hidden");
+    const total = (window.inboxUnreadCount || 0) + privateUnread;
+    badge.textContent = total ? (total > 99 ? "99+" : String(total)) : "";
+    button.setAttribute("aria-label", total ? `收件夾，未讀 ${total} 則` : "收件夾");
+    if (total > 0) {
+      badge.classList.remove("hidden");
+      button.classList.add("has-unread-mail");
+    } else {
       badge.classList.add("hidden");
+      button.classList.remove("has-unread-mail");
+    }
+    const chat = $("inbox-private-unread");
+    if (chat) {
+      chat.textContent = privateUnread ? `交流專區有 ${privateUnread} 則未讀私訊 ›` : "";
+      chat.classList.toggle("hidden", !privateUnread);
+    }
+    updateTitleUnread(total);
+  }
+
+  function syncInboxBadgeOwner() {
+    const owner = canUseInbox() ? window.currentUserProfile.userId : '';
+    if (owner !== inboxBadgeOwner) {
+      inboxBadgeOwner = owner;
+      inboxBadgeEpoch++;
       window.inboxUnreadCount = 0;
-      updateTitleUnread(0);
+      window.inboxBadgeInitialized = false;
+      window.__inboxBadgeRequestedAt = undefined;
+      privateUnread = 0;
+      paintInboxBadge();
+    }
+    return owner;
+  }
+
+  window.setInboxPrivateUnread = function (uid, count) {
+    if (syncInboxBadgeOwner() !== uid || !uid) return;
+    privateUnread = Number.isSafeInteger(count) && count > 0 ? count : 0;
+    paintInboxBadge();
+  };
+
+  window.refreshInboxBadge = async function (options = {}) {
+    const button = $("inbox-nav-button");
+    if (!button || !$("inbox-unread-badge")) return;
+    const owner = syncInboxBadgeOwner();
+    if (!owner) {
+      button.classList.add("hidden");
+      paintInboxBadge();
       return;
     }
-
     if (window.LoginBootstrap?.defer('inbox-badge', () => window.refreshInboxBadge(options))) return;
     button.classList.remove("hidden");
     const now = Date.now();
-    if (window.__inboxBadgeRequestedAt && now - window.__inboxBadgeRequestedAt < 15000) return;
+    if (!options.force && window.__inboxBadgeRequestedAt && now - window.__inboxBadgeRequestedAt < 15000) return;
     window.__inboxBadgeRequestedAt = now;
+    const ticket = ++inboxBadgeEpoch;
     try {
       const data = await window.fetchAPI("getInboxCount", {}, true);
-      const unread = Number(data?.unread || 0);
+      if (owner !== syncInboxBadgeOwner() || ticket !== inboxBadgeEpoch) return;
+      const unread = Number(data?.unread);
+      if (!Number.isSafeInteger(unread) || unread < 0) return;
       const previous = Number(window.inboxUnreadCount || 0);
       const hasInitialized = window.inboxBadgeInitialized === true;
       window.inboxUnreadCount = unread;
       window.inboxBadgeInitialized = true;
 
-      if (unread > 0) {
-        badge.textContent = unread > 99 ? "99+" : String(unread);
-        badge.classList.remove("hidden");
-        button.classList.add("has-unread-mail");
-      } else {
-        badge.classList.add("hidden");
-        button.classList.remove("has-unread-mail");
-      }
-      updateTitleUnread(unread);
+      paintInboxBadge();
 
       if (options.notify && hasInitialized && unread > previous) {
         const diff = unread - previous;
@@ -879,7 +916,7 @@
       const item = await window.fetchAPI("getInboxItem", { messageId }, true);
       await window.CardLinksRuntime?.refresh();
       renderDetail(item);
-      await window.refreshInboxBadge();
+      await window.refreshInboxBadge({ force: true });
       await window.loadInbox({ silent: true });
     } catch (e) {
       window.showToast?.("訊息開啟失敗：" + (e.message || e), true);
@@ -1100,8 +1137,8 @@
   function startInboxPolling() {
     if (window.inboxPollTimer) return;
     window.inboxPollTimer = setInterval(() => {
-      if (canUseInbox()) window.refreshInboxBadge({ notify: true });
-    }, 60000);
+      if (!document.hidden) window.refreshInboxBadge({ notify: true });
+    }, 30000);
   }
 
   document.addEventListener("DOMContentLoaded", () => {
