@@ -241,7 +241,9 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   const browser = await playwright.chromium.launch({headless:true,channel:'chrome'});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:320,height:640},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
-  const shops = [1,2].map(n=>({id:'00000000-0000-4000-8000-00000000000'+n,name:'馬車測試店 '+n,status:'active'}));
+  const shops = Array.from({length:13},(_,n)=>({
+    id:'00000000-0000-4000-8000-'+String(n+1).padStart(12,'0'),name:'馬車測試店 '+(n+1),status:'active'
+  }));
   const visited = [];
   let failFirst = true;
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
@@ -285,18 +287,27 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await scene.getByRole('heading',{name:'蜀・成都馬車商路',exact:true}).waitFor();
   const dice=scene.getByRole('button',{name:'擲骰前進'});
   const marker=scene.getByRole('img',{name:'馬車所在位置'});
+  const enter=scene.getByRole('button',{name:'進入店家',exact:true});
+  const arrival=scene.locator('.carriage-arrival');
+  await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
+  assert.equal(await scene.locator('.carriage-dot.is-shop').count(),12);
+  assert.equal(await scene.locator('.carriage-controls .carriage-die').count(),2);
+  assert.equal(await dice.evaluate(el=>Boolean(el.closest('.carriage-board'))),true);
+  assert.equal(await arrival.isVisible(),false);
+  assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
   await marker.locator('.carriage-wagon').evaluate(img=>img.decode());
   const start=await marker.evaluate(img=>img.style.top);
   await dice.tap();
   assert.notEqual(await marker.evaluate(el=>el.style.top),start);
   assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
   assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
-  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  await arrival.getByText('馬車測試店 1',{exact:true}).waitFor();
+  await enter.tap();
   await page.getByText('商城暫時無法讀取。',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
   await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
   await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
-  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  await enter.tap();
   await page.getByText('店家商品',{exact:false}).waitFor();
   await page.getByRole('button',{name:'完成走訪',exact:true}).tap();
   await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
@@ -304,14 +315,15 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await launch.tap();
   await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
   await dice.tap();
-  await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
+  await arrival.getByText('馬車測試店 2',{exact:true}).waitFor();
+  await enter.tap();
   const finish=page.getByRole('button',{name:'點亮蜀旗並回商盟地圖',exact:true});
   await page.getByText('店家商品',{exact:false}).waitFor();
   await finish.tap();
   await alliance.getByText('馬車商路已點亮蜀旗',{exact:true}).waitFor();
   assert.match(await launch.getAttribute('aria-label'),/已點亮蜀旗/);
   assert.match(await original.textContent(),/0\/2/);
-  assert.deepEqual(visited,shops.map(shop=>shop.id));
+  assert.deepEqual(visited,shops.slice(0,2).map(shop=>shop.id));
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);
   await launch.tap();
   await scene.getByText('蜀旗已點亮',{exact:true}).waitFor();
@@ -322,7 +334,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   const weiKey='alliance-carriage:v1:U'+'a'.repeat(32)+':wei';
   await page.evaluate(key=>{
     const saved=JSON.parse(localStorage.getItem(key));
-    localStorage.setItem(key,JSON.stringify({...saved,step:12}));
+    localStorage.setItem(key,JSON.stringify({...saved,step:28}));
   },weiKey);
   await scene.getByRole('button',{name:'吳・建業',exact:true}).tap();
   await scene.getByRole('button',{name:'魏・洛陽',exact:true}).tap();
@@ -335,21 +347,28 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
     track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
   });
   await dice.tap();
-  await scene.getByRole('button',{name:'走訪店家',exact:true}).waitFor();
+  await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
+  assert.equal(await arrival.isVisible(),false);
+  assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
+  await enter.waitFor();
   const frames=await page.evaluate(()=>window.rideFrames);
   assert.ok(new Set(frames.map(([x,y])=>x+','+y)).size>15,'the cart moves continuously between route points');
   assert.deepEqual(new Set(frames.map(frame=>frame[2]).filter(cel=>cel!=='0%')),new Set(['25%','50%','75%','100%']));
   assert.ok(new Set(frames.map(frame=>frame[3]).filter(Boolean)).size>15,'the wheels turn as the cart travels');
   assert.equal(frames.at(-1)[2],'0%','the horse is standing once the cart stops');
   assert.equal(frames.at(-1)[3],frames.at(-2)[3],'the wheel angle stays fixed at the stop');
-  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),19);
+  const park=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),weiKey);
+  assert.equal(park.step,4,'the ride wraps across the start of the circuit');
+  assert.equal(park.stopId,shops[5].id);
 
   await dice.tap();
   await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
+  assert.equal(await arrival.isVisible(),false);
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
   await alliance.locator('[data-trade-city=wei]').tap();
-  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),19);
-  assert.equal(await scene.locator('.carriage-dot.is-current').evaluate(el=>el.style.top),'46%');
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),4);
+  await arrival.getByText('馬車測試店 6',{exact:true}).waitFor();
+  assert.equal(await scene.locator('.carriage-dot.is-current').evaluate(el=>el.style.top),'70.3%');
 });
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
