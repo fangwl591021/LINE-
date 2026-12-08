@@ -1,17 +1,19 @@
 import { TRADE_CITIES, TRADE_VISIT_GOAL } from './alliance-trade-routes.mjs?v=1';
 
 const ROUTE = [
-  [28,91],[34,88],[39,84],[42,80],[39,78],[37,75],[41,73],[48,70],
-  [52,67],[51,64],[44,61],[37,58],[35,56],[37,53],[42,51],[46,49],
-  [52,46],[58,45],[64,44],[67,41],[69,38],[65,37],[59,35],[51,33],
-  [43,33],[37,31],[35,29],[39,27],[46,24],[52,23],[60,21]
+  [29,89.4],[34.5,86.8],[39.8,83.4],[42.2,80],[39.9,77.2],[38.1,74.3],[42,71.2],[47,68.1],
+  [51,65.8],[50,63.5],[45.6,61.1],[39.9,59.4],[35.2,57.6],[34.6,54.9],[39.2,52.3],[45.6,50.2],
+  [49.7,47.7],[54.8,45.8],[59.8,45.8],[65.2,46],[67.8,42.5],[68.4,39.4],[64.7,36.2],[59.6,34],
+  [53.7,32.9],[46.4,32],[40.2,30.6],[36.8,28.5],[37.4,26.5],[41,24.8],[46.9,23.4]
 ];
 const DESTINATIONS = [
   {step:6,x:84,y:69}, {step:12,x:17,y:48}, {step:19,x:83,y:36},
   {step:24,x:57,y:23}, {step:27,x:16,y:18}
 ];
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const IMAGE = new URL('../../assets/alliance-carriage-token-v1.webp',import.meta.url).href;
+const WAGON = new URL('../../assets/alliance-carriage-wagon-v2.webp',import.meta.url).href;
+const WHEEL = new URL('../../assets/alliance-carriage-wheel-v2.webp',import.meta.url).href;
+const TROT_FRAMES = 4;
 const PIPS = [[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
 const memory = new Map();
 let active;
@@ -32,6 +34,48 @@ function button(text,handler,className='') {
 
 const point = (el,[x,y]) => { el.style.left = x+'%'; el.style.top = y+'%'; };
 const keyFor = (owner,city) => 'alliance-carriage:v1:'+owner+':'+city;
+const carriageScale = y => 0.73+y*0.003;
+
+function planRide({step,direction},count) {
+  const legs = [[step]];
+  let leg = legs[0];
+  for (let n=0; n<count; n++) {
+    if (!ROUTE[step+direction]) {
+      direction *= -1;
+      if (leg.length>1) {
+        leg = [step];
+        legs.push(leg);
+      }
+    }
+    step += direction;
+    leg.push(step);
+  }
+  return {step,direction,legs};
+}
+
+function curveCoordinate(before,from,to,after,t) {
+  // Catmull–Rom passes through the original route points and rounds the bends between them.
+  const startSlope = (to-before)/2;
+  const endSlope = (after-from)/2;
+  return from + t*(startSlope+t*(3*(to-from)-2*startSlope-endSlope+t*(2*(from-to)+startSlope+endSlope)));
+}
+
+function sampleRoad(leg) {
+  const path = [{point:ROUTE[leg[0]],length:0}];
+  const direction = Math.sign(leg[1]-leg[0]);
+  for (const index of leg.slice(1)) {
+    const from = ROUTE[index-direction], to = ROUTE[index];
+    const before = ROUTE[index-2*direction] ?? from, after = ROUTE[index+direction] ?? to;
+    for (let sample=1; sample<=8; sample++) {
+      const t = sample/8;
+      const next = from.map((value,axis)=>curveCoordinate(before[axis],value,to[axis],after[axis],t));
+      const previous = path.at(-1);
+      const length = previous.length + Math.hypot(next[0]-previous.point[0],(next[1]-previous.point[1])*1.25);
+      path.push({point:next,length});
+    }
+  }
+  return path;
+}
 
 function stateFor(owner,city) {
   const key = keyFor(owner,city);
@@ -88,9 +132,22 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   const progress = element('p','','carriage-progress');
   progress.setAttribute('role','status');
   const board = element('div','','carriage-board');
-  const marker = element('img','','carriage-token');
-  marker.src = IMAGE;
-  marker.alt = '馬車所在位置';
+  const marker = element('div','','carriage-token');
+  marker.setAttribute('role','img');
+  marker.setAttribute('aria-label','馬車所在位置');
+  const horse = element('span','','carriage-horse');
+  const wagon = element('img','','carriage-wagon');
+  wagon.src = WAGON;
+  wagon.alt = '';
+  const wheels = ['rear','front'].map(side=>{
+    const hub = element('span','','carriage-wheel carriage-wheel-'+side);
+    const rim = element('img');
+    rim.src = WHEEL;
+    rim.alt = '';
+    hub.append(rim);
+    return hub;
+  });
+  marker.append(horse,...wheels,wagon);
   const dots = ROUTE.map(location=>{
     const dot = element('span','','carriage-dot');
     dot.setAttribute('aria-hidden','true');
@@ -123,6 +180,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   scene.append(head,main,foot);
   let city = TRADE_CITIES.find(route=>route.id===cityId) ?? TRADE_CITIES[0];
   let state, stops = [], loading, moving = false, generation = 0, shopDialog, completed;
+  let facing = 1, wheelAngle = 0;
   const current = () => scene.open && parent.open && isCurrent();
   const currentStop = () => state?.arrived ? landmarkFor(stops,state.step) : undefined;
 
@@ -145,7 +203,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       tab.setAttribute('aria-pressed',String(selected));
       tab.disabled = moving;
     }
-    point(marker,ROUTE[state.step]);
+    placeCarriage(ROUTE[state.step]);
+    if (!moving) horse.style.backgroundPositionX = '0%';
     dots.forEach((dot,index)=>dot.classList.toggle('is-current',index===state.step));
     for (const pin of pins.children) {
       const reached = stop?.shop.id===pin.dataset.shop;
@@ -156,6 +215,20 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     }
   }
 
+  function placeCarriage(position,lift=0) {
+    point(marker,position);
+    marker.style.setProperty('--carriage-scale',carriageScale(position[1]));
+    marker.style.setProperty('--carriage-lift',lift+'px');
+    marker.classList.toggle('is-going-left',facing<0);
+  }
+
+  function faceTowardStep(step,direction,arrived) {
+    const beside = ROUTE[step+(arrived ? -direction : direction)];
+    if (!beside) return;
+    const dx = (beside[0]-ROUTE[step][0])*(arrived ? -1 : 1);
+    if (Math.abs(dx)>0.7) facing = Math.sign(dx);
+  }
+
   async function select(choice) {
     if (!current() || moving) return;
     loading?.abort();
@@ -163,6 +236,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     city = choice;
     scene.dataset.city = city.id;
     state = stateFor(owner,city.id);
+    facing = 1;
+    faceTowardStep(state.step,state.direction,state.arrived);
     if (!state.seed) state.seed = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(16).padStart(8,'0')).join('');
     save(owner,city.id,state);
     stops = [];
@@ -197,9 +272,48 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     paint();
   }
 
+  async function glide(leg,isActive) {
+    const path = sampleRoad(leg), length = path.at(-1).length;
+    const duration = 340+length*25;
+    const roadPixels = board.clientWidth/100;
+    const wheelRadius = wheels[1].offsetWidth/2;
+    const stride = marker.offsetWidth*0.43;
+    const start = performance.now();
+    let sample = 1, lastX = path[0].point[0], lastDistance = 0, turnDistance = 0;
+    while (isActive()) {
+      const now = await new Promise(requestAnimationFrame);
+      if (!isActive()) return false;
+      const t = Math.min(1,(now-start)/duration);
+      const traveled = length*t*t*(3-2*t);
+      while (sample<path.length-1 && path[sample].length<traveled) sample++;
+      const from = path[sample-1], to = path[sample];
+      const fraction = (traveled-from.length)/(to.length-from.length);
+      const position = from.point.map((value,axis)=>value+(to.point[axis]-value)*fraction);
+      turnDistance = Math.max(0,turnDistance-(position[0]-lastX)*facing);
+      if (turnDistance>1.8) {
+        facing *= -1;
+        turnDistance = 0;
+      }
+      lastX = position[0];
+      const pixels = traveled*roadPixels;
+      const stridePhase = pixels/stride;
+      const cel = 1+Math.floor(stridePhase*TROT_FRAMES)%TROT_FRAMES;
+      horse.style.backgroundPositionX = cel*25+'%';
+      const radius = wheelRadius*carriageScale(position[1]);
+      wheelAngle = (wheelAngle+(pixels-lastDistance)/radius*180/Math.PI)%360;
+      marker.style.setProperty('--carriage-wheel-angle',wheelAngle+'deg');
+      lastDistance = pixels;
+      const lift = 0.5*Math.abs(Math.sin(stridePhase*2*Math.PI))*Math.sin(Math.PI*t);
+      placeCarriage(position,lift);
+      if (t===1) return true;
+    }
+    return false;
+  }
+
   async function advance() {
     if (!current() || roll.disabled || moving) return;
     const ticket = generation;
+    const isActive = () => current() && ticket===generation;
     moving = true;
     state.dice = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n%6+1);
     const steps = state.dice[0]+state.dice[1];
@@ -207,19 +321,18 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     state.arrived = false;
     status.textContent = '馬車前進 '+steps+' 步';
     paint();
-    for (let n=0; n<steps; n++) {
-      if (!current() || ticket!==generation) return;
-      if (!ROUTE[state.step+state.direction]) state.direction *= -1;
-      const before = ROUTE[state.step];
-      state.step += state.direction;
-      marker.classList.toggle('is-going-left',ROUTE[state.step][0]<before[0]);
-      if (!reduced) {
-        point(marker,ROUTE[state.step]);
-        await new Promise(resolve=>setTimeout(resolve,138));
+    const ride = planRide(state,steps);
+    if (reduced) {
+      faceTowardStep(ride.step,ride.direction,true);
+    } else {
+      for (const leg of ride.legs) {
+        if (!await glide(leg,isActive)) return;
       }
     }
-    if (!current() || ticket!==generation) return;
+    if (!isActive()) return;
     moving = false;
+    state.step = ride.step;
+    state.direction = ride.direction;
     state.arrived = true;
     save(owner,city.id,state);
     const stop = currentStop();

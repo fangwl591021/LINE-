@@ -96,15 +96,36 @@
 }
 .carriage-dot.is-current { background:#f8f1a6; box-shadow:0 0 7px 3px #ffda73; }
 .carriage-token {
+  --carriage-facing:1;
   z-index:3;
-  width:clamp(54px,17%,92px);
-  height:auto;
-  transform:translate(-50%,-80%);
-  filter:drop-shadow(0 0 2px #fff1c9) drop-shadow(0 2px 2px #3c2a1db3);
-  transition:top 125ms linear,left 125ms linear;
+  width:clamp(50px,17%,84px);
+  aspect-ratio:7/5;
+  transform-origin:50% 94%;
+  transform:translate(-50%,calc(-94% - var(--carriage-lift,0px)))
+    scale(calc(var(--carriage-facing) * var(--carriage-scale,1)),var(--carriage-scale,1));
+  filter:drop-shadow(0 1px 1px #3c2a1db3);
   pointer-events:none;
 }
-.carriage-token.is-going-left { transform:translate(-50%,-80%) scaleX(-1); }
+.carriage-token.is-going-left { --carriage-facing:-1; }
+.carriage-horse {
+  position:absolute;
+  top:0;
+  right:0;
+  width:60%;
+  aspect-ratio:128/123;
+  background:url("../assets/alliance-carriage-horse-v2.webp") no-repeat 0 0 / 500% 100%;
+}
+.carriage-wagon { position:absolute; z-index:2; top:29%; left:0; width:70%; }
+.carriage-wheel {
+  position:absolute;
+  z-index:1;
+  width:18%;
+  aspect-ratio:1;
+  transform:translate(-50%,-50%) rotate(-7deg) scaleX(.78);
+}
+.carriage-wheel-rear { left:9%; top:86%; width:16%; }
+.carriage-wheel-front { left:28.3%; top:82.4%; }
+.carriage-wheel img { display:block; width:100%; height:100%; transform:rotate(var(--carriage-wheel-angle,0deg)); }
 .carriage-dialog .carriage-pin {
   z-index:2;
   min-height:26px;
@@ -155,7 +176,4 @@
 .carriage-products strong { white-space:nowrap; }
 @media (min-width:650px) {
   .carriage-dialog { height:min(94dvh,980px); border-radius:16px; }
-}
-@media (prefers-reduced-motion:reduce) {
-  .carriage-token { transition:none; }
 }

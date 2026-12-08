@@ -285,10 +285,12 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await scene.getByRole('heading',{name:'蜀・成都馬車商路',exact:true}).waitFor();
   const dice=scene.getByRole('button',{name:'擲骰前進'});
   const marker=scene.getByRole('img',{name:'馬車所在位置'});
-  await marker.evaluate(img=>img.decode());
+  await marker.locator('.carriage-wagon').evaluate(img=>img.decode());
   const start=await marker.evaluate(img=>img.style.top);
   await dice.tap();
-  assert.notEqual(await marker.evaluate(img=>img.style.top),start);
+  assert.notEqual(await marker.evaluate(el=>el.style.top),start);
+  assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
+  assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
   await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
   await page.getByText('商城暫時無法讀取。',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
@@ -315,6 +317,39 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await scene.getByText('蜀旗已點亮',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'魏・洛陽',exact:true}).tap();
   await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const weiKey='alliance-carriage:v1:U'+'a'.repeat(32)+':wei';
+  await page.evaluate(key=>{
+    const saved=JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key,JSON.stringify({...saved,step:12}));
+  },weiKey);
+  await scene.getByRole('button',{name:'吳・建業',exact:true}).tap();
+  await scene.getByRole('button',{name:'魏・洛陽',exact:true}).tap();
+  await marker.evaluate(el=>{
+    window.rideFrames=[];
+    const horse=el.querySelector('.carriage-horse');
+    const track=new MutationObserver(()=>window.rideFrames.push([
+      el.style.left,el.style.top,horse.style.backgroundPositionX,el.style.getPropertyValue('--carriage-wheel-angle')
+    ]));
+    track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
+  });
+  await dice.tap();
+  await scene.getByRole('button',{name:'走訪店家',exact:true}).waitFor();
+  const frames=await page.evaluate(()=>window.rideFrames);
+  assert.ok(new Set(frames.map(([x,y])=>x+','+y)).size>15,'the cart moves continuously between route points');
+  assert.deepEqual(new Set(frames.map(frame=>frame[2]).filter(cel=>cel!=='0%')),new Set(['25%','50%','75%','100%']));
+  assert.ok(new Set(frames.map(frame=>frame[3]).filter(Boolean)).size>15,'the wheels turn as the cart travels');
+  assert.equal(frames.at(-1)[2],'0%','the horse is standing once the cart stops');
+  assert.equal(frames.at(-1)[3],frames.at(-2)[3],'the wheel angle stays fixed at the stop');
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),19);
+
+  await dice.tap();
+  await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await alliance.locator('[data-trade-city=wei]').tap();
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),19);
+  assert.equal(await scene.locator('.carriage-dot.is-current').evaluate(el=>el.style.top),'46%');
 });
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
