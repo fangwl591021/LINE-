@@ -345,7 +345,7 @@
   }
 
   function dieMarkup(id, value) {
-    return '<div class="br-dice-scene"><div class="br-dice"' + (id ? ' id="' + id + '"' : '') + ' style="transform:' + DICE_ROTATIONS[value] + '" aria-hidden="true">' +
+    return '<div class="br-dice-scene"><div class="br-dice" id="' + id + '" style="transform:' + DICE_ROTATIONS[value] + '" aria-hidden="true">' +
       '<div class="br-dice-face front br-face-1"><span class="br-dot"></span></div>' +
       '<div class="br-dice-face back br-face-6"><span class="br-dot"></span><span class="br-dot"></span><span class="br-dot"></span><span class="br-dot"></span><span class="br-dot"></span><span class="br-dot"></span></div>' +
       '<div class="br-dice-face right br-face-3"><span class="br-dot"></span><span class="br-dot"></span><span class="br-dot"></span></div>' +
@@ -450,62 +450,32 @@
   }
 
   function rollingUi(active, animate) {
+    var dice = document.querySelectorAll('#business-richman-dice .br-dice');
     var button = document.getElementById('business-richman-roll');
+    Array.prototype.forEach.call(dice, function (die) { die.classList.toggle('rolling', !!animate); });
     if (button) {
       button.disabled = active;
       button.textContent = active ? (animate ? labels.rolling : labels.moving) : labels.roll;
     }
   }
 
-  function showDiceFaces(dice, values) {
-    Array.prototype.forEach.call(dice, function (die, index) {
-      die.style.transform = DICE_ROTATIONS[values[index]];
-    });
-  }
-
-  async function animateDiceFaces(dice, values, current) {
-    showDiceFaces(dice, [1, 1]);
-    Array.prototype.forEach.call(dice, function (die) {
-      die.style.transition = 'none';
-      void die.offsetWidth;
-      die.classList.add('rolling');
-    });
-    await wait(DICE_ROLL_MS);
-    Array.prototype.forEach.call(dice, function (die) { die.classList.remove('rolling'); });
-    if (!current()) return false;
-    showDiceFaces(dice, values);
-    return true;
-  }
-
-  window.createBusinessRichmanDice = function () {
-    installStyles();
-    var box = document.createElement('div');
-    box.className = 'br-dice-box';
-    box.setAttribute('role', 'img');
-    box.innerHTML = dieMarkup('', 1) + dieMarkup('', 1);
-    var dice = box.querySelectorAll('.br-dice');
-    function show(values) {
-      showDiceFaces(dice, values);
-      box.setAttribute('aria-label', values.join(' 加 ') + ' 點');
-    }
-    return {
-      element: box,
-      show: show,
-      roll: async function (values, current) {
-        if (!await animateDiceFaces(dice, values, current)) return false;
-        show(values);
-        await wait(100);
-        return current();
-      }
-    };
-  };
-
   async function animateDice(dice1, dice2, current) {
     var first = document.getElementById('business-richman-dice-1');
     var second = document.getElementById('business-richman-dice-2');
     if (!first || !second) return;
+    first.style.transition = 'none';
+    second.style.transition = 'none';
+    first.style.transform = DICE_ROTATIONS[1];
+    second.style.transform = DICE_ROTATIONS[1];
+    void first.offsetWidth;
+    void second.offsetWidth;
     rollingUi(true, true);
-    if (!await animateDiceFaces([first, second], [dice1, dice2], current)) return;
+    await wait(DICE_ROLL_MS);
+    if (!current()) return;
+    first.classList.remove('rolling');
+    second.classList.remove('rolling');
+    first.style.transform = DICE_ROTATIONS[dice1];
+    second.style.transform = DICE_ROTATIONS[dice2];
     var total = document.getElementById('business-richman-dice-total');
     if (total) total.textContent = dice1 + ' + ' + dice2 + ' = ' + (dice1 + dice2) + ' \u9ede';
     await wait(100);

@@ -269,10 +269,6 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
         status.textContent = '請重新登入 LINE 後，再開啟馬車商路。';
         return;
       }
-      if (typeof window.createBusinessRichmanDice!=='function') {
-        status.textContent = '骰子尚未載入，請重新開啟點數通。';
-        return;
-      }
       openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,onVisit:syncVisits});
     }
 
