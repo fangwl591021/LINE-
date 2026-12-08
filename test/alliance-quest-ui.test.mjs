@@ -257,7 +257,8 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await page.route('https://fixture.test/css/**',route=>route.fulfill({contentType:'text/css',
     body:read(new URL(route.request().url()).pathname.slice(1))}));
   await page.route('**/v1/alliance-quest',route=>route.fulfill({json:{self:{
-    name:'馬車測試會員',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null}}));
+    name:'馬車測試會員',referrals:0,fullReferrals:0,creditedDeals:0},
+    items:[{name:'邀約夥伴',referrals:0,fullReferrals:0,creditedDeals:0}],nextPage:null}}));
   await page.route('**/v1/alliance-quest/*',route=>route.fulfill({json:{followers:10,items:[]}}));
   await page.route('**/v1/alliance-quest/store-interest?**',route=>{
     const request=route.request();
@@ -282,13 +283,15 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介'},products:[{title:'店家商品',price_cents:5000}]}});
   });
   await page.goto('https://fixture.test/');
-  await page.evaluate(()=>{
+  await page.evaluate(shopIds=>{
     window.currentUserProfile={userId:'U'+'a'.repeat(32)};
     window.liff={isLoggedIn:()=>true,getAccessToken:()=>window.currentUserProfile.userId};
     window.Config={WORKER_URL:location.origin};
     crypto.getRandomValues=array=>{array.set([2,3]);return array;};
     window.openStoreRichman=()=>{throw Error('The carriage flow may not call the original game');};
-  });
+    localStorage.setItem('alliance-carriage:v1:'+window.currentUserProfile.userId+':wu',JSON.stringify({visits:[shopIds[0]]}));
+    localStorage.setItem('alliance-carriage:v1:U'+'b'.repeat(32)+':shu',JSON.stringify({visits:[shopIds[3]]}));
+  },shops.map(shop=>shop.id));
   await page.addStyleTag({url:'/css/alliance-quest.css'});
   await page.addStyleTag({url:'/css/alliance-carriage-route.css'});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
@@ -298,6 +301,13 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   const launch=alliance.locator('[data-trade-city=shu]');
   await launch.waitFor();
   assert.deepEqual(await alliance.locator('.alliance-city-mark small').allTextContents(),Array(3).fill('自由參訪'));
+  const counter=alliance.locator('[data-carriage-visited-stores]');
+  assert.equal(await counter.textContent(),'1');
+  assert.equal(await counter.evaluate(el=>el.previousElementSibling.textContent),'已拜訪店家');
+  await alliance.getByRole('button',{name:'邀約夥伴'}).tap();
+  await alliance.getByRole('heading',{name:'邀約夥伴'}).waitFor();
+  assert.equal(await counter.count(),0);
+  await alliance.getByRole('button',{name:'我的征途'}).tap();
   await launch.tap();
   const scene=page.getByRole('dialog',{name:'馬車商路',exact:true});
   await scene.getByRole('heading',{name:'蜀・成都馬車商路',exact:true}).waitFor();
@@ -345,6 +355,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await finish.tap();
   await scene.getByText('已走訪 1 家店',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await counter.filter({hasText:/^1$/}).waitFor();
   await launch.tap();
   await scene.getByText('已走訪 1 家店',{exact:true}).waitFor();
   await dice.tap();
@@ -356,6 +367,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await finish.tap();
   await scene.getByText('已走訪 2 家店',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await counter.filter({hasText:/^2$/}).waitFor();
   assert.match(await launch.getAttribute('aria-label'),/自由參訪/);
   assert.match(await original.textContent(),/0\/2/);
   assert.deepEqual(visited,[shops[0].id,shops[0].id,shops[1].id]);
@@ -388,6 +400,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     return saved.seed;
   }),'0000000800000009');
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await counter.filter({hasText:/^3$/}).waitFor();
   await launch.tap();
   await scene.getByText('已走訪 3 家店',{exact:true}).waitFor();
   catalogueSize = 0;
@@ -541,7 +554,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
   await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();
   assert.deepEqual(await page.locator('.alliance-step-status').allTextContents(),['已完成','已完成','已完成']);
-  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['3','2','1']);
+  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['3','2','1','0']);
   const buttons = page.locator('.alliance-person-actions button');
   assert.deepEqual(await buttons.allTextContents(),['組織網','情報區','找軍師']);
   assert.ok(await buttons.evaluateAll(items => items.every(button => {
@@ -634,7 +647,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.evaluate(()=>{window.emptyInvites=true;});
   await opener.tap();
   await page.getByText('暫無邀約').waitFor();
-  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['0','0','0']);
+  assert.deepEqual(await page.locator('.alliance-metric dd').allTextContents(),['0','0','0','0']);
   await advisorButton.tap();
   await advisor.getByText('發出第一批邀約',{exact:true}).waitFor();
   await advisor.getByText('整理一項代表性服務',{exact:true}).waitFor();
