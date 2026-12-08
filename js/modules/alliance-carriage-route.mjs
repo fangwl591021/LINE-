@@ -101,17 +101,30 @@ function carriageApiUrl(path,params) {
   return url;
 }
 
+async function requestCarriageJson(url,timeoutMs,{signal,...options}={}) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort',abort,{once:true});
+  const timer = setTimeout(abort,timeoutMs);
+  try {
+    const response = await fetch(url,{credentials:'omit',cache:'no-store',...options,signal:controller.signal});
+    return {ok:response.ok,data:await response.json()};
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort',abort);
+  }
+}
+
 export async function syncVisitedCarriageStores(owner,access) {
   const url = carriageApiUrl('/v1/alliance-quest/carriage-visits');
   async function exchange(visits) {
     const headers = {Authorization:'Bearer '+access};
     if (visits) headers['Content-Type'] = 'application/json';
-    const response = await fetch(url,{
-      method:visits?'POST':'GET',credentials:'omit',cache:'no-store',headers,
-      body:visits?JSON.stringify({visits}):undefined,signal:AbortSignal.timeout(12000)
+    const {ok,data:result} = await requestCarriageJson(url,12000,{
+      method:visits?'POST':'GET',headers,body:visits?JSON.stringify({visits}):undefined
     });
-    const result = await response.json();
-    if (!response.ok || result.uid!==owner || !Array.isArray(result.visits)) throw Error('拜訪紀錄暫時無法同步。');
+    if (!ok || result?.uid!==owner || !Array.isArray(result.visits)) throw Error('拜訪紀錄暫時無法同步。');
     return result.visits;
   }
   let synced = await exchange();
@@ -134,11 +147,11 @@ export async function syncVisitedCarriageStores(owner,access) {
 
 async function catalog(params,signal) {
   const url = carriageApiUrl('/v1/store-shop',params);
-  const response = await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
-  if (!response.ok) throw Error('商城暫時無法讀取。');
-  const json = await response.json();
-  if (json.success!==true) throw Error('商城暫時無法讀取。');
-  return json;
+  try {
+    const {ok,data} = await requestCarriageJson(url,15000,{signal});
+    if (ok && data?.success===true) return data;
+  } catch {}
+  throw Error('商城暫時無法讀取。');
 }
 
 function landmarkFor(stops,step) {
@@ -412,20 +425,17 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const sameSession = () => canRead() && liff.getAccessToken?.()===token;
       try {
         const url = carriageApiUrl('/v1/alliance-quest/store-interest',{shop:stop.shop.id});
-        const response = await fetch(url,{
-          method:'POST',credentials:'omit',
-          headers:{Authorization:'Bearer '+token},
-          signal:AbortSignal.any([request.signal,AbortSignal.timeout(25000)])
+        const {ok,data:result} = await requestCarriageJson(url,25000,{
+          method:'POST',headers:{Authorization:'Bearer '+token},signal:request.signal
         });
-        const result = await response.json();
         if (!sameSession()) return;
-        if (response.ok && result.success===true) {
+        if (ok && result?.success===true) {
           notifiedShops.add(stop.shop.id);
           interest.textContent = '已送出通知';
           interestStatus.textContent = '已透過 LINE 送出興趣通知。';
           return;
         }
-        interestStatus.textContent = result.error || '通知暫時無法確認，請再試一次。';
+        interestStatus.textContent = result?.error || '通知暫時無法確認，請再試一次。';
       } catch {
         if (sameSession()) interestStatus.textContent = '通知暫時無法確認，請再試一次。';
       } finally {

@@ -295,6 +295,8 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(shopIds=>{
+    delete AbortSignal.any;
+    delete AbortSignal.timeout;
     window.currentUserProfile={userId:'U'+'a'.repeat(32)};
     window.liff={isLoggedIn:()=>true,getAccessToken:()=>window.currentUserProfile.userId};
     window.Config={WORKER_URL:location.origin};
