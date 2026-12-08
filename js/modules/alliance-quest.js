@@ -2,7 +2,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
-import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=10';
+import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=11';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -267,6 +267,10 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
       const status = city.querySelector('.alliance-trade-instruction');
       if (!isCurrent()) {
         status.textContent = '請重新登入 LINE 後，再開啟馬車商路。';
+        return;
+      }
+      if (typeof window.createBusinessRichmanDice!=='function') {
+        status.textContent = '骰子尚未載入，請重新開啟點數通。';
         return;
       }
       openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,onVisit:syncVisits});

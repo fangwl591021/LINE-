@@ -305,6 +305,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   },shops.map(shop=>shop.id));
   await page.addStyleTag({url:'/css/alliance-quest.css'});
   await page.addStyleTag({url:'/css/alliance-carriage-route.css'});
+  await page.addScriptTag({url:'/js/modules/business-richman.js'});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   await page.locator('#alliance-quest-entry').tap();
   const alliance=page.getByRole('dialog',{name:'商盟征途'});
@@ -328,7 +329,11 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   const arrival=scene.locator('.carriage-arrival');
   await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
   assert.equal(await scene.locator('.carriage-dot.is-shop').count(),12);
-  assert.equal(await scene.locator('.carriage-controls .carriage-die').count(),2);
+  const cubes = scene.locator('.carriage-controls .br-dice');
+  assert.equal(await cubes.count(),2);
+  assert.deepEqual(await cubes.first().locator('.br-dice-face').evaluateAll(
+    faces=>faces.map(face=>face.querySelectorAll('.br-dot').length)),[1,6,3,4,5,2]);
+  assert.equal(await cubes.first().locator('.br-face-1 .br-dot').evaluate(dot=>getComputedStyle(dot).backgroundColor),'rgb(211, 47, 47)');
   assert.equal(await dice.evaluate(el=>Boolean(el.closest('.carriage-board'))),true);
   assert.equal(await arrival.isVisible(),false);
   assert.equal(await marker.getAttribute('data-heading'),'right');
@@ -336,6 +341,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await marker.locator('.carriage-wagon').evaluate(img=>img.decode());
   const start=await marker.evaluate(img=>img.style.top);
   await dice.tap();
+  assert.equal(await scene.locator('.br-dice.rolling').count(),0);
   assert.notEqual(await marker.evaluate(el=>el.style.top),start);
   assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
   assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
@@ -448,8 +454,17 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
   });
   const rideStartedAt = Date.now();
+  const beforeRoll = await marker.evaluate(el=>[el.style.left,el.style.top]);
   await dice.tap();
+  await scene.getByText('擲骰中…',{exact:true}).waitFor();
+  assert.equal(await scene.locator('.br-dice.rolling').count(),2);
+  assert.equal(await cubes.first().evaluate(el=>getComputedStyle(el).animationName),'brDiceRoll');
+  assert.equal(await cubes.first().evaluate(el=>getComputedStyle(el).animationDuration),'1.1s');
+  assert.deepEqual(await marker.evaluate(el=>[el.style.left,el.style.top]),beforeRoll);
+  assert.equal(await dice.isEnabled(),false);
   await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
+  assert.equal(await scene.locator('.br-dice.rolling').count(),0);
+  assert.equal(await scene.getByRole('img',{name:'3 加 4 點'}).isVisible(),true);
   assert.equal(await arrival.isVisible(),false);
   assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
   await enter.waitFor();
@@ -485,6 +500,14 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   assert.equal(await marker.locator('.carriage-wagon-axial').evaluate(el=>getComputedStyle(el).visibility),'visible');
   assert.ok(Math.abs(await marker.evaluate(el=>parseFloat(el.style.getPropertyValue('--carriage-turn'))))<6,
     'the south-facing carriage stays aligned on the straight left lane');
+  const wuKey='alliance-carriage:v1:U'+'a'.repeat(32)+':wu';
+  await dice.tap();
+  await scene.getByText('擲骰中…',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await alliance.locator('[data-trade-city=wu]').tap();
+  await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,wuKey),25);
+  assert.equal(await scene.locator('.br-dice.rolling').count(),0);
 
   const second = await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
   await second.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
