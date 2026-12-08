@@ -303,8 +303,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   const finish=page.getByRole('button',{name:'點亮魏旗並回商盟地圖',exact:true});
   await page.getByText('店家商品',{exact:false}).waitFor();
   await finish.tap();
-  await launch.waitFor();
-  assert.match(await launch.innerText(),/已點亮 魏旗/);
+  await alliance.getByRole('button',{name:/已點亮 魏旗/}).waitFor();
   assert.match(await original.innerText(),/0\/2/);
   assert.deepEqual(visited,shops.map(shop=>shop.id));
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);

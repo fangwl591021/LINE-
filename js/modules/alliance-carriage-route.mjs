@@ -12,6 +12,7 @@ const DESTINATIONS = [
 ];
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE = new URL('../../assets/alliance-carriage-token-v1.webp',import.meta.url).href;
+const PIPS = [[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
 const memory = new Map();
 let active;
 
@@ -104,6 +105,14 @@ export function openAllianceCarriage({parent,opener,owner,isCurrent,onReturn}) {
   status.setAttribute('role','status');
   const controls = element('div','','carriage-actions');
   const dice = element('span','','carriage-dice');
+  const diceFaces = Array.from({length:2},()=>{
+    const die = element('span','','carriage-die');
+    die.setAttribute('aria-hidden','true');
+    for (let pip=0; pip<9; pip++) die.append(element('span'));
+    dice.append(die);
+    return die;
+  });
+  dice.setAttribute('role','img');
   const roll = button('擲骰前進',advance,'carriage-primary');
   const visit = button('走訪店家',()=>void browse(currentStop()),'carriage-primary');
   const retry = button('重新載入店家',()=>void select(city));
@@ -122,7 +131,8 @@ export function openAllianceCarriage({parent,opener,owner,isCurrent,onReturn}) {
     title.textContent = city.name+'馬車商路';
     progress.textContent = finished ? city.flag+'已點亮' : '已走訪 '+count+'／'+TRADE_VISIT_GOAL+' 家店';
     progress.classList.toggle('is-lit',finished);
-    dice.textContent = state.dice.map(n=>'⚀⚁⚂⚃⚄⚅'[n-1]).join(' ');
+    diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
+      pip.classList.toggle('is-pip',PIPS[state.dice[i]-1].includes(index))));
     dice.setAttribute('aria-label',state.dice.join(' 加 ')+' 點');
     roll.disabled = moving || finished || stops.length<TRADE_VISIT_GOAL;
     visit.hidden = !stop || moving || finished || state.visits.includes(stop.shop.id);
