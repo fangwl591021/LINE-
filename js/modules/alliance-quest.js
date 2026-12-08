@@ -2,7 +2,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
-import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-route.mjs?v=5';
+import { carriageVisitCount, openAllianceCarriage } from './alliance-carriage-route.mjs?v=6';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');

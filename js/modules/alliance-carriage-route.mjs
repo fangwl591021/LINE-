@@ -321,7 +321,9 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     header.append(button('‹ 返回商路',()=>shop.close()),shopTitle);
     const body = element('div','載入店面中…','carriage-store-body');
     const shopFoot = element('footer','','carriage-footer');
-    const done = button(state.visits.length+1===TRADE_VISIT_GOAL ? '點亮'+city.flag+'並回商盟地圖' : '完成走訪',()=>{
+    const visitHint = element('p','走訪兩家後點亮'+city.flag+'，並返回商盟地圖。','carriage-visit-hint');
+    visitHint.id = 'carriage-visit-hint';
+    const done = button('完成走訪',()=>{
       if (!canRead() || done.disabled) return;
       done.disabled = true;
       const recorded = stateFor(owner,city.id).visits;
@@ -338,7 +340,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       }
     },'carriage-primary');
     done.disabled = true;
-    shopFoot.append(done);
+    done.setAttribute('aria-describedby',visitHint.id);
+    shopFoot.append(visitHint,done);
     shop.append(header,body,shopFoot);
     const canRead = () => current() && shop.open;
     shop.addEventListener('close',()=>{

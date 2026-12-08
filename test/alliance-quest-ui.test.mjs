@@ -312,7 +312,8 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
   await enter.tap();
   await page.getByText('店家商品',{exact:false}).waitFor();
-  await page.getByRole('button',{name:'完成走訪',exact:true}).tap();
+  const finish=page.locator('.carriage-store footer').getByRole('button',{name:'完成走訪',exact:true});
+  await finish.tap();
   await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
   await launch.tap();
@@ -320,8 +321,9 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await dice.tap();
   await arrival.getByText('馬車測試店 2',{exact:true}).waitFor();
   await enter.tap();
-  const finish=page.getByRole('button',{name:'點亮蜀旗並回商盟地圖',exact:true});
   await page.getByText('店家商品',{exact:false}).waitFor();
+  assert.equal(await finish.getAttribute('aria-describedby'),'carriage-visit-hint');
+  await page.getByText('走訪兩家後點亮蜀旗，並返回商盟地圖。',{exact:true}).waitFor();
   await finish.tap();
   await alliance.getByText('馬車商路已點亮蜀旗',{exact:true}).waitFor();
   assert.match(await launch.getAttribute('aria-label'),/已點亮蜀旗/);
