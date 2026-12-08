@@ -6,6 +6,7 @@ import { ADMIN_ROLES, FULL_ROLES, retailRoleSql } from '../js/modules/store-coop
 import { isStoreId } from '../js/modules/store-public-link.mjs';
 import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
 import { readAllianceLineAudience } from './alliance-line-audience.mjs';
+import { CARRIAGE_VISITS_PATH, handleCarriageVisits } from './alliance-carriage-visits.mjs';
 
 const PATH = '/v1/alliance-quest';
 const AUDIENCE_PATH = PATH+'/line-audience';
@@ -201,6 +202,7 @@ async function carriageStoreInterest(request, url, env, fetcher) {
 
 export async function handleAllianceQuest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
+  if (url.pathname === CARRIAGE_VISITS_PATH) return handleCarriageVisits(request,url,env,fetcher,verifiedProfile);
   if (url.pathname === STORE_INTEREST_PATH) return carriageStoreInterest(request,url,env,fetcher);
   if (url.pathname === ALLIANCE_EVENT_SEARCH_PATH) return handleAllianceEventSearch(request,env,fetcher,verifiedProfile);
   if (url.pathname === AUDIENCE_PATH) return audienceResponse(request,env,fetcher);

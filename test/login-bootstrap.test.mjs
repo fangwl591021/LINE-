@@ -478,7 +478,7 @@ test('inbox badge requests merge while pending and retain existing throttling af
     updateTitleUnread: unread => f.calls.push(['title-unread', unread]),
     fetchAPI: async (...args) => { f.calls.push(['api', ...args]); return { unread: 3 }; }
   });
-  vm.runInContext(block(inboxSource, 'window.refreshInboxBadge =', 'function renderEmpty('), f.context);
+  vm.runInContext(block(inboxSource, "let inboxBadgeOwner =", 'function renderEmpty('), f.context);
   await f.context.refreshInboxBadge();
   await f.context.refreshInboxBadge({ notify: true });
   assert(!f.calls.some(call => call[0] === 'api'));
@@ -491,6 +491,19 @@ test('inbox badge requests merge while pending and retain existing throttling af
   assert.equal(f.node('inbox-unread-badge').textContent, '3');
   await f.context.refreshInboxBadge();
   assert.equal(f.calls.filter(call => call[0] === 'api').length, 1);
+  f.context.setInboxPrivateUnread(actor,4);
+  assert.equal(f.node('inbox-unread-badge').textContent,'7');
+  assert.match(f.node('inbox-private-unread').textContent,/4 則未讀私訊/);
+  f.context.setInboxPrivateUnread(actor,0);
+  assert.equal(f.node('inbox-unread-badge').textContent,'3');
+  f.context.fetchAPI = async()=>({unread:0});
+  await f.context.refreshInboxBadge({force:true});
+  assert.equal(f.node('inbox-unread-badge').classList.contains('hidden'),true);
+  f.context.setInboxPrivateUnread(actor,1);
+  assert.equal(f.node('inbox-unread-badge').textContent,'1');
+  f.context.currentUserProfile = { userId:'U'+'b'.repeat(32) };
+  await f.context.refreshInboxBadge();
+  assert.equal(f.node('inbox-unread-badge').classList.contains('hidden'),true);
 });
 
 test('exchange-entry refresh merges while preserving the existing role and UI decisions', async () => {

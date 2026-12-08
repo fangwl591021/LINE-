@@ -248,6 +248,16 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   const notices = [];
   let failFirst = true;
   let catalogueSize = shops.length;
+  const sharedVisits = new Map();
+  const syncRoute = route=>{
+    const request = route.request(), owner = request.headers().authorization.slice('Bearer '.length);
+    const records = sharedVisits.get(owner) || new Map();
+    if (request.method()==='POST') {
+      for (const visit of request.postDataJSON().visits) records.set(visit.join(':'),visit);
+      sharedVisits.set(owner,records);
+    }
+    return route.fulfill({json:{uid:owner,visits:[...records.values()]}});
+  };
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
     body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry}));
   await serveMusicFiles(page);
@@ -260,6 +270,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     name:'馬車測試會員',referrals:0,fullReferrals:0,creditedDeals:0},
     items:[{name:'邀約夥伴',referrals:0,fullReferrals:0,creditedDeals:0}],nextPage:null}}));
   await page.route('**/v1/alliance-quest/*',route=>route.fulfill({json:{followers:10,items:[]}}));
+  await page.route('**/v1/alliance-quest/carriage-visits',syncRoute);
   await page.route('**/v1/alliance-quest/store-interest?**',route=>{
     const request=route.request();
     assert.equal(request.method(),'POST');
@@ -436,11 +447,13 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     ]));
     track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
   });
+  const rideStartedAt = Date.now();
   await dice.tap();
   await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
   assert.equal(await arrival.isVisible(),false);
   assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
   await enter.waitFor();
+  assert.ok(Date.now()-rideStartedAt>=1350,'the seven-step carriage ride allows time to see the motion');
   const frames=await page.evaluate(()=>window.rideFrames);
   assert.ok(new Set(frames.map(([x,y])=>x+','+y)).size>15,'the cart moves continuously between route points');
   assert.deepEqual(new Set(frames.map(frame=>frame[2]).filter(cel=>cel!=='0%')),new Set(['25%','50%','75%','100%']));
@@ -472,6 +485,28 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   assert.equal(await marker.locator('.carriage-wagon-axial').evaluate(el=>getComputedStyle(el).visibility),'visible');
   assert.ok(Math.abs(await marker.evaluate(el=>parseFloat(el.style.getPropertyValue('--carriage-turn'))))<6,
     'the south-facing carriage stays aligned on the straight left lane');
+
+  const second = await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
+  await second.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
+    body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry}));
+  await serveMusicFiles(second);
+  await second.route('**/v1/alliance-quest',route=>route.fulfill({json:{self:{
+    name:'同一會員在電腦登入',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null}}));
+  await second.route('**/v1/alliance-quest/carriage-visits',syncRoute);
+  await second.goto('https://fixture.test/');
+  await second.evaluate(()=>{
+    window.currentUserProfile={userId:'U'+'a'.repeat(32)};
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=>window.currentUserProfile.userId};
+    window.Config={WORKER_URL:location.origin};
+  });
+  assert.equal(await second.evaluate(()=>Object.keys(localStorage).length),0);
+  await second.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
+  await second.locator('#alliance-quest-entry').click();
+  await second.locator('[data-carriage-visited-stores]').filter({hasText:/^3$/}).waitFor();
+  assert.deepEqual(await second.evaluate(()=>{
+    const city = id=>JSON.parse(localStorage.getItem('alliance-carriage:v1:'+window.currentUserProfile.userId+':'+id)).visits.length;
+    return [city('shu'),city('wu')];
+  }),[3,1]);
 });
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {

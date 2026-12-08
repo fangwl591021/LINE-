@@ -11,11 +11,12 @@
     let owner='',token='',base='';
     try{owner=String(window.currentUserProfile?.userId||'');token=window.liff?.isLoggedIn?.()?String(window.liff.getAccessToken?.()||''):'';base=String(window.Config?.WORKER_URL||window.WORKER_URL||'').replace(/\/+$/,'');const url=new URL(base);if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)base='';}catch{base='';}
     const homeVisible=window.currentPage==='home'&&!!home&&!home.classList.contains('hidden');
+    const inboxVisible=window.currentPage==='inbox'&&!document.getElementById('page-inbox')?.classList.contains('hidden');
     const allianceButton=alliance?.dialog.querySelector('[data-alliance-unread-button]');
     const allianceCurrent=!!allianceButton&&alliance.dialog.open&&alliance.owner===owner&&alliance.token===token;
     return {owner,token,base,button,badge,allianceButton,allianceCurrent,
       allowed:!!button&&!button.classList.contains('hidden'),
-      visible:!suspended&&!document.hidden&&(homeVisible||allianceCurrent)};
+      visible:!suspended&&!document.hidden&&(homeVisible||inboxVisible||allianceCurrent)};
   }
   const same=(a,b)=>!!a&&a.owner===b.owner&&a.token===b.token&&a.base===b.base&&a.button===b.button&&a.badge===b.badge;
   const eligible=s=>s.visible&&s.allowed&&s.owner&&s.token&&s.base&&s.badge;
@@ -34,6 +35,7 @@
     lastUnread=null;
     if(s?.badge){s.badge.textContent='';s.badge.classList.add('hidden');s.badge.removeAttribute('title');}
     if(s?.button){s.button.setAttribute('aria-label',label);s.button.removeAttribute('data-unread-stale');s.button.removeAttribute('title');}
+    if(s?.owner)window.setInboxPrivateUnread?.(s.owner,0);
     updateAlliance(state());
   }
   function stop(){epoch++;clearTimeout(poll);poll=null;const old=flight;flight=null;old?.controller.abort();again=false;}
@@ -52,6 +54,7 @@
       if(!Number.isSafeInteger(result.unread)||result.unread<0)throw Error('未讀數資料不完整');
       const count=result.unread;
       lastUnread=count;
+      window.setInboxPrivateUnread?.(captured.owner,count);
       captured.badge.textContent=badgeText(count);captured.badge.classList.toggle('hidden',count===0);
       captured.badge.title=`未讀私訊 ${count} 則`;captured.button.setAttribute('aria-label',count?`${label}，未讀私訊 ${count} 則`:label);captured.button.removeAttribute('data-unread-stale');captured.button.removeAttribute('title');
       updateAlliance(state());
