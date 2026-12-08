@@ -54,8 +54,8 @@ function save(owner,city,state) {
   try { localStorage.setItem(key,JSON.stringify(copy)); } catch {}
 }
 
-export function completedCarriageCities(owner) {
-  return TRADE_CITIES.filter(city=>stateFor(owner,city.id).visits.length===TRADE_VISIT_GOAL);
+export function carriageVisitCount(owner,cityId) {
+  return owner ? stateFor(owner,cityId).visits.length : 0;
 }
 
 async function catalog(params,signal) {
@@ -75,7 +75,7 @@ function landmarkFor(stops,step) {
   return stops.reduce((closest,stop)=>distance(stop)<distance(closest)?stop:closest,stops[0]);
 }
 
-export function openAllianceCarriage({parent,opener,owner,isCurrent,onReturn}) {
+export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onReturn}) {
   if (active?.open || !isCurrent()) return;
   const scene = active = element('dialog','','carriage-dialog');
   const life = new AbortController();
@@ -121,7 +121,8 @@ export function openAllianceCarriage({parent,opener,owner,isCurrent,onReturn}) {
   const main = element('div','','carriage-scroll');
   main.append(cities,progress,board);
   scene.append(head,main,foot);
-  let city = TRADE_CITIES[0], state, stops = [], loading, moving = false, generation = 0, shopDialog, completed;
+  let city = TRADE_CITIES.find(route=>route.id===cityId) ?? TRADE_CITIES[0];
+  let state, stops = [], loading, moving = false, generation = 0, shopDialog, completed;
   const current = () => scene.open && parent.open && isCurrent();
   const currentStop = () => state?.arrived ? landmarkFor(stops,state.step) : undefined;
 
@@ -138,7 +139,7 @@ export function openAllianceCarriage({parent,opener,owner,isCurrent,onReturn}) {
     visit.hidden = !stop || moving || finished || state.visits.includes(stop.shop.id);
     for (const tab of cities.children) {
       const selected = tab.dataset.city===city.id;
-      const done = stateFor(owner,tab.dataset.city).visits.length===TRADE_VISIT_GOAL;
+      const done = carriageVisitCount(owner,tab.dataset.city)===TRADE_VISIT_GOAL;
       tab.classList.toggle('is-lit',done);
       tab.setAttribute('aria-label',tab.textContent+(done?'，已點亮城旗':''));
       tab.setAttribute('aria-pressed',String(selected));
