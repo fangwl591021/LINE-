@@ -309,11 +309,19 @@
       const scoped=selectedManagementShop&&/^\/(?:manage|store|product|product-ocr)(?:\?|$)/.test(path);
       const salesScope=selectedManagementShop&&/^\/sales(?:\?|$)/.test(path);
       const target=path+(scoped?(path.includes('?')?'&':'?')+'shop='+encodeURIComponent(selectedManagementShop):salesScope?(path.includes('?')?'&':'?')+'managed_shop='+encodeURIComponent(selectedManagementShop):'');
-      const response=await fetch(`${base}/v1/store-shop${target}`,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(reviewing?65000:path==='/polish-intro'?30000:15000)});
-      const result=await response.json();
-      if(!storefrontActive())throw new Error('登入或頁面已變更');
-      if(!response.ok||!result.success){const error=new Error(result.error||'商城操作失敗');error.code=result.code;error.status=response.status;error.review=result.review;throw error;}
-      return result;
+      const timeout=reviewing?65000:path==='/polish-intro'?30000:15000;
+      const fallback=typeof AbortSignal.timeout==='function'?null:new AbortController();
+      const signal=fallback?fallback.signal:AbortSignal.timeout(timeout);
+      const timer=fallback?setTimeout(()=>fallback.abort(new DOMException('商城連線逾時','TimeoutError')),timeout):null;
+      try {
+        const response=await fetch(`${base}/v1/store-shop${target}`,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined,signal});
+        const result=await response.json();
+        if(!storefrontActive())throw new Error('登入或頁面已變更');
+        if(!response.ok||!result.success){const error=new Error(result.error||'商城操作失敗');error.code=result.code;error.status=response.status;error.review=result.review;throw error;}
+        return result;
+      } finally {
+        if(timer!==null)clearTimeout(timer);
+      }
     }
     function shopLink(id) {
       if (window.StoreInviteRoute?.buildPublicUrl) return window.StoreInviteRoute.buildPublicUrl(id, sourceParams());

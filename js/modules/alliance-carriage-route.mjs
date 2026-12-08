@@ -460,8 +460,34 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     shopFoot.append(visitHint,actions,interestStatus);
     shop.append(header,body,shopFoot);
     const canRead = () => current() && shop.open;
+    let catalogueDialog;
+    async function openCatalogue(opener,productId='') {
+      if (!canRead() || catalogueDialog?.open) return;
+      const popup = catalogueDialog = element('dialog','','carriage-dialog');
+      const title = productId ? '商品詳情' : '店內商品';
+      popup.setAttribute('aria-label',title);
+      const popupHeader = element('header','','carriage-header');
+      popupHeader.append(button('‹ 返回店面',()=>popup.close()),element('h2',title));
+      const host = element('div','','carriage-catalogue-body');
+      popup.append(popupHeader,host);
+      popup.addEventListener('close',()=>{
+        popup.remove();
+        if (catalogueDialog!==popup) return;
+        catalogueDialog = null;
+        if (canRead()) opener.focus({preventScroll:true});
+      },{once:true});
+      shop.append(popup);
+      popup.showModal();
+      const isCurrent = () => canRead() && popup.open;
+      try {
+        await window.mountStorefrontPopup(host,stop.shop.id,isCurrent,productId);
+      } catch {
+        if (isCurrent()) host.textContent = '商城暫時無法載入，請返回店面再試。';
+      }
+    }
     shop.addEventListener('close',()=>{
       request.abort();
+      if (catalogueDialog?.open) catalogueDialog.close();
       shop.remove();
       if (shopDialog===shop) shopDialog = null;
       if (current() && returnFocus?.isConnected && !returnFocus.disabled && !returnFocus.hidden) returnFocus.focus({preventScroll:true});
@@ -485,15 +511,23 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       body.replaceChildren();
       if (photo.hasAttribute('src')) body.append(photo);
       if (data.description) body.append(element('p',data.description));
-      if (Array.isArray(result.products) && result.products.length) {
+      const products = Array.isArray(result.products)
+        ? result.products.filter(product=>typeof product?.id==='string' && /^[A-Za-z0-9-]{1,80}$/.test(product.id))
+        : [];
+      if (products.length) {
         const list = element('ul','','carriage-products');
-        for (const product of result.products) {
-          const item = element('li',product.title);
-          if (Number.isSafeInteger(product.price_cents)) item.append(element('strong','NT$ '+(product.price_cents/100).toLocaleString('zh-TW')));
+        for (const product of products) {
+          const item = element('li');
+          const viewProduct = button('',event=>void openCatalogue(event.currentTarget,product.id));
+          viewProduct.append(element('span',product.title));
+          if (Number.isSafeInteger(product.price_cents)) viewProduct.append(element('strong','NT$ '+(product.price_cents/100).toLocaleString('zh-TW')));
+          viewProduct.append(element('span','查看商品','carriage-product-action'));
+          item.append(viewProduct);
           list.append(item);
         }
         body.append(element('h3','商品與服務'),list);
-      } else if (!data.description) body.append(element('p','這家店目前沒有展示商品。'));
+        if (result.product_next) body.append(button('查看全部商品',event=>void openCatalogue(event.currentTarget)));
+      } else body.append(element('p','這家店目前沒有上架商品。'));
       done.disabled = false;
       interest.disabled = notifiedShops.has(stop.shop.id);
       if (interest.disabled) interest.textContent = '已送出通知';
