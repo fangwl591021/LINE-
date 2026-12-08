@@ -294,6 +294,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.equal(await scene.locator('.carriage-controls .carriage-die').count(),2);
   assert.equal(await dice.evaluate(el=>Boolean(el.closest('.carriage-board'))),true);
   assert.equal(await arrival.isVisible(),false);
+  assert.equal(await marker.getAttribute('data-heading'),'right');
   assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
   await marker.locator('.carriage-wagon').evaluate(img=>img.decode());
   const start=await marker.evaluate(img=>img.style.top);
@@ -302,6 +303,8 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
   assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
   await arrival.getByText('馬車測試店 1',{exact:true}).waitFor();
+  assert.equal(await marker.getAttribute('data-heading'),'up');
+  assert.match(await marker.locator('.carriage-horse').evaluate(el=>getComputedStyle(el).backgroundImage),/horse-axial-v1/);
   await enter.tap();
   await page.getByText('商城暫時無法讀取。',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
@@ -369,6 +372,19 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,weiKey),4);
   await arrival.getByText('馬車測試店 6',{exact:true}).waitFor();
   assert.equal(await scene.locator('.carriage-dot.is-current').evaluate(el=>el.style.top),'70.3%');
+  assert.equal(await marker.getAttribute('data-heading'),'right');
+
+  await page.evaluate(()=>{
+    const key='alliance-carriage:v1:'+window.currentUserProfile.userId+':wu';
+    const saved=JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key,JSON.stringify({...saved,step:25}));
+  });
+  await scene.getByRole('button',{name:'吳・建業',exact:true}).tap();
+  assert.equal(await marker.getAttribute('data-heading'),'down');
+  assert.equal(await marker.locator('.carriage-horse').evaluate(el=>getComputedStyle(el).backgroundPositionY),'100%');
+  assert.equal(await marker.locator('.carriage-wagon-axial').evaluate(el=>getComputedStyle(el).visibility),'visible');
+  assert.ok(Math.abs(await marker.evaluate(el=>parseFloat(el.style.getPropertyValue('--carriage-turn'))))<6,
+    'the south-facing carriage stays aligned on the straight left lane');
 });
 
 test('phone waterfall switches members and chapters, returns focus, and discards other-account data', {skip:!playwright}, async t => {
