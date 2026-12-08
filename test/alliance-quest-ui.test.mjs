@@ -322,6 +322,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   },shops.map(shop=>shop.id));
   await page.addStyleTag({url:'/css/alliance-quest.css'});
   await page.addStyleTag({url:'/css/alliance-carriage-route.css'});
+  await page.addScriptTag({url:'/js/modules/business-richman.js'});
   await page.addScriptTag({url:'/js/modules/store-shop-entry.js'});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   await page.locator('#alliance-quest-entry').tap();
@@ -346,7 +347,12 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   const arrival=scene.locator('.carriage-arrival');
   await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
   assert.equal(await scene.locator('.carriage-dot.is-shop').count(),12);
-  assert.equal(await scene.locator('.carriage-controls .carriage-die').count(),2);
+  const cubes = scene.locator('.carriage-controls .br-dice');
+  assert.equal(await cubes.count(),2);
+  assert.equal(await cubes.locator('.br-dice-face').count(),12);
+  assert.equal(await cubes.first().evaluate(el=>getComputedStyle(el).transformStyle),'preserve-3d');
+  assert.equal(await cubes.first().locator('.br-face-5 .br-dot').count(),5);
+  assert.match(await cubes.first().locator('.br-face-5').evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
   assert.equal(await dice.evaluate(el=>Boolean(el.closest('.carriage-board'))),true);
   assert.equal(await arrival.isVisible(),false);
   assert.equal(await marker.getAttribute('data-heading'),'right');
@@ -355,6 +361,8 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   const start=await marker.evaluate(img=>img.style.top);
   await dice.tap();
   assert.equal(await scene.getByRole('img',{name:'3 加 4 點'}).isVisible(),true);
+  assert.equal(await scene.locator('.br-dice-total').textContent(),'3 + 4 = 7 點');
+  assert.equal(await scene.locator('.br-dice.rolling').count(),0);
   assert.notEqual(await marker.evaluate(el=>el.style.top),start);
   assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
   assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
@@ -492,25 +500,20 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     ]));
     track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
   });
-  await scene.locator('.carriage-dice').evaluate(el=>{
-    let tick = 0;
-    Math.random = ()=>(tick++%6)/6;
-    window.diceFrames = [];
-    new MutationObserver(()=>window.diceFrames.push(Array.from(el.children,die=>die.querySelectorAll('.is-pip').length)))
-      .observe(el,{subtree:true,attributes:true,attributeFilter:['class']});
-  });
   const beforeRoll = await marker.evaluate(el=>[el.style.left,el.style.top]);
   const rollStartedAt = Date.now();
   await dice.tap();
   await scene.getByText('擲骰中…',{exact:true}).waitFor();
   assert.deepEqual(await marker.evaluate(el=>[el.style.left,el.style.top]),beforeRoll);
   assert.equal(await dice.isEnabled(),false);
+  assert.equal(await scene.locator('.br-dice.rolling').count(),2);
+  assert.equal(await cubes.first().evaluate(el=>getComputedStyle(el).animationName),'brDiceRoll');
+  await scene.getByText('3 + 4 = 7 點',{exact:true}).waitFor();
+  assert.deepEqual(await cubes.evaluateAll(dice=>dice.map(el=>el.style.transform)),[
+    'rotateX(0deg) rotateY(-90deg)','rotateX(0deg) rotateY(90deg)'
+  ]);
   await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
-  assert.ok(Date.now()-rollStartedAt>=1160,'the first Richman animation allows about 1.28 seconds for sixteen frames');
-  const diceFrames=await page.evaluate(()=>window.diceFrames);
-  assert.ok(diceFrames.length>=15);
-  assert.ok(new Set(diceFrames.map(String)).size>=3);
-  assert.deepEqual(diceFrames.at(-1),[3,4]);
+  assert.ok(Date.now()-rollStartedAt>=1050,'the carriage waits for the original dice to finish rolling');
   const rideStartedAt = Date.now();
   assert.equal(await arrival.isVisible(),false);
   assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
