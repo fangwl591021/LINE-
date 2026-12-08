@@ -1,15 +1,12 @@
 import { TRADE_CITIES, TRADE_VISIT_GOAL } from './alliance-trade-routes.mjs?v=1';
 
 const ROUTE = [
-  [29,89.4],[34.5,86.8],[39.8,83.4],[42.2,80],[39.9,77.2],[38.1,74.3],[42,71.2],[47,68.1],
-  [51,65.8],[50,63.5],[45.6,61.1],[39.9,59.4],[35.2,57.6],[34.6,54.9],[39.2,52.3],[45.6,50.2],
-  [49.7,47.7],[54.8,45.8],[59.8,45.8],[65.2,46],[67.8,42.5],[68.4,39.4],[64.7,36.2],[59.6,34],
-  [53.7,32.9],[46.4,32],[40.2,30.6],[36.8,28.5],[37.4,26.5],[41,24.8],[46.9,23.4]
+  [31,69.4],[38,70],[45,70.1],[52,70.1],[59,70.3],[66,69.8],[73,68.3],[77.1,64.3],
+  [78.2,59],[78,53.3],[77.4,47.8],[76.8,42.4],[76.2,36.6],[75.4,31.3],[71.4,26.4],[65.3,23.5],
+  [58.4,22.6],[51.4,22.4],[44.4,22.4],[37.5,22.4],[30.5,23.1],[24.2,26],[20.8,30.8],[20.1,36.3],
+  [19.7,42],[19.5,47.8],[19.2,53.4],[19.3,59.2],[20.8,64.6],[24.8,68.1],[28,69]
 ];
-const DESTINATIONS = [
-  {step:6,x:84,y:69}, {step:12,x:17,y:48}, {step:19,x:83,y:36},
-  {step:24,x:57,y:23}, {step:27,x:16,y:18}
-];
+const SHOP_STEPS = [7,14,21,28,0,5,10,12,16,18,24,26];
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const WAGON = new URL('../../assets/alliance-carriage-wagon-v2.webp',import.meta.url).href;
 const WHEEL = new URL('../../assets/alliance-carriage-wheel-v2.webp',import.meta.url).href;
@@ -36,22 +33,7 @@ const point = (el,[x,y]) => { el.style.left = x+'%'; el.style.top = y+'%'; };
 const keyFor = (owner,city) => 'alliance-carriage:v1:'+owner+':'+city;
 const carriageScale = y => 0.73+y*0.003;
 
-function planRide({step,direction},count) {
-  const legs = [[step]];
-  let leg = legs[0];
-  for (let n=0; n<count; n++) {
-    if (!ROUTE[step+direction]) {
-      direction *= -1;
-      if (leg.length>1) {
-        leg = [step];
-        legs.push(leg);
-      }
-    }
-    step += direction;
-    leg.push(step);
-  }
-  return {step,direction,legs};
-}
+const routeIndex = step => (step+ROUTE.length)%ROUTE.length;
 
 function curveCoordinate(before,from,to,after,t) {
   // Catmull–Rom passes through the original route points and rounds the bends between them.
@@ -60,12 +42,11 @@ function curveCoordinate(before,from,to,after,t) {
   return from + t*(startSlope+t*(3*(to-from)-2*startSlope-endSlope+t*(2*(from-to)+startSlope+endSlope)));
 }
 
-function sampleRoad(leg) {
-  const path = [{point:ROUTE[leg[0]],length:0}];
-  const direction = Math.sign(leg[1]-leg[0]);
-  for (const index of leg.slice(1)) {
-    const from = ROUTE[index-direction], to = ROUTE[index];
-    const before = ROUTE[index-2*direction] ?? from, after = ROUTE[index+direction] ?? to;
+function sampleRoad(ride,direction) {
+  const path = [{point:ROUTE[ride[0]],length:0}];
+  for (const index of ride.slice(1)) {
+    const from = ROUTE[routeIndex(index-direction)], to = ROUTE[index];
+    const before = ROUTE[routeIndex(index-2*direction)], after = ROUTE[routeIndex(index+direction)];
     for (let sample=1; sample<=8; sample++) {
       const t = sample/8;
       const next = from.map((value,axis)=>curveCoordinate(before[axis],value,to[axis],after[axis],t));
@@ -88,7 +69,7 @@ function stateFor(owner,city) {
     direction:saved?.direction===-1 ? -1 : 1,
     dice:Array.isArray(saved?.dice) && saved.dice.length===2 && saved.dice.every(n=>Number.isInteger(n)&&n>=1&&n<=6) ? saved.dice : [1,1],
     visits:[...new Set((Array.isArray(saved?.visits)?saved.visits:[]).filter(id=>typeof id==='string'&&UUID.test(id)))].slice(0,TRADE_VISIT_GOAL),
-    arrived:Boolean(saved?.arrived)
+    stopId:typeof saved?.stopId==='string' && UUID.test(saved.stopId) ? saved.stopId : ''
   };
 }
 
@@ -115,7 +96,7 @@ async function catalog(params,signal) {
 }
 
 function landmarkFor(stops,step) {
-  const distance = x => Math.abs(x.step-step);
+  const distance = stop => Math.min(routeIndex(stop.step-step),routeIndex(step-stop.step));
   return stops.reduce((closest,stop)=>distance(stop)<distance(closest)?stop:closest,stops[0]);
 }
 
@@ -155,12 +136,10 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     board.append(dot);
     return dot;
   });
-  const pins = element('div','','carriage-pins');
-  board.append(pins,marker);
   const foot = element('footer','','carriage-footer');
   const status = element('p','','carriage-status');
   status.setAttribute('role','status');
-  const controls = element('div','','carriage-actions');
+  const controls = element('div','','carriage-controls');
   const dice = element('span','','carriage-dice');
   const diceFaces = Array.from({length:2},()=>{
     const die = element('span','','carriage-die');
@@ -170,11 +149,17 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     return die;
   });
   dice.setAttribute('role','img');
-  const roll = button('擲骰前進',advance,'carriage-primary');
-  const visit = button('走訪店家',()=>void browse(currentStop()),'carriage-primary');
+  const roll = button('擲骰前進',advance,'carriage-roll');
+  const arrival = element('aside','','carriage-arrival');
+  arrival.hidden = true;
+  const shopName = element('p','','carriage-arrival-name');
+  shopName.setAttribute('aria-live','polite');
+  const visit = button('進入店家',()=>void browse(currentStop()),'carriage-primary');
+  arrival.append(shopName,visit);
   const retry = button('重新載入店家',()=>void select(city));
-  controls.append(dice,roll,visit,retry);
-  foot.append(status,controls);
+  controls.append(dice,roll);
+  board.append(marker,controls,arrival);
+  foot.append(status,retry);
   const main = element('div','','carriage-scroll');
   main.append(cities,progress,board);
   scene.append(head,main,foot);
@@ -182,7 +167,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   let state, stops = [], loading, moving = false, generation = 0, shopDialog, completed;
   let facing = 1, wheelAngle = 0;
   const current = () => scene.open && parent.open && isCurrent();
-  const currentStop = () => state?.arrived ? landmarkFor(stops,state.step) : undefined;
+  const currentStop = () => stops.find(stop=>stop.shop.id===state?.stopId);
 
   function paint() {
     const count = state.visits.length, finished = count===TRADE_VISIT_GOAL;
@@ -194,7 +179,11 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       pip.classList.toggle('is-pip',PIPS[state.dice[i]-1].includes(index))));
     dice.setAttribute('aria-label',state.dice.join(' 加 ')+' 點');
     roll.disabled = moving || finished || stops.length<TRADE_VISIT_GOAL;
-    visit.hidden = !stop || moving || finished || state.visits.includes(stop.shop.id);
+    const canEnter = Boolean(stop && !moving && !finished && !state.visits.includes(stop.shop.id));
+    arrival.hidden = !canEnter;
+    shopName.textContent = canEnter ? stop.shop.name : '';
+    for (const dot of dots) dot.classList.remove('is-shop');
+    for (const stop of stops) dots[stop.step].classList.add('is-shop');
     for (const tab of cities.children) {
       const selected = tab.dataset.city===city.id;
       const done = carriageVisitCount(owner,tab.dataset.city)===TRADE_VISIT_GOAL;
@@ -206,13 +195,6 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     placeCarriage(ROUTE[state.step]);
     if (!moving) horse.style.backgroundPositionX = '0%';
     dots.forEach((dot,index)=>dot.classList.toggle('is-current',index===state.step));
-    for (const pin of pins.children) {
-      const reached = stop?.shop.id===pin.dataset.shop;
-      const done = state.visits.includes(pin.dataset.shop);
-      pin.disabled = !reached || moving || done || finished;
-      pin.classList.toggle('is-here',reached);
-      pin.classList.toggle('is-visited',done);
-    }
   }
 
   function placeCarriage(position,lift=0) {
@@ -223,8 +205,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   }
 
   function faceTowardStep(step,direction,arrived) {
-    const beside = ROUTE[step+(arrived ? -direction : direction)];
-    if (!beside) return;
+    const beside = ROUTE[routeIndex(step+(arrived ? -direction : direction))];
     const dx = (beside[0]-ROUTE[step][0])*(arrived ? -1 : 1);
     if (Math.abs(dx)>0.7) facing = Math.sign(dx);
   }
@@ -237,11 +218,10 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     scene.dataset.city = city.id;
     state = stateFor(owner,city.id);
     facing = 1;
-    faceTowardStep(state.step,state.direction,state.arrived);
+    faceTowardStep(state.step,state.direction,Boolean(state.stopId));
     if (!state.seed) state.seed = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n.toString(16).padStart(8,'0')).join('');
     save(owner,city.id,state);
     stops = [];
-    pins.replaceChildren();
     retry.hidden = true;
     status.textContent = '正在安排沿途店家…';
     paint();
@@ -252,17 +232,11 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
       const shops = new Map();
       for (const shop of result.shops || []) {
         if (shop.status==='active' && UUID.test(shop.id) && typeof shop.name==='string' && shop.name.trim()) shops.set(shop.id,shop);
-        if (shops.size===DESTINATIONS.length) break;
+        if (shops.size===SHOP_STEPS.length) break;
       }
-      stops = [...shops.values()].map((shop,index)=>({...DESTINATIONS[index],shop}));
-      for (const stop of stops) {
-        const pin = button(stop.shop.name,()=>void browse(stop),'carriage-pin');
-        pin.dataset.shop = stop.shop.id;
-        point(pin,[stop.x,stop.y]);
-        pins.append(pin);
-      }
+      stops = [...shops.values()].map((shop,index)=>({step:SHOP_STEPS[index],shop}));
       status.textContent = state.visits.length===TRADE_VISIT_GOAL ? '這座城已完成，可以選擇另一座城。' :
-        stops.length<TRADE_VISIT_GOAL ? '目前公開店家不足兩家，請稍後再試。' : '擲骰讓馬車沿商路前進。';
+        stops.length<TRADE_VISIT_GOAL ? '目前公開店家不足兩家，請稍後再試。' : '本局有 '+stops.length+' 家沿途店家。';
       retry.hidden = stops.length>=TRADE_VISIT_GOAL;
     } catch {
       if (!current() || ticket!==generation) return;
@@ -272,9 +246,9 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     paint();
   }
 
-  async function glide(leg,isActive) {
-    const path = sampleRoad(leg), length = path.at(-1).length;
-    const duration = 340+length*25;
+  async function glide(ride,direction,isActive) {
+    const path = sampleRoad(ride,direction), length = path.at(-1).length;
+    const duration = 340+length*18;
     const roadPixels = board.clientWidth/100;
     const wheelRadius = wheels[1].offsetWidth/2;
     const stride = marker.offsetWidth*0.43;
@@ -283,7 +257,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     while (isActive()) {
       const now = await new Promise(requestAnimationFrame);
       if (!isActive()) return false;
-      const t = Math.min(1,(now-start)/duration);
+      const t = Math.max(0,Math.min(1,(now-start)/duration));
       const traveled = length*t*t*(3-2*t);
       while (sample<path.length-1 && path[sample].length<traveled) sample++;
       const from = path[sample-1], to = path[sample];
@@ -318,27 +292,22 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     state.dice = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n%6+1);
     const steps = state.dice[0]+state.dice[1];
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    state.arrived = false;
+    state.stopId = '';
     status.textContent = '馬車前進 '+steps+' 步';
     paint();
-    const ride = planRide(state,steps);
+    const ride = Array.from({length:steps+1},(_,n)=>routeIndex(state.step+n*state.direction));
+    const arrivalStep = ride.at(-1);
     if (reduced) {
-      faceTowardStep(ride.step,ride.direction,true);
-    } else {
-      for (const leg of ride.legs) {
-        if (!await glide(leg,isActive)) return;
-      }
-    }
+      faceTowardStep(arrivalStep,state.direction,true);
+    } else if (!await glide(ride,state.direction,isActive)) return;
     if (!isActive()) return;
     moving = false;
-    state.step = ride.step;
-    state.direction = ride.direction;
-    state.arrived = true;
+    state.step = arrivalStep;
+    const stop = landmarkFor(stops,state.step);
+    state.stopId = stop.shop.id;
     save(owner,city.id,state);
-    const stop = currentStop();
-    status.textContent = state.visits.includes(stop.shop.id) ? '已走訪 '+stop.shop.name+'，可以繼續擲骰。' : '停靠 '+stop.shop.name;
+    status.textContent = state.visits.includes(stop.shop.id) ? '已走訪這家店，可以繼續擲骰。' : '馬車已停靠。';
     paint();
-    marker.scrollIntoView({block:'nearest'});
   }
 
   async function browse(stop) {
