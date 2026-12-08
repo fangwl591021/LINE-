@@ -1,14 +1,21 @@
-.alliance-carriage-entry {
-  display:block;
-  width:100%;
-  min-height:44px;
-  padding:6px 10px;
+.alliance-board-trade {
   color:#fff3cf;
   background:#185440;
-  border:0;
   border-bottom:1px solid #bd9b5f;
-  font:700 14px/1.35 system-ui,sans-serif;
+  font-size:13px;
 }
+.alliance-board-trade summary { min-height:44px; padding:12px; cursor:pointer; }
+.alliance-board-trade nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:0 6px 6px; }
+.alliance-board-trade button {
+  min-height:44px;
+  padding:4px;
+  border:1px solid #bd9b5f;
+  border-radius:7px;
+  background:#123c2e;
+  color:#fff3cf;
+  font:inherit;
+}
+.alliance-board-trade button.is-lit { background:#f7d78b; color:#173c2f; }
 .carriage-dialog {
   width:min(100%,620px);
   height:100dvh;

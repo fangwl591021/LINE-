@@ -183,16 +183,18 @@ test('the three-city trade mission visits two distinct rendered shops and return
   const opener=page.locator('#alliance-quest-entry');
   const map=page.getByRole('dialog',{name:'商盟征途'});
   const cities=map.locator('button[data-trade-city]');
-  const wei=cities.filter({hasText:'魏・洛陽'});
-  const shu=cities.filter({hasText:'蜀・成都'});
+  const board=map.locator('.alliance-board-trade summary');
+  const wei=map.locator('[data-board-trade-city=wei]');
+  const shu=map.locator('[data-board-trade-city=shu]');
   const progress=page.locator('#business-richman-trade-progress');
   const roll=page.getByRole('button',{name:'擲骰前進'});
   await opener.tap();
-  await wei.waitFor();
+  await board.waitFor();
   assert.ok(await cities.evaluateAll(marks=>marks.every(mark=>{
     const bounds=mark.getBoundingClientRect();
     return bounds.height>=44 && bounds.left>=0 && bounds.right<=innerWidth;
   })));
+  await board.tap();
   await wei.tap();
   await page.getByRole('heading',{name:'魏・洛陽商路'}).waitFor();
   assert.match(await progress.innerText(),/0／2/);
@@ -217,21 +219,21 @@ test('the three-city trade mission visits two distinct rendered shops and return
   const visitedTwice=await page.locator('.shop-store-intro h2').innerText();
   assert.notEqual(visitedOnce,visitedTwice);
   await finishSecond.tap();
-  await map.getByText('魏旗已點亮',{exact:true}).waitFor();
+  await map.getByText('棋盤商路已點亮魏旗',{exact:true}).waitFor();
   assert.equal(await wei.getAttribute('class').then(value=>value.includes('is-lit')),true);
   assert.deepEqual(new Set(await page.evaluate(()=>JSON.parse(localStorage.getItem(
     'alliance-trade-route:v1:'+window.currentUserProfile.userId+':wei'
   )))),new Set(shops.map(shop=>shop.id)));
   assert.match(await shu.innerText(),/0\/2/);
-  assert.equal(await page.evaluate(()=>[window.currentPage,document.activeElement.dataset.tradeCity]).then(value=>value.join(',')),'admin-settings,wei');
+  assert.equal(await page.evaluate(()=>[window.currentPage,document.activeElement.dataset.boardTradeCity]).then(value=>value.join(',')),'admin-settings,wei');
   await map.getByRole('button',{name:'返回',exact:true}).tap();
   await opener.tap();
-  await wei.waitFor();
+  await board.tap();
   assert.match(await wei.getAttribute('aria-label'),/已點亮魏旗/);
   await map.getByRole('button',{name:'返回',exact:true}).tap();
   await page.evaluate(()=>{window.currentUserProfile.userId='U'+'b'.repeat(32);});
   await opener.tap();
-  await wei.waitFor();
+  await board.tap();
   assert.match(await wei.innerText(),/0\/2/);
 });
 
@@ -276,10 +278,11 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   await page.locator('#alliance-quest-entry').tap();
   const alliance=page.getByRole('dialog',{name:'商盟征途'});
-  const original=alliance.locator('[data-trade-city=wei]');
-  const launch=alliance.getByRole('button',{name:/^馬車商路/});
+  const original=alliance.locator('[data-board-trade-city=shu]');
+  const launch=alliance.locator('[data-trade-city=shu]');
   await launch.tap();
   const scene=page.getByRole('dialog',{name:'馬車商路',exact:true});
+  await scene.getByRole('heading',{name:'蜀・成都馬車商路',exact:true}).waitFor();
   const dice=scene.getByRole('button',{name:'擲骰前進'});
   const marker=scene.getByRole('img',{name:'馬車所在位置'});
   await marker.evaluate(img=>img.decode());
@@ -300,16 +303,17 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
   await dice.tap();
   await scene.getByRole('button',{name:'走訪店家',exact:true}).tap();
-  const finish=page.getByRole('button',{name:'點亮魏旗並回商盟地圖',exact:true});
+  const finish=page.getByRole('button',{name:'點亮蜀旗並回商盟地圖',exact:true});
   await page.getByText('店家商品',{exact:false}).waitFor();
   await finish.tap();
-  await alliance.getByRole('button',{name:/已點亮 魏旗/}).waitFor();
-  assert.match(await original.innerText(),/0\/2/);
+  await alliance.getByText('馬車商路已點亮蜀旗',{exact:true}).waitFor();
+  assert.match(await launch.getAttribute('aria-label'),/已點亮蜀旗/);
+  assert.match(await original.textContent(),/0\/2/);
   assert.deepEqual(visited,shops.map(shop=>shop.id));
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);
   await launch.tap();
-  await scene.getByText('魏旗已點亮',{exact:true}).waitFor();
-  await scene.getByRole('button',{name:'蜀・成都',exact:true}).tap();
+  await scene.getByText('蜀旗已點亮',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'魏・洛陽',exact:true}).tap();
   await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
 });
 
