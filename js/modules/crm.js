@@ -391,9 +391,13 @@ const inviteElement = id => document.getElementById(id);
 function inviteDialogIsCurrent(state) {
   return state === storeInviteDialog && currentUserProfile?.userId === state.userId && !inviteElement('invite-link-modal')?.classList.contains('hidden');
 }
-function renderInviteDestination(state, url, status, error = false) {
+function renderInviteDestination(state, url, status, {error = false, manage = false} = {}) {
   if (!inviteDialogIsCurrent(state)) return;
   state.url = url;
+  const content = inviteElement('invite-share-content');
+  if (content) content.hidden = !url;
+  const manageButton = inviteElement('invite-manage-button');
+  if (manageButton) manageButton.hidden = !manage;
   const input = inviteElement('invite-link-input');
   if (input) input.value = url;
   const image = inviteElement('invite-qr-img');
@@ -453,7 +457,7 @@ window.selectInviteDestination = async function(destination) {
       if (!inviteDialogIsCurrent(state) || state.request !== request || state.mode !== 'function') return;
       renderInviteDestination(state, url, '原功能頁邀請');
     } catch (error) {
-      if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '產生邀請連結逾時，請再點一次「原功能頁」重試。' : error.message, true);
+      if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '產生邀請連結逾時，請再點一次「原功能頁」重試。' : error.message, {error:true});
     } finally {
       clearTimeout(timeout);
     }
@@ -476,9 +480,14 @@ window.selectInviteDestination = async function(destination) {
     if (!inviteDialogIsCurrent(state) || state.request !== request || window.liff?.getAccessToken?.() !== token) return;
     if (!result.success) throw new Error('無法讀取店面，請稍後重試。');
     const shop = result.shop;
-    if (!shop || shop.status !== 'active' || !window.StoreInviteRoute.isShopId(shop.id)) {
-      throw new Error('請先到「我的商城管理」建立並公開店面，再產生商城邀請 QR／網址。');
+    if (!shop || shop.status !== 'active') {
+      const status = shop
+        ? '「' + (shop.name || '我的店面') + '」' + (shop.status === 'draft' ? '目前是草稿。' : '尚未公開。') + '公開店面後即可產生邀約 QR 和網址。'
+        : '你還沒有店面。建立並公開店面後即可產生邀約 QR 和網址。';
+      renderInviteDestination(state, '', status, {manage:true});
+      return;
     }
+    if (!window.StoreInviteRoute.isShopId(shop.id)) throw new Error('店面資料不完整，請重新整理後再試。');
     state.shopName = String(shop.name || '我的店家商城');
     const url = String(result.store_invite_url || '');
     if (!/^https:\/\/shop\.smartmenu\.tw\/t\/[A-Za-z0-9_-]{21}[AQgw]$/.test(url)) {
@@ -486,7 +495,7 @@ window.selectInviteDestination = async function(destination) {
     }
     renderInviteDestination(state, url, state.shopName + '｜店家商城');
   } catch (error) {
-    if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '讀取逾時，請再點一次「店家商城」重試。' : error.message, true);
+    if (inviteDialogIsCurrent(state) && state.request === request) renderInviteDestination(state, '', error.name === 'AbortError' ? '讀取逾時，請再點一次「店家商城」重試。' : error.message, {error:true});
   } finally {
     clearTimeout(timeout);
   }
@@ -496,6 +505,22 @@ window.closeInviteModal = function() {
   storeInviteDialog?.controller?.abort();
   storeInviteDialog = null;
   document.getElementById('invite-link-modal')?.classList.add('hidden');
+};
+
+window.openInviteStoreManagement = function() {
+  const state = storeInviteDialog;
+  if (!state || !inviteDialogIsCurrent(state) || inviteElement('invite-manage-button')?.hidden !== false) return;
+  if (typeof window.openStoreShop !== 'function') return window.showToast('商城管理尚未載入，請稍後再試。', true);
+  const returnPage = window.currentPage || 'admin-settings';
+  window.closeInviteModal();
+  return window.openStoreShop('', '', '', 'manage', '', {
+    backLabel:'返回邀約連結',
+    onBack() {
+      if (currentUserProfile?.userId !== state.userId || !window.liff?.isLoggedIn?.()) return window.goPage('home');
+      window.goPage(returnPage);
+      return window.showInviteLink('store');
+    }
+  });
 };
 
 window.copyInviteLink = async function() {
