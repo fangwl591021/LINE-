@@ -8,7 +8,7 @@ import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } fro
   if (!entries.length) return;
   const dateFormat = new Intl.DateTimeFormat('zh-TW', { timeZone:'Asia/Taipei', dateStyle:'medium' });
   const numberFormat = new Intl.NumberFormat('zh-TW');
-  let scene;
+  let scene, carriageModule;
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -197,6 +197,10 @@ import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } fro
     const selfSlot = dialog.querySelector('[data-self]');
     const session = new AbortController();
     const city = createCity(session.signal,launchTradeRoute);
+    const carriage = node('button','馬車商路','alliance-carriage-entry');
+    carriage.type = 'button';
+    carriage.setAttribute('aria-haspopup','dialog');
+    city.append(carriage);
     let selected, pending = false, nextPage = 0;
     let token, audienceRequest, leaderboard;
     dialog.addEventListener('close', () => {
@@ -207,6 +211,26 @@ import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } fro
     }, { once:true });
     dialog.querySelector('[data-close]').onclick = () => dialog.close();
     dialog.querySelector('[data-market]').onclick = () => window.openAllianceMarket?.(dialog);
+
+    function showCarriageFlags(owner) {
+      const flags = carriageModule?.completedCarriageCities(owner).map(route=>route.flag);
+      carriage.textContent = flags?.length ? '馬車商路 · 已點亮 '+flags.join('、') : '馬車商路';
+    }
+
+    carriage.onclick = async () => {
+      const owner = window.currentUserProfile?.userId;
+      const isCurrent = () => Boolean(dialog.open && owner && token && currentToken()===token && window.currentUserProfile?.userId===owner);
+      if (!isCurrent() || carriage.disabled) return;
+      carriage.disabled = true;
+      try {
+        carriageModule ??= await import('./alliance-carriage-route.mjs?v=1');
+        if (isCurrent()) carriageModule.openAllianceCarriage({parent:dialog,opener:carriage,owner,isCurrent,onReturn:()=>showCarriageFlags(owner)});
+      } catch {
+        if (isCurrent()) window.showToast?.('馬車商路暫時無法載入，請再試一次。',true);
+      } finally {
+        carriage.disabled = false;
+      }
+    };
 
     function launchTradeRoute(route) {
       const owner = window.currentUserProfile?.userId;
@@ -347,6 +371,7 @@ import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } fro
           dialog.querySelector('[data-empty]').hidden = data.items.length > 0;
           button.click();
           paintTradeFlags(city,window.currentUserProfile?.userId);
+          showCarriageFlags(window.currentUserProfile?.userId);
           detail.scrollTop = scrollTop ?? 0;
           if (tradeReturn) {
             if (tradeReturn.completed) city.querySelector('.alliance-trade-instruction').textContent = tradeReturn.flag+'已點亮';
