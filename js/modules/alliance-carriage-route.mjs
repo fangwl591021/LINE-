@@ -82,6 +82,12 @@ function save(owner,city,state) {
   try { localStorage.setItem(key,JSON.stringify(copy)); } catch {}
 }
 
+export function countVisitedCarriageStores(owner) {
+  if (!owner) return 0;
+  const visits = TRADE_CITIES.flatMap(({id})=>stateFor(owner,id).visits);
+  return new Set(visits.map(shopId=>shopId.toLowerCase())).size;
+}
+
 function carriageApiUrl(path,params) {
   const base = window.Config?.WORKER_URL || (typeof WORKER_URL==='undefined'?'':WORKER_URL);
   if (!base) throw Error('商城服務尚未載入。');
@@ -104,7 +110,7 @@ function landmarkFor(stops,step) {
   return stops.reduce((closest,stop)=>distance(stop)<distance(closest)?stop:closest,stops[0]);
 }
 
-export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent}) {
+export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onReturn}) {
   if (active?.open || !isCurrent()) return;
   const scene = active = element('dialog','','carriage-dialog');
   const life = new AbortController();
@@ -434,7 +440,10 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent}) {
     if (shopDialog?.open) shopDialog.close();
     scene.remove();
     if (active===scene) active = null;
-    if (parent.open && isCurrent()) opener.focus({preventScroll:true});
+    if (parent.open && isCurrent()) {
+      onReturn?.();
+      opener.focus({preventScroll:true});
+    }
   },{once:true});
   document.body.append(scene);
   scene.showModal();

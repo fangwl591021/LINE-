@@ -249,6 +249,7 @@
 .alliance-step-status.is-complete { background:#d9ebdc; color:#174e3b; }
 .alliance-chapter[aria-current="step"] { border-left:3px solid #a87b2a; border-radius:5px; background:#f2e1b7; color:#223f31; }
 .alliance-counters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:0; }
+.alliance-counters-own { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .alliance-metric {
   display: flex;
   flex-direction: column-reverse;
@@ -314,4 +315,5 @@
   .alliance-detail { padding-inline:18px; }
   .alliance-city { margin-inline:-18px; }
   .alliance-card { padding-inline:16px; }
+  .alliance-counters-own { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }

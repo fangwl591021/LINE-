@@ -2,7 +2,7 @@ import { attachAllianceMusic } from './alliance-music.mjs?v=5';
 import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
-import { openAllianceCarriage } from './alliance-carriage-route.mjs?v=8';
+import { countVisitedCarriageStores, openAllianceCarriage } from './alliance-carriage-route.mjs?v=9';
 
 (() => {
   const entries = document.querySelectorAll('#alliance-quest-entry, #home-alliance-quest-entry');
@@ -143,10 +143,14 @@ import { openAllianceCarriage } from './alliance-carriage-route.mjs?v=8';
     journey.append(chapters);
 
     const performance = node('section','','alliance-card alliance-performance');
-    const counters = node('dl','','alliance-counters');
-    for (const [label,value] of [['成功邀約',person.referrals],['雙向開通',person.fullReferrals],['認列成交',person.creditedDeals]]) {
+    const counters = node('dl','','alliance-counters'+(isSelf?' alliance-counters-own':''));
+    const metrics = [['成功邀約',person.referrals],['雙向開通',person.fullReferrals],['認列成交',person.creditedDeals]];
+    if (isSelf) metrics.push(['已拜訪店家',countVisitedCarriageStores(window.currentUserProfile?.userId),'carriageVisitedStores']);
+    for (const [label,value,key] of metrics) {
       const metric = node('div','','alliance-metric');
-      metric.append(node('dt',label),node('dd',numberFormat.format(value)));
+      const count = node('dd',numberFormat.format(value));
+      if (key) count.dataset[key] = '';
+      metric.append(node('dt',label),count);
       counters.append(metric);
     }
     performance.append(node('h3',isSelf?'我的合作戰績':'合作戰績'),counters);
@@ -228,7 +232,12 @@ import { openAllianceCarriage } from './alliance-carriage-route.mjs?v=8';
         status.textContent = '請重新登入 LINE 後，再開啟馬車商路。';
         return;
       }
-      openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent});
+      openAllianceCarriage({parent:dialog,opener:mark,owner,cityId:route.id,isCurrent,
+        onReturn:()=>{
+          const count = detail.querySelector('[data-carriage-visited-stores]');
+          if (count) count.textContent = numberFormat.format(countVisitedCarriageStores(owner));
+        }
+      });
     }
 
     function launchTradeRoute(route) {
