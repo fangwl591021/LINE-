@@ -2940,24 +2940,27 @@
     </div>
     <p id="invite-description" class="text-[12px] text-slate-500 font-medium text-center mb-2 leading-relaxed shrink-0"></p>
     <p id="invite-destination-status" role="status" aria-live="polite" class="text-xs text-slate-600 mb-2 text-center break-words w-full shrink-0"></p>
+    <button id="invite-manage-button" type="button" onclick="window.openInviteStoreManagement()" hidden class="w-full rounded-xl bg-blue-600 text-white min-h-[44px] px-3 py-2.5 text-sm font-bold shrink-0">前往商城管理</button>
 
-    <div class="bg-slate-50 p-2 rounded-2xl border border-slate-100 mb-3 w-full aspect-square max-w-[200px] flex items-center justify-center shrink-0">
-      <img id="invite-qr-img" src="" class="w-full h-full object-contain" alt="QR Code">
-    </div>
+    <div id="invite-share-content" class="w-full shrink-0" hidden>
+      <div class="bg-slate-50 p-2 rounded-2xl border border-slate-100 mx-auto mb-3 w-full aspect-square max-w-[200px] flex items-center justify-center">
+        <img id="invite-qr-img" class="w-full h-full object-contain" alt="QR Code">
+      </div>
 
-    <p id="invite-tracking-info" class="text-[10px] text-slate-400 font-mono mb-3"></p>
+      <p id="invite-tracking-info" class="text-[10px] text-slate-400 font-mono text-center mb-3"></p>
 
-    <div class="w-full mb-3">
-      <textarea id="invite-link-input" rows="2" readonly aria-label="邀約短網址" class="block w-full resize-none bg-slate-50 border-none rounded-lg p-2.5 text-[11px] font-mono text-slate-600 outline-none" style="overflow-wrap:anywhere"></textarea>
-    </div>
+      <div class="w-full mb-3">
+        <textarea id="invite-link-input" rows="2" readonly aria-label="邀約短網址" class="block w-full resize-none bg-slate-50 border-none rounded-lg p-2.5 text-[11px] font-mono text-slate-600 outline-none" style="overflow-wrap:anywhere"></textarea>
+      </div>
 
-    <div class="flex gap-2 w-full">
-      <button id="invite-copy-button" onclick="window.copyInviteLink()" class="flex-1 bg-slate-100 text-slate-700 py-3 rounded-xl text-[13px] font-bold active:scale-95 flex justify-center items-center gap-1 disabled:opacity-40">
-        <span class="material-symbols-outlined text-[16px]">content_copy</span> 複製
-      </button>
-      <button id="invite-share-button" onclick="window.shareInviteLink()" class="flex-[2] bg-[#06C755] text-white py-3 rounded-xl text-[13px] font-bold active:scale-95 flex justify-center items-center gap-1 shadow-sm disabled:opacity-40">
-        <span class="material-symbols-outlined text-[16px]">send</span> 分享至 LINE
-      </button>
+      <div class="flex gap-2 w-full">
+        <button id="invite-copy-button" onclick="window.copyInviteLink()" class="flex-1 bg-slate-100 text-slate-700 py-3 rounded-xl text-[13px] font-bold active:scale-95 flex justify-center items-center gap-1 disabled:opacity-40">
+          <span class="material-symbols-outlined text-[16px]">content_copy</span> 複製
+        </button>
+        <button id="invite-share-button" onclick="window.shareInviteLink()" class="flex-[2] bg-[#06C755] text-white py-3 rounded-xl text-[13px] font-bold active:scale-95 flex justify-center items-center gap-1 shadow-sm disabled:opacity-40">
+          <span class="material-symbols-outlined text-[16px]">send</span> 分享至 LINE
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -3093,7 +3096,7 @@
 <script src="js/modules/partner-onboarding.js?v=1"></script>
 <script src="js/modules/admin-partners.js?v=1.4"></script>
 <script src="js/modules/purchase.js?v=1.4"></script>
-<script src="js/modules/crm.js?v=7.9&invite=3"></script>
+<script src="js/modules/crm.js?v=7.9&invite=4"></script>
   <script src="js/modules/points-wallet-qr.js?v=2"></script>
   <script type="module" src="js/modules/daily-tank-challenge.js?v=6"></script>
   <script type="module" src="js/modules/game-center.mjs?v=2&richman=1"></script>

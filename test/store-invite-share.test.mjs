@@ -44,6 +44,8 @@ test('default personal invitation uses a signed link; QR, copy and LINE all use 
   const s=setup();await s.window.showInviteLink();
   const url=s.element('invite-link-input').value;
   assert.equal(url,personalUrl);assert.equal(s.requests.length,0);
+  assert.equal(s.element('invite-share-content').hidden,false);
+  assert.equal(s.element('invite-manage-button').hidden,true);
   await s.window.copyInviteLink();await s.window.shareInviteLink();
   assert.equal(s.copied[0],url);assert.ok(s.shared[0][0].text.endsWith(url));
   assert.equal(new URL(s.element('invite-qr-img').src).searchParams.get('data'),url);
@@ -52,12 +54,14 @@ test('explicit store choice resolves own active store with a read-only authentic
   const s=setup();const pending=s.window.showInviteLink('store');
   assert.equal(s.element('invite-link-input').value,'');assert.equal(s.element('invite-copy-button').disabled,true);
   assert.equal(s.element('invite-qr-img').hidden,true);
+  assert.equal(s.element('invite-share-content').hidden,true);
   assert.equal(s.requests[0].url,'https://worker.test/v1/store-shop/manage');
   assert.equal(s.requests[0].options.method,'GET');assert.equal(s.requests[0].options.headers.Authorization,'Bearer test-token');
   assert.equal(s.requests[0].options.body,undefined);
   s.reply();await pending;
   const url=s.element('invite-link-input').value;
   assert.equal(url,storeUrl);
+  assert.equal(s.element('invite-share-content').hidden,false);
   assert.equal(s.element('invite-copy-button').disabled,false);
   await s.window.copyInviteLink();await s.window.shareInviteLink();
   assert.equal(s.copied[0],url);assert.ok(s.shared[0][0].text.endsWith(url));
@@ -83,14 +87,44 @@ test('friend invitation sharing failure reports failure instead of sent',async()
   assert.deepEqual(s.toasts,[['發送失敗',true]]);
   assert.equal(s.requests.length,0);
 });
-test('missing, draft, archived and invalid stores cannot create a shareable invitation or auto-publish',async()=>{
-  for (const invalid of [null,{...shop,status:'draft'},{...shop,status:'archived'},{...shop,id:'not-a-shop'}]) {
+test('missing, draft, archived and invalid stores show the appropriate state without empty share controls',async()=>{
+  for (const [invalid,message,manage] of [
+    [null,/還沒有店面/,true],
+    [{...shop,status:'draft'},/我的測試店.*草稿/,true],
+    [{...shop,status:'archived'},/尚未公開/,true],
+    [{...shop,id:'not-a-shop'},/資料不完整/,false]
+  ]) {
     const s=setup();const pending=s.window.showInviteLink('store');s.reply(0,{success:true,shop:invalid});await pending;
     assert.equal(s.element('invite-link-input').value,'');assert.equal(s.element('invite-copy-button').disabled,true);
-    assert.match(s.element('invite-destination-status').textContent,/建立並公開店面/);
+    assert.equal(s.element('invite-share-content').hidden,true);
+    assert.equal(s.element('invite-manage-button').hidden,!manage);
+    assert.match(s.element('invite-destination-status').textContent,message);
     await s.window.copyInviteLink();await s.window.shareInviteLink();
     assert.equal(s.copied.length+s.shared.length,0);assert.equal(s.requests.length,1);
   }
+});
+test('management opens from the draft state and returns to a fresh lookup for the same account',async()=>{
+  const s=setup(), navigation=[];
+  let returnFromManagement;
+  s.window.currentPage='admin-settings';
+  s.window.openStoreShop=(product,qr,member,section,id,options)=>{
+    assert.equal(section,'manage');
+    assert.equal(options.backLabel,'返回邀約連結');
+    returnFromManagement=options.onBack;
+  };
+  s.window.goPage=page=>navigation.push(page);
+  const draft=s.window.showInviteLink('store');
+  s.reply(0,{success:true,shop:{...shop,status:'draft'}});await draft;
+  s.window.openInviteStoreManagement();
+  assert.ok(s.element('invite-link-modal').classList.contains('hidden'));
+  const refreshed=returnFromManagement();
+  s.reply(1);await refreshed;
+  assert.equal(s.element('invite-link-input').value,storeUrl);
+  assert.equal(s.element('invite-manage-button').hidden,true);
+  s.context.currentUserProfile={userId:'U_OTHER'};
+  await returnFromManagement();
+  assert.deepEqual(navigation,['admin-settings','home']);
+  assert.equal(s.requests.length,2);
 });
 test('switching back to functional invite cancels lookup and late response cannot replace its QR/link',async()=>{
   const s=setup();const pending=s.window.showInviteLink('store');await s.window.selectInviteDestination('function');
