@@ -246,6 +246,9 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   }));
   const visited = [];
   const notices = [];
+  const productId = '11111111-1111-4111-8111-111111111111';
+  const product = {id:productId,title:'店家商品',price_cents:5000,description:'商品詳細介紹',purchase_mode:'online'};
+  let wrongProductShop = true;
   let failFirst = true;
   let catalogueSize = shops.length;
   const sharedVisits = new Map();
@@ -291,7 +294,17 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     const shop=shops.find(item=>item.id===params.get('shop'));
     if (failFirst) { failFirst=false; return route.fulfill({status:503,json:{}}); }
     visited.push(shop.id);
-    return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介'},products:[{title:'店家商品',price_cents:5000}]}});
+    return route.fulfill({json:{success:true,shop:{...shop,description:'店面簡介'},products:shop===shops[2]?[]:[product],
+      product_next:shop===shops[0]?'more-products':null}});
+  });
+  await page.route('**/v1/store-shop/products?**',route=>{
+    const request = route.request();
+    assert.equal(request.method(),'GET');
+    assert.equal(request.headers().authorization,undefined);
+    assert.equal(new URL(request.url()).searchParams.get('id'),productId);
+    const shop = wrongProductShop ? shops[1] : shops[0];
+    wrongProductShop = false;
+    return route.fulfill({json:{success:true,products:[{...product,shop}]}});
   });
   await page.goto('https://fixture.test/');
   await page.evaluate(shopIds=>{
@@ -307,6 +320,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   },shops.map(shop=>shop.id));
   await page.addStyleTag({url:'/css/alliance-quest.css'});
   await page.addStyleTag({url:'/css/alliance-carriage-route.css'});
+  await page.addScriptTag({url:'/js/modules/store-shop-entry.js'});
   await page.addScriptTag({type:'module',url:'/js/modules/alliance-quest.js'});
   await page.locator('#alliance-quest-entry').tap();
   const alliance=page.getByRole('dialog',{name:'商盟征途'});
@@ -353,7 +367,19 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
   await scene.getByText('已走訪 0 家店',{exact:true}).waitFor();
   await enter.tap();
-  await page.getByText('店家商品',{exact:false}).waitFor();
+  const viewProduct = page.getByRole('button',{name:/店家商品.*查看商品/});
+  const productPopup = page.getByRole('dialog',{name:'商品詳情',exact:true});
+  const closeProduct = productPopup.getByRole('button',{name:'‹ 返回店面',exact:true});
+  await viewProduct.tap();
+  await productPopup.getByText('商品目前無法查看，請返回重新選擇。',{exact:true}).waitFor();
+  await closeProduct.tap();
+  await viewProduct.tap();
+  await productPopup.getByRole('heading',{name:'店家商品',exact:true}).waitFor();
+  await productPopup.getByText('商品詳細介紹',{exact:true}).waitFor();
+  assert.equal(await productPopup.getByRole('button',{name:'購買本商品',exact:true}).isVisible(),true);
+  await closeProduct.tap();
+  assert.equal(await viewProduct.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await page.getByRole('button',{name:'查看全部商品',exact:true}).isVisible(),true);
   const finish=page.locator('.carriage-store footer').getByRole('button',{name:'完成走訪',exact:true});
   assert.equal((await finish.boundingBox()).y,(await interest.boundingBox()).y);
   await interest.tap();
@@ -396,7 +422,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await dice.tap();
   await arrival.getByText('馬車測試店 3',{exact:true}).waitFor();
   await enter.tap();
-  await page.getByText('店家商品',{exact:false}).waitFor();
+  await page.getByText('這家店目前沒有上架商品。',{exact:true}).waitFor();
   await finish.tap();
   await scene.getByText('已走訪 3 家店',{exact:true}).waitFor();
   await page.evaluate(()=>{
