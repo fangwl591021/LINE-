@@ -92,14 +92,13 @@ test('carriage store interest reaches the selected public store owner and retrie
     });
   assert.equal((await post('','', 'OPTIONS')).headers.get('Access-Control-Allow-Methods'),'POST, OPTIONS');
   assert.equal((await post('shop='+live,'1','GET')).status,405);
-  assert.equal((await post('shop='+live,'')).status,401);
+  assert.equal((await post('shop='+live,'','POST','')).status,401);
   assert.equal((await post('shop='+live,'999')).status,403);
   assert.equal((await post('shop='+live+'&to='+uid(2))).status,400);
-  assert.equal((await post('shop='+live,'1','POST',JSON.stringify({sender:uid(2)}))).status,400);
   assert.equal((await post('shop='+draft)).status,404);
   assert.equal((await post('shop='+disabled)).status,404);
   assert.equal(pushes.length,0);
-  assert.equal((await post('shop='+live)).status,503);
+  assert.equal((await post('shop='+live,'1','POST',JSON.stringify({sender:uid(2),to:uid(2)}))).status,503);
   nextPush = () => new Response(null,{status:409,headers:{'x-line-accepted-request-id':'original'}});
   const retry = await post('shop='+live,'11');
   assert.deepEqual(await retry.json(),{success:true});

@@ -155,8 +155,9 @@ async function carriageStoreInterest(request, url, env, fetcher) {
   const respond = (data,status=200) => Response.json(data,{status,headers:postHeaders});
   if (request.method==='OPTIONS') return new Response(null,{status:204,headers:postHeaders});
   if (request.method!=='POST') return respond({error:'請從店面送出興趣通知。'},405);
+  // Only the selected shop ID is read from the client. The recipient and sender are resolved below.
   const shopId = url.searchParams.get('shop');
-  if (!isStoreId(shopId) || [...url.searchParams].length!==1 || request.body) {
+  if (!isStoreId(shopId) || [...url.searchParams].length!==1) {
     return respond({error:'店家資料有誤，請重新開啟店面。'},400);
   }
   try {
