@@ -13,6 +13,8 @@ const WHEEL = new URL('../../assets/alliance-carriage-wheel-v2.webp',import.meta
 const AXIAL_HORSE = new URL('../../assets/alliance-carriage-horse-axial-v1.webp',import.meta.url).href;
 const TROT_FRAMES = 4;
 const PIPS = [[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
+const DICE_FRAME_MS = 80;
+const DICE_FRAME_COUNT = 16;
 const HEADING_VIEWS = [['right',-25],['up',-90],['left',-155],['down',90]];
 const memory = new Map();
 let active;
@@ -225,13 +227,31 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     if (event.detail===owner && current()) paintVisits();
   },{signal:life.signal});
 
+  function drawDice(values) {
+    diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
+      pip.classList.toggle('is-pip',PIPS[values[i]-1].includes(index))));
+  }
+
+  function showDice(values) {
+    drawDice(values);
+    dice.setAttribute('aria-label',values.join(' 加 ')+' 點');
+  }
+
+  async function animateDice(isActive) {
+    // The first Richman roll swapped both faces every 80 ms and settled on the 16th frame.
+    for (let frame=1; frame<=DICE_FRAME_COUNT; frame++) {
+      await new Promise(resolve=>setTimeout(resolve,DICE_FRAME_MS));
+      if (!isActive()) return false;
+      if (frame<DICE_FRAME_COUNT) drawDice(diceFaces.map(()=>1+Math.floor(Math.random()*6)));
+    }
+    return true;
+  }
+
   function paint() {
     const stop = currentStop();
     title.textContent = city.name+'馬車商路';
     paintVisits();
-    diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
-      pip.classList.toggle('is-pip',PIPS[state.dice[i]-1].includes(index))));
-    dice.setAttribute('aria-label',state.dice.join(' 加 ')+' 點');
+    showDice(state.dice);
     roll.disabled = moving || stops.length===0;
     shuffle.disabled = moving;
     const canEnter = Boolean(stop && !moving);
@@ -337,12 +357,19 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     const ticket = generation;
     const isActive = () => current() && ticket===generation;
     moving = true;
-    state.dice = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n%6+1);
-    const steps = state.dice[0]+state.dice[1];
+    const values = Array.from(crypto.getRandomValues(new Uint32Array(2)),n=>n%6+1);
+    const steps = values[0]+values[1];
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     state.stopId = '';
-    status.textContent = '馬車前進 '+steps+' 步';
     paint();
+    if (!reduced) {
+      status.textContent = '擲骰中…';
+      dice.setAttribute('aria-label','擲骰中');
+      if (!await animateDice(isActive)) return;
+    }
+    state.dice = values;
+    showDice(state.dice);
+    status.textContent = '馬車前進 '+steps+' 步';
     const ride = Array.from({length:steps+1},(_,n)=>routeIndex(state.step+n*state.direction));
     const arrivalStep = ride.at(-1);
     if (!reduced && !await glide(ride,state.direction,isActive)) return;

@@ -336,6 +336,7 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   await marker.locator('.carriage-wagon').evaluate(img=>img.decode());
   const start=await marker.evaluate(img=>img.style.top);
   await dice.tap();
+  assert.equal(await scene.getByRole('img',{name:'3 加 4 點'}).isVisible(),true);
   assert.notEqual(await marker.evaluate(el=>el.style.top),start);
   assert.equal(await marker.locator('.carriage-horse').evaluate(el=>el.style.backgroundPositionX),'0%');
   assert.equal(await marker.evaluate(el=>el.style.getPropertyValue('--carriage-wheel-angle')),'');
@@ -447,9 +448,26 @@ test('carriage allows free visits, revisits and new shops without ending the rou
     ]));
     track.observe(el,{subtree:true,attributes:true,attributeFilter:['style']});
   });
-  const rideStartedAt = Date.now();
+  await scene.locator('.carriage-dice').evaluate(el=>{
+    let tick = 0;
+    Math.random = ()=>(tick++%6)/6;
+    window.diceFrames = [];
+    new MutationObserver(()=>window.diceFrames.push(Array.from(el.children,die=>die.querySelectorAll('.is-pip').length)))
+      .observe(el,{subtree:true,attributes:true,attributeFilter:['class']});
+  });
+  const beforeRoll = await marker.evaluate(el=>[el.style.left,el.style.top]);
+  const rollStartedAt = Date.now();
   await dice.tap();
+  await scene.getByText('擲骰中…',{exact:true}).waitFor();
+  assert.deepEqual(await marker.evaluate(el=>[el.style.left,el.style.top]),beforeRoll);
+  assert.equal(await dice.isEnabled(),false);
   await scene.getByText('馬車前進 7 步',{exact:true}).waitFor();
+  assert.ok(Date.now()-rollStartedAt>=1160,'the first Richman animation allows about 1.28 seconds for sixteen frames');
+  const diceFrames=await page.evaluate(()=>window.diceFrames);
+  assert.ok(diceFrames.length>=15);
+  assert.ok(new Set(diceFrames.map(String)).size>=3);
+  assert.deepEqual(diceFrames.at(-1),[3,4]);
+  const rideStartedAt = Date.now();
   assert.equal(await arrival.isVisible(),false);
   assert.doesNotMatch(await scene.textContent(),/馬車測試店/);
   await enter.waitFor();
@@ -485,6 +503,13 @@ test('carriage allows free visits, revisits and new shops without ending the rou
   assert.equal(await marker.locator('.carriage-wagon-axial').evaluate(el=>getComputedStyle(el).visibility),'visible');
   assert.ok(Math.abs(await marker.evaluate(el=>parseFloat(el.style.getPropertyValue('--carriage-turn'))))<6,
     'the south-facing carriage stays aligned on the straight left lane');
+  const wuKey='alliance-carriage:v1:U'+'a'.repeat(32)+':wu';
+  await dice.tap();
+  await scene.getByText('擲骰中…',{exact:true}).waitFor();
+  await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
+  await alliance.locator('[data-trade-city=wu]').tap();
+  await scene.getByText('本局有 12 家沿途店家。',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).step,wuKey),25);
 
   const second = await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
   await second.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
