@@ -13,9 +13,6 @@ const WAGON = new URL('../../assets/alliance-carriage-wagon-v2.webp',import.meta
 const WHEEL = new URL('../../assets/alliance-carriage-wheel-v2.webp',import.meta.url).href;
 const AXIAL_HORSE = new URL('../../assets/alliance-carriage-horse-axial-v1.webp',import.meta.url).href;
 const TROT_FRAMES = 4;
-const PIPS = [[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]];
-const DICE_FRAME_MS = 80;
-const DICE_FRAME_COUNT = 16;
 const HEADING_VIEWS = [['right',-25],['up',-90],['left',-155],['down',90]];
 const memory = new Map();
 let active;
@@ -253,15 +250,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
   const status = element('p','','carriage-status');
   status.setAttribute('role','status');
   const controls = element('div','','carriage-controls');
-  const dice = element('span','','carriage-dice');
-  const diceFaces = Array.from({length:2},()=>{
-    const die = element('span','','carriage-die');
-    die.setAttribute('aria-hidden','true');
-    for (let pip=0; pip<9; pip++) die.append(element('span'));
-    dice.append(die);
-    return die;
-  });
-  dice.setAttribute('role','img');
+  const dice = window.createBusinessRichmanDice();
   const roll = button('擲骰前進',advance,'carriage-roll');
   const arrival = element('aside','','carriage-arrival');
   arrival.hidden = true;
@@ -271,7 +260,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
   arrival.append(shopName,visit);
   const retry = button('重新載入店家',()=>void select(city));
   const shuffle = button('換一批店家',()=>void select(city,{rotate:true}));
-  controls.append(dice,roll);
+  controls.append(dice.element,dice.total,roll);
   board.append(marker,controls,arrival);
   foot.append(status,retry,shuffle);
   const main = element('div','','carriage-scroll');
@@ -290,31 +279,11 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     if (event.detail===owner && current()) paintVisits();
   },{signal:life.signal});
 
-  function drawDice(values) {
-    diceFaces.forEach((die,i)=>Array.from(die.children).forEach((pip,index)=>
-      pip.classList.toggle('is-pip',PIPS[values[i]-1].includes(index))));
-  }
-
-  function showDice(values) {
-    drawDice(values);
-    dice.setAttribute('aria-label',values.join(' 加 ')+' 點');
-  }
-
-  async function animateDice(isActive) {
-    // The first Richman roll swapped both faces every 80 ms and settled on the 16th frame.
-    for (let frame=1; frame<=DICE_FRAME_COUNT; frame++) {
-      await new Promise(resolve=>setTimeout(resolve,DICE_FRAME_MS));
-      if (!isActive()) return false;
-      if (frame<DICE_FRAME_COUNT) drawDice(diceFaces.map(()=>1+Math.floor(Math.random()*6)));
-    }
-    return true;
-  }
-
   function paint() {
     const stop = currentStop();
     title.textContent = city.name+'馬車商路';
     paintVisits();
-    showDice(state.dice);
+    dice.show(state.dice);
     roll.disabled = moving || stops.length===0;
     shuffle.disabled = moving;
     const canEnter = Boolean(stop && !moving);
@@ -427,11 +396,10 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     paint();
     if (!reduced) {
       status.textContent = '擲骰中…';
-      dice.setAttribute('aria-label','擲骰中');
-      if (!await animateDice(isActive)) return;
+      if (!await dice.roll(values,isActive)) return;
     }
     state.dice = values;
-    showDice(state.dice);
+    if (reduced) dice.show(state.dice);
     status.textContent = '馬車前進 '+steps+' 步';
     const ride = Array.from({length:steps+1},(_,n)=>routeIndex(state.step+n*state.direction));
     const arrivalStep = ride.at(-1);
