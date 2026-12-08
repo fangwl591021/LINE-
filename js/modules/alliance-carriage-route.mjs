@@ -86,11 +86,16 @@ export function carriageVisitCount(owner,cityId) {
   return owner ? stateFor(owner,cityId).visits.length : 0;
 }
 
-async function catalog(params,signal) {
+function carriageApiUrl(path,params) {
   const base = window.Config?.WORKER_URL || (typeof WORKER_URL==='undefined'?'':WORKER_URL);
   if (!base) throw Error('商城服務尚未載入。');
-  const url = new URL('/v1/store-shop',base);
+  const url = new URL(path,base);
   url.search = new URLSearchParams(params);
+  return url;
+}
+
+async function catalog(params,signal) {
+  const url = carriageApiUrl('/v1/store-shop',params);
   const response = await fetch(url,{credentials:'omit',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
   if (!response.ok) throw Error('商城暫時無法讀取。');
   const json = await response.json();
@@ -107,6 +112,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
   if (active?.open || !isCurrent()) return;
   const scene = active = element('dialog','','carriage-dialog');
   const life = new AbortController();
+  const notifiedShops = new Set();
   scene.setAttribute('aria-label','馬車商路');
   const head = element('header','','carriage-header');
   const title = element('h2','馬車商路');
@@ -323,6 +329,43 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     const shopFoot = element('footer','','carriage-footer');
     const visitHint = element('p','走訪兩家後點亮'+city.flag+'，並返回商盟地圖。','carriage-visit-hint');
     visitHint.id = 'carriage-visit-hint';
+    const actions = element('div','','carriage-visit-actions');
+    const interestStatus = element('p','','carriage-interest-status');
+    interestStatus.setAttribute('role','status');
+    const interest = button('我有興趣',async ()=>{
+      if (!canRead() || interest.disabled) return;
+      const liff = window.liff;
+      const token = liff?.isLoggedIn?.() && liff.getAccessToken?.();
+      if (!token) {
+        interestStatus.textContent = '請先用 LINE 登入，再通知店家。';
+        return;
+      }
+      interest.disabled = true;
+      interestStatus.textContent = '正在通知店家…';
+      const sameSession = () => canRead() && liff.getAccessToken?.()===token;
+      try {
+        const url = carriageApiUrl('/v1/alliance-quest/store-interest',{shop:stop.shop.id});
+        const response = await fetch(url,{
+          method:'POST',credentials:'omit',
+          headers:{Authorization:'Bearer '+token},
+          signal:AbortSignal.any([request.signal,AbortSignal.timeout(25000)])
+        });
+        const result = await response.json();
+        if (!sameSession()) return;
+        if (response.ok && result.success===true) {
+          notifiedShops.add(stop.shop.id);
+          interest.textContent = '已送出通知';
+          interestStatus.textContent = '已透過 LINE 送出興趣通知。';
+          return;
+        }
+        interestStatus.textContent = result.error || '通知暫時無法確認，請再試一次。';
+      } catch {
+        if (sameSession()) interestStatus.textContent = '通知暫時無法確認，請再試一次。';
+      } finally {
+        if (sameSession()) interest.disabled = notifiedShops.has(stop.shop.id);
+      }
+    });
+    interest.disabled = true;
     const done = button('完成走訪',()=>{
       if (!canRead() || done.disabled) return;
       done.disabled = true;
@@ -341,7 +384,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
     },'carriage-primary');
     done.disabled = true;
     done.setAttribute('aria-describedby',visitHint.id);
-    shopFoot.append(visitHint,done);
+    actions.append(interest,done);
+    shopFoot.append(visitHint,actions,interestStatus);
     shop.append(header,body,shopFoot);
     const canRead = () => current() && shop.open;
     shop.addEventListener('close',()=>{
@@ -379,6 +423,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onRet
         body.append(element('h3','商品與服務'),list);
       } else if (!data.description) body.append(element('p','這家店目前沒有展示商品。'));
       done.disabled = false;
+      interest.disabled = notifiedShops.has(stop.shop.id);
+      if (interest.disabled) interest.textContent = '已送出通知';
     } catch (error) {
       if (canRead()) body.textContent = error.message || '店面暫時無法載入，請返回商路再試。';
     }

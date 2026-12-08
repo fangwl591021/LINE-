@@ -245,6 +245,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
     id:'00000000-0000-4000-8000-'+String(n+1).padStart(12,'0'),name:'馬車測試店 '+(n+1),status:'active'
   }));
   const visited = [];
+  const notices = [];
   let failFirst = true;
   await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html; charset=utf-8',
     body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+entry}));
@@ -257,6 +258,15 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await page.route('**/v1/alliance-quest',route=>route.fulfill({json:{self:{
     name:'馬車測試會員',referrals:0,fullReferrals:0,creditedDeals:0},items:[],nextPage:null}}));
   await page.route('**/v1/alliance-quest/*',route=>route.fulfill({json:{followers:10,items:[]}}));
+  await page.route('**/v1/alliance-quest/store-interest?**',route=>{
+    const request=route.request();
+    assert.equal(request.method(),'POST');
+    assert.equal(request.headers().authorization,'Bearer U'+'a'.repeat(32));
+    assert.equal(request.postData(),null);
+    notices.push(new URL(request.url()).searchParams.get('shop'));
+    if (notices.length===1) return route.fulfill({status:503,json:{error:'通知暫時無法確認，請稍後重試。'}});
+    return route.fulfill({json:{success:true}});
+  });
   await page.route('**/v1/store-shop?**',route=>{
     const request=route.request(),params=new URL(request.url()).searchParams;
     assert.equal(request.method(),'GET');
@@ -307,12 +317,25 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   assert.match(await marker.locator('.carriage-horse').evaluate(el=>getComputedStyle(el).backgroundImage),/horse-axial-v1/);
   await enter.tap();
   await page.getByText('商城暫時無法讀取。',{exact:true}).waitFor();
+  const interest=page.getByRole('button',{name:'我有興趣',exact:true});
+  assert.equal(await interest.isEnabled(),false);
   assert.equal(await page.getByRole('button',{name:'完成走訪',exact:true}).isEnabled(),false);
   await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
   await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
   await enter.tap();
   await page.getByText('店家商品',{exact:false}).waitFor();
   const finish=page.locator('.carriage-store footer').getByRole('button',{name:'完成走訪',exact:true});
+  assert.equal((await finish.boundingBox()).y,(await interest.boundingBox()).y);
+  await interest.tap();
+  await page.getByText('通知暫時無法確認，請稍後重試。',{exact:true}).waitFor();
+  await interest.tap();
+  await page.getByText('已透過 LINE 送出興趣通知。',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'已送出通知',exact:true}).isEnabled(),false);
+  assert.deepEqual(notices,[shops[0].id,shops[0].id]);
+  await page.getByRole('button',{name:'‹ 返回商路',exact:true}).tap();
+  await scene.getByText('已走訪 0／2 家店',{exact:true}).waitFor();
+  await enter.tap();
+  await page.getByRole('button',{name:'已送出通知',exact:true}).waitFor();
   await finish.tap();
   await scene.getByText('已走訪 1／2 家店',{exact:true}).waitFor();
   await scene.getByRole('button',{name:'‹ 商盟地圖',exact:true}).tap();
@@ -328,7 +351,7 @@ test('carriage is a separate map flow with its own dice, visits and city flags',
   await alliance.getByText('馬車商路已點亮蜀旗',{exact:true}).waitFor();
   assert.match(await launch.getAttribute('aria-label'),/已點亮蜀旗/);
   assert.match(await original.textContent(),/0\/2/);
-  assert.deepEqual(visited,shops.slice(0,2).map(shop=>shop.id));
+  assert.deepEqual(visited,[shops[0].id,shops[0].id,shops[1].id]);
   assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('alliance-trade-route:'))),false);
   await launch.tap();
   await scene.getByText('蜀旗已點亮',{exact:true}).waitFor();

@@ -2,13 +2,15 @@ import { boundedJson, resolveMemberIdentity, islandVisitorDirectorySql, islandVi
 import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
 import { isMemberNumber } from './member-number.mjs';
-import { ADMIN_ROLES, FULL_ROLES } from '../js/modules/store-cooperation-plans.mjs';
+import { ADMIN_ROLES, FULL_ROLES, retailRoleSql } from '../js/modules/store-cooperation-plans.mjs';
+import { isStoreId } from '../js/modules/store-public-link.mjs';
 import { ALLIANCE_EVENT_SEARCH_PATH, handleAllianceEventSearch } from './alliance-event-search.mjs';
 import { readAllianceLineAudience } from './alliance-line-audience.mjs';
 
 const PATH = '/v1/alliance-quest';
 const AUDIENCE_PATH = PATH+'/line-audience';
 const LEADERBOARD_PATH = PATH+'/invite-leaderboard';
+const STORE_INTEREST_PATH = PATH+'/store-interest';
 const PAGE_SIZE = 24;
 const UID = /^U[0-9a-f]{32}$/i;
 const headers = {
@@ -148,8 +150,57 @@ async function audienceResponse(request,env,fetcher) {
   }
 }
 
+async function carriageStoreInterest(request, url, env, fetcher) {
+  const postHeaders = { ...headers, 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+  const respond = (data,status=200) => Response.json(data,{status,headers:postHeaders});
+  if (request.method==='OPTIONS') return new Response(null,{status:204,headers:postHeaders});
+  if (request.method!=='POST') return respond({error:'請從店面送出興趣通知。'},405);
+  const shopId = url.searchParams.get('shop');
+  if (!isStoreId(shopId) || [...url.searchParams].length!==1 || request.body) {
+    return respond({error:'店家資料有誤，請重新開啟店面。'},400);
+  }
+  try {
+    const profile = await verifiedProfile(request,fetcher);
+    if (!profile) return respond({error:'請先從 LINE 登入。'},401);
+    const db = env.ACTMASTER_DB.withSession?.('first-primary') ?? env.ACTMASTER_DB;
+    const actor = await resolveMemberIdentity(db,profile.userId);
+    const shop = await db.prepare(`SELECT s.id,s.name,s.owner_uid FROM store_shop_stores s
+      WHERE s.id=? AND s.status='active' AND EXISTS (
+        SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()}
+      )`).bind(shopId).first();
+    if (!shop || !UID.test(shop.owner_uid)) return respond({error:'這家店目前未公開。'},404);
+    if (!env.LINE_CHANNEL_ACCESS_TOKEN) return respond({error:'LINE 通知暫時無法使用。'},503);
+
+    // Use the same LINE retry key when this member taps again for the same store and recipient.
+    const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(
+      `carriage-interest:${shop.id}:${shop.owner_uid}:${actor.user.line_id}`));
+    const bytes = new Uint8Array(digest,0,16);
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const key = Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('')
+      .replace(/^(\w{8})(\w{4})(\w{4})(\w{4})(\w{12})$/,'$1-$2-$3-$4-$5');
+    const memberName = label(profile.displayName,80) || label(actor.user.name,80);
+    const push = await fetcher('https://api.line.me/v2/bot/message/push',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
+      headers:{ Authorization:'Bearer '+env.LINE_CHANNEL_ACCESS_TOKEN, 'Content-Type':'application/json', 'X-Line-Retry-Key':key },
+      body:JSON.stringify({to:shop.owner_uid,messages:[{
+        type:'text',text:`馬車商路｜店家興趣通知\n${memberName} 在走訪「${label(shop.name,100)}」時點了「我有興趣」。`
+      }]})
+    });
+    const accepted = push.ok || (push.status===409 && Boolean(push.headers.get('x-line-accepted-request-id')));
+    if (push.body) await push.body.cancel().catch(()=>{});
+    if (accepted) return respond({success:true});
+  } catch (error) {
+    if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
+      return respond({error:error.message},error.status);
+    }
+  }
+  return respond({error:'通知暫時無法確認，請稍後重試。'},503);
+}
+
 export async function handleAllianceQuest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
+  if (url.pathname === STORE_INTEREST_PATH) return carriageStoreInterest(request,url,env,fetcher);
   if (url.pathname === ALLIANCE_EVENT_SEARCH_PATH) return handleAllianceEventSearch(request,env,fetcher,verifiedProfile);
   if (url.pathname === AUDIENCE_PATH) return audienceResponse(request,env,fetcher);
   const leaderboard = url.pathname === LEADERBOARD_PATH;

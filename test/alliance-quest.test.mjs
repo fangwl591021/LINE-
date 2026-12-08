@@ -51,6 +51,7 @@ function fixture(t) {
   function prepare(query,args=[]) {
     return {
       bind(...values) { return prepare(query,values); },
+      async first() { return sql.prepare(query).get(...args) ?? null; },
       async all() { return { success:true, results:sql.prepare(query).all(...args) }; },
       async run() { return { success:true,meta:sql.prepare(query).run(...args) }; }
     };
@@ -67,6 +68,49 @@ function fixture(t) {
   }),env,fetcher);
   return { sql,add,api,env,fetcher };
 }
+
+test('carriage store interest reaches the selected public store owner and retries with the same key', async t => {
+  const {sql,env,fetcher} = fixture(t);
+  const live = '00000000-0000-4000-8000-000000000001';
+  const draft = '00000000-0000-4000-8000-000000000002';
+  const disabled = '00000000-0000-4000-8000-000000000003';
+  const addShop = sql.prepare("INSERT INTO store_shop_stores VALUES (?,?,?,?,'2026-12-01')");
+  addShop.run(live,'路口茶坊',uid(4),'active');
+  addShop.run(draft,'店家草稿',uid(2),'draft');
+  addShop.run(disabled,'資格失效',uid(3),'active');
+  env.LINE_CHANNEL_ACCESS_TOKEN = 'test-channel-token';
+  const pushes = [];
+  let nextPush = () => new Response(null,{status:502});
+  const post = (query, token='1', method='POST', body) => handleAllianceQuest(
+    new Request(path+'/store-interest?'+query,{method,body,headers:token ? {Authorization:'Bearer '+token} : {}}),
+    env,async (url,options)=>{
+      if (url==='https://api.line.me/v2/profile') return fetcher(url,options);
+      assert.equal(url,'https://api.line.me/v2/bot/message/push');
+      assert.equal(options.headers.Authorization,'Bearer test-channel-token');
+      pushes.push({body:JSON.parse(options.body),key:options.headers['X-Line-Retry-Key']});
+      return nextPush();
+    });
+  assert.equal((await post('','', 'OPTIONS')).headers.get('Access-Control-Allow-Methods'),'POST, OPTIONS');
+  assert.equal((await post('shop='+live,'1','GET')).status,405);
+  assert.equal((await post('shop='+live,'')).status,401);
+  assert.equal((await post('shop='+live,'999')).status,403);
+  assert.equal((await post('shop='+live+'&to='+uid(2))).status,400);
+  assert.equal((await post('shop='+live,'1','POST',JSON.stringify({sender:uid(2)}))).status,400);
+  assert.equal((await post('shop='+draft)).status,404);
+  assert.equal((await post('shop='+disabled)).status,404);
+  assert.equal(pushes.length,0);
+  assert.equal((await post('shop='+live)).status,503);
+  nextPush = () => new Response(null,{status:409,headers:{'x-line-accepted-request-id':'original'}});
+  const retry = await post('shop='+live,'11');
+  assert.deepEqual(await retry.json(),{success:true});
+  assert.deepEqual(pushes[0],pushes[1]);
+  assert.match(pushes[0].key,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.equal(pushes[0].body.to,uid(4));
+  assert.match(pushes[0].body.messages[0].text,/邀約者.*路口茶坊.*我有興趣/);
+  nextPush = () => new Response(null,{status:200});
+  assert.equal((await post('shop='+live,'5')).status,200);
+  assert.notEqual(pushes[0].key,pushes[2].key);
+});
 
 test('invite leaderboard counts direct verified invitations and displays only published names and scores', async t => {
   const {add,api,sql}=fixture(t);
