@@ -1,14 +1,16 @@
 const WIDTH = 1000;
 const HEIGHT = 400;
-const CYCLE = 21600;
-const MARCH_START = 9100;
-const FIRE_START = 15000;
+const TRADE_START = 10300;
+const TRADE_CYCLE = 14300;
+const TRAVEL_TIME = 4800;
+const MARKET_STOP = 1830;
+const CART_GAP = 250;
 
 const districts = [
   {
-    delay: 0, tile: '#36526b', tileLight: '#6b87a0', cloth: '#a86b38', banner: '#5393ce',
+    delay: 0, tile: '#36526b', tileLight: '#6b87a0', cloth: '#a86b38', cargo: '#457f9e',
     road: [[455,170],[501,153],[549,167],[605,169],[649,185],[702,176],[744,155]],
-    march: [[605,169],[649,185],[669,221],[713,252],[688,300]],
+    tradeRoad: [[605,169],[630,188],[649,223],[665,255],[688,300]],
     lots: [
       ['home',510,140,4.7,0.9], ['shop',552,156,3.4,1.05],
       ['city',605,165,0.2,1.12], ['home',710,160,5.9,0.86],
@@ -17,9 +19,9 @@ const districts = [
     ]
   },
   {
-    delay: 1200, tile: '#344e3f', tileLight: '#6b8568', cloth: '#aa532f', banner: '#85b067',
+    delay: 1200, tile: '#344e3f', tileLight: '#6b8568', cloth: '#aa532f', cargo: '#5b884b',
     road: [[87,296],[136,285],[169,307],[219,321],[271,307],[318,322],[357,305]],
-    march: [[264,304],[306,284],[373,229],[461,198],[536,181],[605,165]],
+    tradeRoad: [[264,304],[306,284],[373,239],[461,198],[536,181],[605,169]],
     lots: [
       ['home',110,274,5.4,0.86], ['shop',153,293,3.5,0.94],
       ['city',264,304,0.2,1.05], ['home',317,306,5.2,0.97],
@@ -28,9 +30,9 @@ const districts = [
     ]
   },
   {
-    delay: 2300, tile: '#72483a', tileLight: '#ab7961', cloth: '#815037', banner: '#c86b52',
+    delay: 2300, tile: '#72483a', tileLight: '#ab7961', cloth: '#815037', cargo: '#a75b44',
     road: [[546,309],[594,296],[636,312],[689,304],[740,326],[784,343],[844,328]],
-    march: [[688,300],[618,315],[531,322],[435,321],[346,309],[264,304]],
+    tradeRoad: [[688,300],[618,315],[531,329],[435,321],[346,310],[264,304]],
     lots: [
       ['home',580,283,5.25,0.86], ['shop',626,300,3.65,0.99],
       ['city',688,300,0.15,1.1], ['home',647,336,5.7,0.86],
@@ -212,96 +214,103 @@ function buildLot(ctx, [kind,x,y,start,size], time, scheme) {
   ctx.restore();
 }
 
-function cart(ctx, points, time) {
-  const progress = (time - 7350) / 4750;
-  if (progress < 0 || progress > 1) return;
-  const [x, y] = roadPoint(points, progress * (points.length - 1));
+function merchantCart(ctx, x, y, direction, step, loaded, district, opacity) {
   ctx.save();
-  ctx.translate(x,y - 1);
-  ctx.globalAlpha *= clamp(progress*12) * clamp((1-progress)*12);
-  ctx.fillStyle = '#35281888';
-  ctx.fillRect(-11,0,22,2);
-  polygon(ctx,[[-11,-2],[-10,-8],[0,-8],[2,-2]],'#bf995e');
-  polygon(ctx,[[3,-2],[3,-6],[7,-6],[8,-10],[11,-10],[12,-7],[8,-4],[7,-1]],'#695039');
-  ctx.fillStyle = '#503725';
-  for (const wheel of [-8,-1]) {
+  ctx.translate(x,y);
+  ctx.scale(direction,1);
+  ctx.globalAlpha *= opacity;
+  ctx.fillStyle = '#39291f75';
+  ctx.beginPath();
+  ctx.ellipse(0,0,21,3.5,0,0,Math.PI*2);
+  ctx.fill();
+
+  const hoof = Math.sin(step) * 2.5;
+  ctx.strokeStyle = '#4b3526';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(7,-4);
+  ctx.lineTo(5+hoof,1);
+  ctx.moveTo(14,-4);
+  ctx.lineTo(15-hoof,1);
+  ctx.moveTo(-3,-6);
+  ctx.lineTo(8,-7);
+  ctx.stroke();
+  polygon(ctx,[[5,-4],[3,-10],[11,-11],[14,-16],[17,-17],[20,-12],[16,-10],[14,-5],[10,-3]],'#876247');
+
+  polygon(ctx,[[-20,-4],[-19,-11],[-7,-11],[-3,-7],[-4,-4]],'#986039');
+  ctx.fillStyle = district.cargo;
+  ctx.fillRect(-19,-14,8,5);
+  if (loaded) {
+    polygon(ctx,[[-21,-12],[-21,-18],[-13,-19],[-8,-16],[-9,-11]],'#c88749');
+    polygon(ctx,[[-14,-13],[-11,-21],[-7,-22],[-3,-18],[-3,-11]],'#f1e1aa');
+    ctx.fillStyle = district.cargo;
+    ctx.fillRect(-14,-23,9,3);
+  }
+  for (const wheel of [-16,-7]) {
+    ctx.fillStyle = '#4a382d';
     ctx.beginPath();
-    ctx.arc(wheel,0,2.5,0,Math.PI*2);
+    ctx.arc(wheel,-2,3.3,0,Math.PI*2);
     ctx.fill();
+    ctx.strokeStyle = '#d6a76b';
+    ctx.lineWidth = .9;
+    ctx.beginPath();
+    ctx.moveTo(wheel + Math.cos(step)*2,-2 + Math.sin(step)*2);
+    ctx.lineTo(wheel - Math.cos(step)*2,-2 - Math.sin(step)*2);
+    ctx.stroke();
   }
   ctx.restore();
 }
 
-function marchingParty(ctx, district, time) {
-  const path = district.march;
-  const progress = (time - MARCH_START - district.delay * .16) / 5200;
-  if (progress <= 0 || progress >= 1.18) return;
-  ctx.save();
-  ctx.globalAlpha *= clamp(progress * 8) * clamp((1.18 - progress) * 5);
-  for (let i = 12; i >= 0; i--) {
-    const t = progress - i * .013;
+function tradeCoins(ctx, [x,y], time) {
+  for (let i = 0; i < 6; i++) {
+    const t = (time - i * 110) / 1080;
     if (t < 0 || t > 1) continue;
-    const [x,y] = roadPoint(path,t * (path.length - 1));
-    const step = Math.sin(time / 105 + i) * 1.65;
-    const row = (i % 3 - 1) * 5;
+    const rise = ease(t);
+    const edge = .62 + Math.abs(Math.cos((t * 1.8 + i * .2) * Math.PI)) * .38;
+    const radius = i===0 ? 12 : 8;
     ctx.save();
-    ctx.translate(x,y + row);
-    ctx.strokeStyle = '#382b26';
-    ctx.lineWidth = 2;
+    ctx.translate(x + (i-2.5) * (5 + rise * 9),y - 19 - rise * 61 + i%2*9);
+    ctx.scale(edge,1);
+    ctx.globalAlpha *= clamp(t * 10) * clamp((1-t) * 5);
+    ctx.fillStyle = '#f6b939';
+    ctx.strokeStyle = '#89521b';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(-1,-3);
-    ctx.lineTo(-2 + step,1);
-    ctx.moveTo(1,-3);
-    ctx.lineTo(2 - step,1);
+    ctx.arc(0,0,radius,0,Math.PI*2);
+    ctx.fill();
     ctx.stroke();
-    polygon(ctx,[[-3,-3],[3,-3],[3,-8],[-3,-8]],district.banner,'#2c241f');
-    polygon(ctx,[[-3,-9],[0,-13],[3,-9]],'#e8c58e','#382b26');
-    if (i === 0) {
-      ctx.fillStyle = '#5a3b27';
-      ctx.fillRect(-5,-25,1.6,22);
-      const flutter = Math.sin(time / 150) * 2.2;
-      polygon(ctx,[[-4,-25],[9,-24+flutter],[6,-20+flutter],[9,-17+flutter],[-4,-17]],district.banner,'#493022');
-    }
+    ctx.strokeStyle = '#ffe992';
+    ctx.beginPath();
+    ctx.arc(0,0,radius-2.5,0,Math.PI*2);
+    ctx.stroke();
+    ctx.fillStyle = '#a36724';
+    ctx.fillRect(-2.1,-2.1,4.2,4.2);
     ctx.restore();
   }
-  ctx.restore();
 }
 
-function burningRoofs(ctx, district, time) {
-  const [,cityX,cityY] = district.lots.find(([kind])=>kind==='city');
-  const burn = time - FIRE_START - district.delay * .23;
-  if (burn <= 0) return;
-  const intensity = clamp(burn / 850) * (1 - ease(clamp((burn - 3150) / 2050)));
-  ctx.save();
-  const opacity = ctx.globalAlpha;
-  ctx.translate(cityX,cityY);
-  const char = ease(clamp((burn - 1600) / 1300));
-  ctx.fillStyle = `rgba(44,29,25,${char * .63})`;
-  ctx.beginPath();
-  ctx.ellipse(0,-4,35,11,0,0,Math.PI*2);
-  ctx.fill();
-  if (intensity > 0) {
-    for (let i = 0; i < 6; i++) {
-      const x = (i - 2.5) * 11;
-      const y = -9 - (i % 3) * 7;
-      const flicker = Math.sin(time / 95 + i * 1.7);
-      ctx.save();
-      ctx.translate(x,y);
-      ctx.scale(1, intensity * (.93 + flicker * .14));
-      polygon(ctx,[[-6,3],[-8,-5],[-4,-13],[-3,-6],[3,-26],[3,-13],[8,-10],[7,1]],'#ef793b','');
-      polygon(ctx,[[-4,3],[-2,-5],[1,-11],[1,-5],[4,-13],[5,-2],[4,3]],'#ffdc82','');
-      ctx.restore();
-    }
-    ctx.fillStyle = '#4c4545';
-    for (let i = 0; i < 7; i++) {
-      const rise = ((burn + 155 * i) % 1800) / 1800;
-      ctx.globalAlpha = opacity * intensity * (1 - rise) * .58;
-      ctx.beginPath();
-      ctx.ellipse(-24 + i * 7 + rise * 17,-27 - rise * 42,5 + rise * 12,5 + rise * 6,0,0,Math.PI*2);
-      ctx.fill();
-    }
+function visitMarket(ctx, district, elapsed) {
+  const departure = TRADE_START + district.delay * .29;
+  if (elapsed < departure) return;
+  const time = (elapsed - departure) % TRADE_CYCLE;
+  const road = district.tradeRoad;
+  const lastPoint = road.length - 1;
+  const east = Math.sign(road.at(-1)[0] - road[0][0]);
+  const returnTime = TRAVEL_TIME + MARKET_STOP;
+  for (let wagon = 2; wagon >= 0; wagon--) {
+    const age = time - wagon * CART_GAP;
+    if (age < 0 || age > returnTime + TRAVEL_TIME) continue;
+    const returning = age >= returnTime;
+    const progress = returning ? 1-clamp((age - returnTime) / TRAVEL_TIME) : clamp(age / TRAVEL_TIME);
+    const moving = age < TRAVEL_TIME || returning;
+    // Stagger parked wagons along the street so their cargo stays visible.
+    const position = progress * (lastPoint - wagon * .14);
+    const [x,y] = roadPoint(road,position);
+    const opacity = clamp(age / 260) * clamp((returnTime + TRAVEL_TIME - age) / 340);
+    merchantCart(ctx,x,y,returning ? -east : east,moving ? time / 82 : 0,
+      time > TRAVEL_TIME + CART_GAP * 2 + 460,district,opacity);
   }
-  ctx.restore();
+  tradeCoins(ctx,road.at(-1),time - TRAVEL_TIME - CART_GAP * 2 + 80);
 }
 
 export function attachAllianceBuildingMap(canvas, signal) {
@@ -328,26 +337,13 @@ export function attachAllianceBuildingMap(canvas, signal) {
     }
     ctx.setTransform(width / WIDTH, 0, 0, height / HEIGHT, 0, 0);
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    const time = elapsed % CYCLE;
-    const reset = ease(clamp((CYCLE - time) / 1150));
     for (const district of districts) {
-      const buildTime = time - district.delay;
+      const buildTime = Math.min(elapsed,TRADE_START) - district.delay;
       if (buildTime <= 0) continue;
-      ctx.globalAlpha = reset;
       paveRoad(ctx,district.road,buildTime);
-      const damage = ease(clamp((time - FIRE_START - district.delay * .23 - 1250) / 2200));
-      for (const lot of district.lots) {
-        ctx.globalAlpha = reset * (1 - damage * (lot[0]==='city' ? .83 : .20));
-        buildLot(ctx,lot,buildTime,district);
-      }
-      ctx.globalAlpha = reset;
-      if (time < MARCH_START) cart(ctx,district.road,buildTime);
+      for (const lot of district.lots) buildLot(ctx,lot,buildTime,district);
     }
-    for (const district of districts) marchingParty(ctx,district,time);
-    for (const district of districts) {
-      ctx.globalAlpha = reset;
-      burningRoofs(ctx,district,time);
-    }
+    for (const district of districts) visitMarket(ctx,district,elapsed);
     ctx.globalAlpha = 1;
   }
 

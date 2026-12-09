@@ -1,5 +1,5 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=6';
-import { attachAllianceBuildingMap } from './alliance-building-map.mjs?v=2';
+import { attachAllianceBuildingMap } from './alliance-building-map.mjs?v=3';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
 import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=15';
@@ -51,7 +51,7 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
 
   function createCity(signal,onCarriage,onTradeRoute) {
     const city = node('div','','alliance-city');
-    const status = node('p','三國建設 · 點城池開啟馬車商路','alliance-trade-instruction');
+    const status = node('p','三國通商 · 點城池開啟馬車商路','alliance-trade-instruction');
     status.setAttribute('role','status');
     city.append(status);
     const stage = node('div','','alliance-city-stage');
