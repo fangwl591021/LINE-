@@ -660,6 +660,14 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.emulateMedia({reducedMotion:'no-preference'});
   await construction.waitFor();
   assert.deepEqual(await page.locator('.alliance-city-mark > :first-child').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
+  const mapBottom = await construction.evaluate(el=>el.parentElement.getBoundingClientRect().bottom);
+  const cities = await page.locator('.alliance-city-mark').evaluateAll(buttons=>buttons.map(button=>{
+    const {left,top,height} = button.getBoundingClientRect();
+    return [left,top,height];
+  }));
+  assert.equal(new Set(cities.map(([,top])=>top)).size,1);
+  assert.ok(cities.every(([,top,height])=>top>=mapBottom && height>=44));
+  assert.ok(cities[0][0]<cities[1][0] && cities[1][0]<cities[2][0]);
   assert.ok(await page.locator('.alliance-city').evaluate(map=>map.getBoundingClientRect().bottom < map.nextElementSibling.getBoundingClientRect().top));
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);
   await page.locator('.alliance-profile').getByText('加入日期 2026年12月1日',{exact:true}).waitFor();

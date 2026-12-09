@@ -1,5 +1,5 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=6';
-import { attachAllianceBuildingMap } from './alliance-building-map.mjs?v=1';
+import { attachAllianceBuildingMap } from './alliance-building-map.mjs?v=2';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
 import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=15';
@@ -54,9 +54,12 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
     const status = node('p','三國建設 · 點城池開啟馬車商路','alliance-trade-instruction');
     status.setAttribute('role','status');
     city.append(status);
+    const stage = node('div','','alliance-city-stage');
+    stage.setAttribute('role','group');
+    stage.setAttribute('aria-label','三國地圖・馬車商路');
     const map = node('div','','alliance-city-map');
-    map.setAttribute('role','group');
-    map.setAttribute('aria-label','三國地圖・馬車商路');
+    const cityLinks = node('nav','','alliance-city-links');
+    cityLinks.setAttribute('aria-label','城池入口');
     const animation = node('canvas','','alliance-building-map');
     animation.setAttribute('aria-hidden','true');
     map.append(animation);
@@ -74,14 +77,15 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
       flag.setAttribute('aria-hidden','true');
       mark.append(node('span',route.name),flag,node('small','自由參訪','alliance-visit-label'));
       mark.onclick = () => onCarriage(route,mark);
-      map.append(mark);
+      cityLinks.append(mark);
       const boardRoute = node('button',route.name);
       boardRoute.type = 'button';
       boardRoute.dataset.boardTradeCity = route.id;
       boardRoute.onclick = () => onTradeRoute(route);
       boardRoutes.append(boardRoute);
     }
-    city.append(map,node('span','','alliance-city-audience'),board);
+    stage.append(map,cityLinks);
+    city.append(stage,node('span','','alliance-city-audience'),board);
     showAudience(city);
     attachAllianceBuildingMap(animation,signal);
     return city;

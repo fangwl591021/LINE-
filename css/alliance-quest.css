@@ -140,10 +140,18 @@
   font-size:12px;
   text-align:center;
 }
+.alliance-city-stage,
 .alliance-city-map {
   position:relative;
+}
+.alliance-city-map {
   aspect-ratio:5 / 2;
   background:#cba86d url("../assets/alliance-quest-three-kingdoms-v1.webp") center / 100% 100% no-repeat;
+}
+.alliance-city-links {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
 }
 .alliance-building-map {
   position:absolute;
@@ -157,6 +165,7 @@
 }
 .alliance-city-mark {
   position:absolute;
+  pointer-events:auto;
   transform:translate(-50%,-50%);
   display:grid;
   grid-template-columns:auto auto;
@@ -178,6 +187,23 @@
 .alliance-city-mark-wei { left:47%; top:max(22px,17%); background:#193e6e; }
 .alliance-city-mark-shu { left:18%; top:52%; background:#194632; }
 .alliance-city-mark-wu { left:82%; top:59%; background:#762b22; }
+@media (max-width:767px), (hover:none) and (pointer:coarse) {
+  .alliance-city-links {
+    position:static;
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:4px;
+    padding:5px;
+    background:#123c2e;
+  }
+  .alliance-city-mark {
+    position:static;
+    min-width:0;
+    padding:4px 2px;
+    transform:none;
+    white-space:normal;
+  }
+}
 .br-trade-back {
   flex-shrink:0;
   min-height:44px;
