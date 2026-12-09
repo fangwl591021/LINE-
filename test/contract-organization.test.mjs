@@ -3,10 +3,18 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {handSignFixture,ADMIN,REWARD,OTHER} from './fixtures/hand-sign-applications.mjs';
 
-test('本人及管理員可依審核通過的簽署關係逐代讀取，排除加入來源及未核對訂單', async t=>{
+async function organizationFixture(t) {
  const f=await handSignFixture(t);
  f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
- f.sql.exec("ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT; CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid); CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid)");
+ f.sql.exec(`ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT;
+  CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid);
+  CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid,order_id);
+  CREATE TABLE orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id);`);
+ return f;
+}
+
+test('本人及管理員可依審核通過的簽署關係逐代讀取，排除加入來源及未核對訂單', async t=>{
+ const f=await organizationFixture(t);
  f.sql.prepare('UPDATE users SET member_number=?,crm_project_independent_at=? WHERE line_id=?').run('20261001001','2026-11-09',REWARD);
  f.sql.prepare('UPDATE users SET member_number=? WHERE line_id=?').run('20261001002',OTHER);
  const scanOnly='U'+'e'.repeat(32);
@@ -37,9 +45,7 @@ test('本人及管理員可依審核通過的簽署關係逐代讀取，排除�
 });
 
 test('the designated viewer can search and open another member chart without admin access', async t => {
- const f=await handSignFixture(t);
- f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
- f.sql.exec("ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT; CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid); CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid)");
+ const f=await organizationFixture(t);
  const set=f.sql.prepare('UPDATE users SET member_number=?,name=? WHERE line_id=?');
  set.run('20260514001','合成查閱員',REWARD);
  set.run('20261001002','合成營運人員',OTHER);
@@ -78,16 +84,47 @@ test('the designated viewer can search and open another member chart without adm
 });
 
 test('confirmed roster lines remain visible only in their roster and do not become credited deals', async t => {
- const f=await handSignFixture(t);
- f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
- f.sql.exec("ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT; CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid); CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid)");
+ const f=await organizationFixture(t);
  f.sql.prepare('INSERT INTO partner_org_roster VALUES(?,?,?,?,?)').run(REWARD,OTHER,REWARD,'合成','匯入；名冊推薦關係已確認：2026-12-03');
- f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES(?,?)').run(OTHER,REWARD);
+ f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations(buyer_uid,recruiter_uid) VALUES(?,?)').run(OTHER,REWARD);
  const view=()=>f.call('partner','/organization',undefined,'reward');
  const first=(await view()).organization.root.children[0];
  assert.equal(first.status,'roster_confirmed');assert.equal(first.credited,false);
  assert.equal((await f.call('partner','/organization',undefined,'admin')).organization.root.children.length,0);
  f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)').run(OTHER,ADMIN);
  assert.equal((await view()).organization.root.children.length,0);
+});
+
+test('一致的核准申請、會員推薦及已收款年費單自動顯示第一代成員', async t=>{
+ const f=await organizationFixture(t);
+ const referrerNumber='20261001001';
+ f.sql.prepare('UPDATE users SET member_number=? WHERE line_id=?').run(referrerNumber,REWARD);
+ f.sql.prepare('UPDATE users SET member_number=?,referrer_id=? WHERE line_id=?').run('20261001002',REWARD,OTHER);
+ const view=async()=>{
+  const response=await f.call('partner','/organization',undefined,'reward');
+  assert.equal(response.http,200);
+  return response.organization.root.children;
+ };
+ f.sql.prepare('INSERT INTO orders VALUES(?,?,?,?,?,?)').run('annual',OTHER,'tenant_annual_fee','pending_payment',6300,REWARD);
+ f.sql.prepare('INSERT INTO full_applications VALUES(?,?,?,?,?,?,?,?)').run('application',OTHER,'合成','合成',
+  JSON.stringify({form_kind:'full',fields:{assisted_partner:referrerNumber}}),'{}','0','2026-11-08');
+ const setPayment=f.sql.prepare('UPDATE orders SET payment_status=? WHERE order_id=?');
+ setPayment.run('paid','annual');
+ assert.deepEqual(await view(),[]);
+ f.sql.prepare('INSERT INTO full_application_reviews VALUES(?,?,?,?,?)').run('application',ADMIN,'accepted','','2026-11-09');
+ setPayment.run('pending_payment','annual');
+ assert.deepEqual(await view(),[]);
+ setPayment.run('paid','annual');
+ const children=await view();
+ assert.equal(children.length,1);
+ assert.equal(children[0].number,'20261001002');
+ assert.equal(children[0].status,'roster_confirmed');
+ assert.equal(children[0].credited,false);
+ assert.equal(f.sql.prepare('SELECT count(*) AS total FROM partner_org_roster').get().total,0);
+ f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES(?,?,?)').run(OTHER,ADMIN,'annual');
+ assert.deepEqual(await view(),[]);
+ f.sql.prepare('DELETE FROM partner_bonus_deal_confirmations').run();
+ f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)').run(OTHER,ADMIN);
+ assert.deepEqual(await view(),[]);
 });
 
