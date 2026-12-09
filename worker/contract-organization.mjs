@@ -35,8 +35,8 @@ export async function searchContractOrganizationMembers(db, query) {
   return results;
 }
 
-// Only signed, approved applications and verified paper/electronic enrollments
-// establish an edge. Conflicting sponsors require review outside this view.
+// Contract claims establish shared edges. Corroborated full applications can
+// supplement the named referrer's own chart without confirming a deal.
 export async function contractOrganization(db, memberId, depth) {
   const rows = (await db.prepare(`
     WITH RECURSIVE
@@ -52,23 +52,42 @@ export async function contractOrganization(db, memberId, depth) {
       SELECT child,MIN(parent) FROM claims GROUP BY child
         HAVING COUNT(DISTINCT parent)=1 AND child!=MIN(parent)
     ),
-    roster AS (SELECT * FROM partner_org_roster WHERE root_uid=?),
-    visible(child,parent,verified,listed) AS (
-      SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent) FROM edges e
-      UNION ALL
-      SELECT r.node_key,r.parent_key,0,1 FROM roster r
-        WHERE r.parent_key NOT IN ('','@upline') AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
+    roster AS (SELECT * FROM partner_org_roster WHERE root_uid=?1),
+    paid_applications AS (
+      SELECT u.line_id AS child,p.line_id AS parent FROM users p JOIN users u ON u.referrer_id=p.line_id
+      WHERE p.line_id=?1 AND u.line_id<>p.line_id AND p.member_number<>'' AND ${CURRENT_NUMBERED_MEMBER}
+        AND (SELECT count(*) FROM users WHERE member_number=p.member_number)=1
+        AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=u.line_id)
+        AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.node_key=u.line_id)
+        AND (SELECT count(DISTINCT trim(json_extract(a.snapshot_json,'$.fields.assisted_partner')))
+          FROM full_applications a JOIN full_application_reviews v ON v.application_id=a.id AND v.decision='accepted'
+          WHERE a.owner_uid=u.line_id AND json_extract(a.snapshot_json,'$.form_kind')='full'
+            AND NULLIF(trim(json_extract(a.snapshot_json,'$.fields.assisted_partner')),'') IS NOT NULL
+          HAVING min(trim(json_extract(a.snapshot_json,'$.fields.assisted_partner')))=p.member_number)=1
+        AND EXISTS(SELECT 1 FROM orders o WHERE o.buyer_id IN (u.line_id,u.row_id)
+          AND o.order_type='tenant_annual_fee' AND o.payment_status='paid' AND o.gross_amount>0 AND o.recruiter_id=p.line_id)
+        AND NOT EXISTS(SELECT 1 FROM orders o LEFT JOIN partner_bonus_deal_confirmations d ON d.order_id=o.order_id
+          WHERE o.buyer_id IN (u.line_id,u.row_id) AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
+            AND (o.recruiter_id NOT IN ('',p.line_id) OR d.recruiter_uid<>p.line_id))
     ),
-    branch(uid,parent,level,path,verified,scoped) AS (
-      SELECT line_id,NULL,0,'|'||line_id||'|',1,0 FROM users WHERE line_id=?
+    visible(child,parent,verified,listed,application_confirmed) AS (
+      SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent),0 FROM edges e
       UNION ALL
-      SELECT e.child,e.parent,b.level+1,b.path||e.child||'|',e.verified,(b.scoped OR NOT e.verified)
+      SELECT r.node_key,r.parent_key,0,1,0 FROM roster r
+        WHERE r.parent_key NOT IN ('','@upline') AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
+      UNION ALL
+      SELECT a.child,a.parent,0,0,1 FROM paid_applications a
+    ),
+    branch(uid,parent,level,path,verified,scoped,application_confirmed) AS (
+      SELECT line_id,NULL,0,'|'||line_id||'|',1,0,0 FROM users WHERE line_id=?1
+      UNION ALL
+      SELECT e.child,e.parent,b.level+1,b.path||e.child||'|',e.verified,(b.scoped OR NOT e.verified),e.application_confirmed
         FROM branch b JOIN visible e ON e.parent=b.uid AND (NOT b.scoped OR e.listed)
-        WHERE b.level<? AND instr(b.path,'|'||e.child||'|')=0
-      ORDER BY 3,1 LIMIT ?
+        WHERE b.level<?2 AND instr(b.path,'|'||e.child||'|')=0
+      ORDER BY 3,1 LIMIT ?3
     )
     SELECT b.uid,b.parent,b.level,b.verified,
-      (u.line_id IS NOT NULL AND r.parent_key=b.parent AND instr(r.source_ref,'；名冊推薦關係已確認：')>0) AS roster_confirmed,
+      (b.application_confirmed OR (u.line_id IS NOT NULL AND r.parent_key=b.parent AND instr(r.source_ref,'；名冊推薦關係已確認：')>0)) AS roster_confirmed,
       CASE WHEN b.level=0 THEN (SELECT CASE WHEN count(*)=1 THEN max(coalesce(p.name,r.alias)) END
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
@@ -77,7 +96,7 @@ export async function contractOrganization(db, memberId, depth) {
       EXISTS(SELECT 1 FROM visible e
         WHERE e.parent=b.uid AND (NOT b.scoped OR e.listed) AND instr(b.path,'|'||e.child||'|')=0) AS has_children
     FROM branch b LEFT JOIN users u ON u.line_id=b.uid LEFT JOIN roster r ON r.node_key=b.uid WHERE u.line_id IS NOT NULL OR length(r.alias)>0 ORDER BY b.level,u.member_number,b.uid
-  `).bind(memberId,memberId,depth,MAX_NODES+1).all()).results;
+  `).bind(memberId,depth,MAX_NODES+1).all()).results;
   if (!rows.length) throw new ShopError('查不到這位會員',404);
   const limited = rows.length > MAX_NODES;
   const byId = new Map();
