@@ -650,7 +650,7 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   const construction = page.locator('.alliance-building-map');
   await construction.scrollIntoViewIfNeeded();
   assert.equal(await construction.evaluate(map=>getComputedStyle(map).pointerEvents),'none');
-  await page.getByText('三國建設 · 點城池開啟馬車商路',{exact:true}).waitFor();
+  await page.getByText('三國通商 · 點城池開啟馬車商路',{exact:true}).waitFor();
   await page.waitForFunction(() => {
     const map = document.querySelector('.alliance-building-map');
     return map?.getContext('2d').getImageData(0,0,map.width,map.height).data.some((value,index)=>index%4===3 && value>0);
