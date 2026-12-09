@@ -647,15 +647,18 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByText('2,368 人',{exact:true}).waitFor();
   await page.getByText('商盟總人口數',{exact:true}).waitFor();
   await page.bringToFront();
-  await page.locator('.alliance-battle-map').scrollIntoViewIfNeeded();
+  const construction = page.locator('.alliance-building-map');
+  await construction.scrollIntoViewIfNeeded();
+  assert.equal(await construction.evaluate(map=>getComputedStyle(map).pointerEvents),'none');
+  await page.getByText('三國建設 · 點城池開啟馬車商路',{exact:true}).waitFor();
   await page.waitForFunction(() => {
-    const map = document.querySelector('.alliance-battle-map');
+    const map = document.querySelector('.alliance-building-map');
     return map?.getContext('2d').getImageData(0,0,map.width,map.height).data.some((value,index)=>index%4===3 && value>0);
   },null,{polling:150});
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.locator('.alliance-battle-map').waitFor({state:'hidden'});
+  await construction.waitFor({state:'hidden'});
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.locator('.alliance-battle-map').waitFor();
+  await construction.waitFor();
   assert.deepEqual(await page.locator('.alliance-city-mark > :first-child').allTextContents(),['魏・洛陽','蜀・成都','吳・建業']);
   assert.ok(await page.locator('.alliance-city').evaluate(map=>map.getBoundingClientRect().bottom < map.nextElementSibling.getBoundingClientRect().top));
   assert.match(await page.locator('.alliance-profile').innerText(),/20261202001/);

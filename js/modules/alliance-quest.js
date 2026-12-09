@@ -1,5 +1,5 @@
 import { attachAllianceMusic } from './alliance-music.mjs?v=6';
-import { attachAllianceBattleMap } from './alliance-battle-map.mjs?v=1';
+import { attachAllianceBuildingMap } from './alliance-building-map.mjs?v=1';
 import { mountInviteLeaderboard } from './invite-leaderboard.mjs?v=2';
 import { TRADE_CITIES, TRADE_VISIT_GOAL, readTradeVisits, recordTradeVisit } from './alliance-trade-routes.mjs?v=1';
 import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageStores } from './alliance-carriage-route.mjs?v=15';
@@ -51,13 +51,13 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
 
   function createCity(signal,onCarriage,onTradeRoute) {
     const city = node('div','','alliance-city');
-    const status = node('p','馬車商路 · 點城池自由參訪','alliance-trade-instruction');
+    const status = node('p','三國建設 · 點城池開啟馬車商路','alliance-trade-instruction');
     status.setAttribute('role','status');
     city.append(status);
     const map = node('div','','alliance-city-map');
     map.setAttribute('role','group');
     map.setAttribute('aria-label','三國地圖・馬車商路');
-    const animation = node('canvas','','alliance-battle-map');
+    const animation = node('canvas','','alliance-building-map');
     animation.setAttribute('aria-hidden','true');
     map.append(animation);
     const board = node('details','','alliance-board-trade');
@@ -83,7 +83,7 @@ import { countVisitedCarriageStores, openAllianceCarriage, syncVisitedCarriageSt
     }
     city.append(map,node('span','','alliance-city-audience'),board);
     showAudience(city);
-    attachAllianceBattleMap(animation,signal);
+    attachAllianceBuildingMap(animation,signal);
     return city;
   }
 
