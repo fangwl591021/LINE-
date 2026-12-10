@@ -106,9 +106,9 @@ export async function readOrganizationPayments(db, memberId, memberIds, includeD
   return {paymentCounts,statusById};
 }
 
-// Contract claims establish shared edges. Corroborated full applications can
-// supplement the named referrer's own chart without confirming a deal.
-export async function contractOrganization(db, memberId, depth, view='referral') {
+// Only the authenticated route can grant cross-chart access. Supplemental
+// referrals can extend a branch for that viewer, but never establish a deal.
+export async function contractOrganization(db, memberId, depth, view='referral', canBrowse=false) {
   const rows = (await db.prepare(`
     WITH RECURSIVE
     claims(child, parent) AS (
@@ -130,9 +130,28 @@ export async function contractOrganization(db, memberId, depth, view='referral')
         HAVING COUNT(DISTINCT parent)=1 AND child!=MIN(parent)
     ),
     roster AS (SELECT * FROM partner_org_roster WHERE root_uid=?1),
+    -- Only consider active, unambiguous members when crossing chart boundaries.
+    numbered(uid) AS (
+      SELECT u.line_id FROM users u
+      WHERE ?5=1 AND ${CURRENT_NUMBERED_MEMBER}
+        AND u.member_number IN (SELECT member_number FROM users GROUP BY member_number HAVING count(*)=1)
+    ),
+    confirmed_roster(child,parent) AS (
+      SELECT DISTINCT r.node_key,r.parent_key FROM partner_org_roster r
+      JOIN numbered child ON child.uid=r.node_key JOIN numbered parent ON parent.uid=r.parent_key
+      WHERE (r.root_uid=?1 OR r.root_uid=r.parent_key)
+        AND instr(r.source_ref,'；名冊推薦關係已確認：')>0
+        AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
+        AND NOT EXISTS(SELECT 1 FROM partner_org_roster x WHERE x.node_key=r.node_key
+          AND x.parent_key NOT IN ('','@upline',r.parent_key) AND instr(x.source_ref,'；名冊推薦關係已確認：')>0)
+    ),
     paid_applications AS (
       SELECT u.line_id AS child,p.line_id AS parent FROM users p JOIN users u ON u.referrer_id=p.line_id
-      WHERE p.line_id=?1 AND u.line_id<>p.line_id AND p.member_number<>'' AND ${CURRENT_NUMBERED_MEMBER}
+      WHERE (p.line_id=?1 OR (?5=1 AND u.line_id IN (SELECT owner_uid FROM full_applications)
+          AND p.line_id IN (SELECT uid FROM numbered) AND u.line_id IN (SELECT uid FROM numbered)
+          AND NOT EXISTS(SELECT 1 FROM partner_org_roster x WHERE x.node_key=u.line_id
+            AND (x.root_uid=p.line_id OR (x.parent_key NOT IN ('','@upline') AND instr(x.source_ref,'；名冊推薦關係已確認：')>0)))))
+        AND u.line_id<>p.line_id AND p.member_number<>'' AND ${CURRENT_NUMBERED_MEMBER}
         AND (SELECT count(*) FROM users WHERE member_number=p.member_number)=1
         AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=u.line_id)
         AND NOT EXISTS(SELECT 1 FROM roster r WHERE r.node_key=u.line_id)
@@ -206,26 +225,34 @@ export async function contractOrganization(db, memberId, depth, view='referral')
       UNION ALL
       SELECT child,destination FROM transfers
     ),
-    visible(child,parent,verified,listed,application_confirmed) AS (
+    visible(child,parent,verified,listed,supplement_confirmed) AS (
       SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent),0 FROM edges e WHERE ?4='referral'
       UNION ALL
-      SELECT r.node_key,r.parent_key,0,1,0 FROM roster r
+      SELECT r.node_key,r.parent_key,0,1,
+        instr(r.source_ref,'；名冊推薦關係已確認：')>0 AND EXISTS(
+          SELECT 1 FROM confirmed_roster c WHERE c.child=r.node_key AND c.parent=r.parent_key)
+      FROM roster r
         WHERE ?4='referral' AND r.parent_key NOT IN ('','@upline') AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
+      UNION ALL
+      SELECT c.child,c.parent,0,0,1 FROM confirmed_roster c
+        WHERE NOT EXISTS(SELECT 1 FROM roster r WHERE r.node_key=c.child)
+          AND NOT EXISTS(SELECT 1 FROM paid_applications a WHERE a.child=c.child)
       UNION ALL
       SELECT a.child,a.parent,0,0,1 FROM paid_applications a WHERE ?4='referral'
       UNION ALL
       SELECT p.child,p.parent,1,0,0 FROM placement p WHERE ?4='placement'
     ),
-    branch(uid,parent,level,path,verified,scoped,application_confirmed) AS (
+    branch(uid,parent,level,path,verified,scoped,supplement_confirmed) AS (
       SELECT line_id,NULL,0,'|'||line_id||'|',1,0,0 FROM users WHERE line_id=?1
       UNION ALL
-      SELECT e.child,e.parent,b.level+1,b.path||e.child||'|',e.verified,(b.scoped OR NOT e.verified),e.application_confirmed
+      SELECT e.child,e.parent,b.level+1,b.path||e.child||'|',e.verified,
+        (b.scoped OR NOT (e.verified OR (?5=1 AND e.supplement_confirmed))),e.supplement_confirmed
         FROM branch b JOIN visible e ON e.parent=b.uid AND (NOT b.scoped OR e.listed)
         WHERE b.level<?2 AND instr(b.path,'|'||e.child||'|')=0
       ORDER BY 3,1 LIMIT ?3
     )
     SELECT b.uid,b.parent,b.level,b.verified,
-      (b.application_confirmed OR (u.line_id IS NOT NULL AND r.parent_key=b.parent AND instr(r.source_ref,'；名冊推薦關係已確認：')>0)) AS roster_confirmed,
+      (b.supplement_confirmed OR (u.line_id IS NOT NULL AND r.parent_key=b.parent AND instr(r.source_ref,'；名冊推薦關係已確認：')>0)) AS roster_confirmed,
       CASE WHEN b.level=0 THEN (SELECT CASE WHEN count(*)=1 THEN max(coalesce(p.name,r.alias)) END
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
@@ -240,6 +267,7 @@ export async function contractOrganization(db, memberId, depth, view='referral')
           WHERE d.buyer_uid=u.line_id AND (s.order_id IS NOT NULL OR d.deal_type='manual_roster_receipt')
           ORDER BY d.confirmed_at,d.order_id LIMIT 1),
         (SELECT e.parent FROM edges e WHERE e.child=u.line_id),
+        CASE WHEN b.supplement_confirmed THEN b.parent END,
         (SELECT a.parent FROM paid_applications a WHERE a.child=u.line_id),
         CASE WHEN r.parent_key<>'@upline' AND instr(r.source_ref,'；名冊推薦關係已確認：')>0
           AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid) THEN r.parent_key END
@@ -253,7 +281,7 @@ export async function contractOrganization(db, memberId, depth, view='referral')
       EXISTS(SELECT 1 FROM visible e
         WHERE e.parent=b.uid AND (NOT b.scoped OR e.listed) AND instr(b.path,'|'||e.child||'|')=0) AS has_children
     FROM branch b LEFT JOIN users u ON u.line_id=b.uid LEFT JOIN roster r ON r.node_key=b.uid WHERE u.line_id IS NOT NULL OR length(r.alias)>0 ORDER BY b.level,u.member_number,b.uid
-  `).bind(memberId,depth,MAX_NODES+1,view).all()).results;
+  `).bind(memberId,depth,MAX_NODES+1,view,Number(canBrowse===true && view==='referral')).all()).results;
   if (!rows.length) throw new ShopError('查不到這位會員',404);
   const limited = rows.length > MAX_NODES;
   const displayed = rows.slice(0,MAX_NODES);
