@@ -15,11 +15,14 @@
     if (node.independent || node.rosterIndependent) {
       card.append(label('span',node.independent && !legacy ? '專案獨立' : '已獨立','org-badge'));
     }
+    if (!legacy && node.transferredCount>0) {
+      card.append(label('span','已轉安置 '+node.transferredCount+' 位','org-transfer-badge'));
+    }
     if (Object.hasOwn(paymentLabels,node.paymentStatus)) {
       card.append(label('span',paymentLabels[node.paymentStatus],'org-fee-status org-fee-'+node.paymentStatus));
     }
     if (legacy && node.side) card.append(label('small',node.side));
-    if (!legacy && generation && view==='placement') {
+    if (!legacy && generation && view==='placement' && !node.placementTransferred) {
       card.append(label('small',({left:'左位',right:'右位'})[node.placementSide]||'已安置'));
     }
     if (!legacy && generation && view==='referral') {
@@ -29,11 +32,22 @@
       } else if(node.status==='roster_confirmed') card.append(label('small','名冊推薦已確認'));
       else card.append(label('small',node.credited ? '推薦成交已認列' : '契約推薦已確認'));
     }
+    if (!legacy && node.placementTransferred) {
+      card.append(label('span',view==='placement'?'轉入安置':'已轉安置','org-transfer-badge'));
+      const placement=label('div','','org-transfer-people');
+      placement.append(label('div','原推薦人 '+(node.originalReferrer||'尚未確認')),
+        label('div','安置上線 '+(node.placementParent||'尚未確認')));
+      card.append(placement);
+    }
     if (!legacy && node.number && node.originalReferrer!==undefined) {
       const details=label('details','','org-attribution');
-      details.append(label('summary','推薦與歸屬'),
-        label('div','原推薦人 '+(node.originalReferrer||'尚未確認')),
-        label('div','管理歸屬 '+(node.currentManager||'尚未登錄')));
+      if (node.placementTransferred) {
+        details.append(label('summary','管理歸屬'),label('div',node.currentManager||'尚未登錄'));
+      } else {
+        details.append(label('summary','推薦與歸屬'),
+          label('div','原推薦人 '+(node.originalReferrer||'尚未確認')),
+          label('div','管理歸屬 '+(node.currentManager||'尚未登錄')));
+      }
       card.append(details);
     }
     if (generation && node.number && openMember) {
@@ -122,7 +136,8 @@
       const data=await readOrganization(target?'admin/organization':'organization',params,token);
       if (!current()) return;
       const org=data.organization, root=org.root;
-      const title=view==='placement' ? (root.hasChildren?'安置圖':'尚無安置紀錄') :
+      const hasPlacement=root.hasChildren || root.placementTransferred || root.transferredCount>0;
+      const title=view==='placement' ? (hasPlacement?'安置圖':'尚無安置紀錄') :
         (root.hasChildren?'直推圖':'目前沒有已確認的直推成員');
       draw(box,root,title,false,org.reportedUpline,data.canBrowse===true?openMember:undefined,view);
       if(org.paymentCounts) box.firstElementChild.after(paymentSummary(org.paymentCounts));

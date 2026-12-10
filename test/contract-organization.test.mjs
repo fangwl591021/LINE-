@@ -166,6 +166,68 @@ test('組織圖依已核對的推薦帳號及名冊獨立標示呈現', async t=
  assert.deepEqual((await chart()).children,[]);
 });
 
+test('名冊獨立後，兩位付費直推轉入上一層，續約、第三人和專案獨立不重複轉入', async t=>{
+ const f=await organizationFixture(t);
+ const second='U'+'d'.repeat(32), third='U'+'e'.repeat(32);
+ const person=f.sql.prepare('INSERT INTO users(row_id,line_id,name,role) VALUES(?,?,?,?)');
+ person.run('second-row',second,'會員乙','user');
+ person.run('third-row',third,'會員丙','user');
+ const refer=f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)');
+ refer.run(REWARD,ADMIN);
+ for(const member of [OTHER,second,third]) refer.run(member,REWARD);
+ const fee=f.sql.prepare("INSERT INTO orders VALUES(?,?,?,'paid',6300,?,?,?,?,'')");
+ fee.run('first',OTHER,'tenant_annual_fee',REWARD,REWARD,'left','2026-11-20');
+ fee.run('duplicate',OTHER,'tenant_annual_fee',REWARD,'','','2026-11-21');
+ fee.run('renewed','second-row','tenant_renewal_fee',REWARD,'','','2026-11-22');
+ const read=async(view='placement',token='admin')=>{
+   const response=await f.call('partner','/organization?depth=3&view='+view,undefined,token);
+   assert.equal(response.http,200);
+   return response.organization;
+ };
+ const roster=f.sql.prepare('INSERT INTO partner_org_roster VALUES(?,?,?,?,?)');
+ roster.run(ADMIN,REWARD,ADMIN,'','名冊；名冊獨立已確認：2026-12-10；');
+ assert.equal((await read()).root.children.length,0);
+ fee.run('second','second-row','tenant_annual_fee',REWARD,'','','2026-12-09');
+ fee.run('third',third,'tenant_annual_fee',REWARD,'','','2026-12-10T05:00:00Z');
+ const before=f.sql.prepare('SELECT total_changes() AS total').get().total;
+ const chart=await read();
+ assert.equal(chart.paymentCounts.paid,2);
+ assert.deepEqual(chart.root.children.map(n=>n.name).sort(),['一般會員','會員乙'].sort());
+ const direct=await read('referral');
+ const sponsor=direct.root.children[0];
+ assert.equal(sponsor.transferredCount,2);
+ assert.equal(sponsor.children.length,3);
+ assert.equal(sponsor.children.find(n=>n.name==='會員丙').placementTransferred,false);
+ for(const n of chart.root.children) {
+   assert.equal(n.placementTransferred,true);
+   assert.equal(n.placementParent,chart.root.name);
+   assert.equal(n.originalReferrer,sponsor.name);
+   assert.equal(n.currentManager,'');
+   assert.equal(n.placementSide,'');
+   assert.equal(n.credited,false);
+ }
+ const own=(await read('placement','reward')).root;
+ assert.equal(own.transferredCount,2);
+ assert.equal(own.hasChildren,false);
+ assert.equal(own.children.length,0);
+ assert.equal((await read('placement','user')).root.placementParent,chart.root.name);
+ assert.equal(f.sql.prepare('SELECT total_changes() AS total').get().total,before);
+ assert.doesNotMatch(JSON.stringify(chart),/U[abcde]{32}|PRIVATE_PHONE/);
+
+ // A new explicit assignment takes priority without promoting the third member.
+ fee.run('moved',OTHER,'tenant_renewal_fee',REWARD,third,'right','2027-01-02');
+ assert.deepEqual((await read()).root.children.map(n=>n.name),['會員乙']);
+ f.sql.prepare("UPDATE orders SET payment_status='refunded' WHERE order_id='second'").run();
+ f.sql.prepare("UPDATE orders SET paid_at='2026-12-10T16:01:00Z' WHERE order_id='third'").run();
+ assert.equal((await read()).root.children.length,0);
+ f.sql.prepare("UPDATE orders SET payment_status='paid' WHERE order_id='second'").run();
+ f.sql.prepare("UPDATE users SET crm_project_independent_at='2026-01-01' WHERE line_id=?").run(REWARD);
+ assert.equal((await read()).root.children.length,0);
+ f.sql.prepare('UPDATE users SET crm_project_independent_at=NULL WHERE line_id=?').run(REWARD);
+ f.sql.prepare('UPDATE partner_org_roster SET parent_key=? WHERE node_key=?').run(third,REWARD);
+ assert.equal((await read()).root.children.length,0);
+});
+
 test('安置圖只讀取有效安置，與原推薦和目前管理歸屬各按自己的資料顯示', async t=>{
  const f=await organizationFixture(t);
  const manager='U'+'e'.repeat(32);

@@ -99,3 +99,55 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
  }finally{await browser.close();}
 });
 
+test('轉安置保留直推層級，安置圖在新上線下顯示兩位成員，原推薦人可查看已轉安置人數',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(5000);
+  const pair=['會員甲','會員乙'].map((name,index)=>({
+   name,number:'2026010100'+(index+1),children:[],paymentStatus:'paid',placementTransferred:true,
+   originalReferrer:'原推薦人丙',placementParent:'安置人丁',currentManager:'管理人戊'
+  }));
+  const sponsor={name:'原推薦人丙',number:'20260101003',rosterIndependent:true,transferredCount:2,children:[]};
+  await page.route('https://fixture.test/',route=>route.fulfill({contentType:'text/html',body:'<main></main>'}));
+  await page.route('**/v1/partner-applications/**',route=>{
+   const params=new URL(route.request().url()).searchParams;
+   const placed=params.get('view')==='placement';
+   const children=placed ? pair : [{...sponsor,children:pair,hasChildren:true}];
+   const root=params.get('target')==='sponsor' ? sponsor : {name:'安置人丁',children,hasChildren:true};
+   return route.fulfill({json:{success:true,organization:{root}}});
+  });
+  await page.goto('https://fixture.test/');
+  await page.addScriptTag({content:await file('js/modules/contract-organization.js')});
+  await page.addStyleTag({content:await file('css/contract-organization.css')});
+  await page.evaluate(()=>{
+   window.Config={WORKER_URL:'https://fixture.test'};
+   window.liff={getAccessToken:()=>'fixture'};
+   window.ContractOrganization.member();
+  });
+  const dialog=page.locator('dialog');
+  await dialog.getByText('已轉安置 2 位',{exact:true}).waitFor();
+  assert.equal(await dialog.getByText('第 2 代',{exact:true}).count(),2);
+  assert.equal(await dialog.getByText('已轉安置',{exact:true}).count(),2);
+  const first=dialog.locator('.org-person').filter({hasText:'會員甲'});
+  assert.equal(await first.getByText('安置上線 安置人丁').isVisible(),true);
+  await dialog.getByRole('button',{name:'安置圖'}).click();
+  await first.getByText('轉入安置',{exact:true}).waitFor();
+  assert.equal(await dialog.getByText('第 1 代',{exact:true}).count(),2);
+  assert.equal(await dialog.getByText('原推薦人 原推薦人丙',{exact:true}).count(),2);
+  assert.equal(await dialog.getByText('安置上線 安置人丁',{exact:true}).count(),2);
+  assert.equal(await dialog.getByText('已付費',{exact:true}).count(),2);
+  await first.getByText('管理歸屬',{exact:true}).click();
+  assert.equal(await first.getByText('管理人戊',{exact:true}).isVisible(),true);
+  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await dialog.getByText('關閉 ×').click();
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(()=>window.ContractOrganization.render(document.querySelector('main'),{target:'sponsor',view:'placement'}));
+  const admin=page.locator('main');
+  assert.equal(await admin.getByText('安置圖',{exact:true}).isVisible(),true);
+  assert.equal(await admin.getByText('已轉安置 2 位',{exact:true}).isVisible(),true);
+  assert.equal(await admin.getByText('已獨立',{exact:true}).isVisible(),true);
+  assert.equal(await admin.locator('.org-person').count(),1);
+ }finally{await browser.close();}
+});
+
