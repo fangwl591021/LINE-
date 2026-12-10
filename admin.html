@@ -321,6 +321,9 @@
       color: #94a3b8;
       font-weight: 600;
     }
+    .crm-signed-referral {
+      overflow-wrap: anywhere;
+    }
     .crm-detail-value {
       color: #1e293b;
       font-weight: 500;
@@ -3572,7 +3575,7 @@ async function deleteSystemCheckinContent(id) { if (!confirm('確定刪除此簽
       if (!referral) return '';
       const text = referral.status === 'conflict' ? '推薦資料有衝突，待核對' :
         `${referral.name}（${referral.number}）・${referral.status === 'accepted' ? '已審核' : '已簽待審'}`;
-      return `<div class="crm-detail-row"><span class="crm-detail-label">共創簽署</span><span class="crm-detail-value">${escapeHTML(text)}</span></div>`;
+      return `<div class="crm-sub-text crm-signed-referral"><span class="crm-detail-label">共創簽署</span><br>${escapeHTML(text)}</div>`;
     }
 
     function getDirectDownlineCount(user = {}) {
