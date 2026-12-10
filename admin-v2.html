@@ -394,6 +394,7 @@
 <link rel="stylesheet" href="css/partner-contracts.css?v=1">
 <link rel="stylesheet" href="css/contract-organization.css?v=5">
 <script src="js/modules/contract-organization.js?v=7" defer></script>
+<script src="js/modules/admin-organization-root.js?v=1" defer></script>
 </head>
 <body class="text-slate-800 h-screen flex overflow-hidden relative">
 
@@ -1019,11 +1020,10 @@
             </div>
             <div class="grid grid-cols-1 md:grid-cols-[minmax(240px,1fr)_130px_110px_auto] gap-2 w-full xl:w-[760px]">
               <div class="relative">
-                <input id="org-root-search" type="text" oninput="searchOrgMembers()" onfocus="searchOrgMembers()" placeholder="搜尋根節點會員..." class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-500 bg-white">
-                <input id="org-root-member" type="hidden">
+                <input id="org-root-search" type="search" autocomplete="off" maxlength="100" oninput="searchOrgMembers()" onfocus="searchOrgMembers()" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();loadOrganizationTree();}" placeholder="姓名、電話、會員編號或 LINE ID" aria-label="搜尋組織圖會員" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-blue-500 bg-white">
                 <div id="org-root-results" class="hidden absolute left-0 right-0 top-[42px] z-30 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 overflow-y-auto"></div>
               </div>
-              <select id="org-tree-type" onchange="if(document.getElementById('org-root-member').value) loadOrganizationTree()" class="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-blue-500">
+              <select id="org-tree-type" onchange="if(document.getElementById('org-root-search').value.trim()) loadOrganizationTree()" class="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-blue-500">
                 <option value="contract" selected>直推圖</option>
                 <option value="current-placement">安置圖</option>
                 <option value="placement">舊制安置樹</option>
@@ -1508,7 +1508,6 @@
     let cardPage = 1;
     let bonusOrderPage = 1;
     let adminCrmFilters = { search: '', status: 'all', role: 'all', fee: 'all' };
-    let selectedOrgRootId = '';
     let organizationTreeData = null;
     let currentDistributorCrmUserId = '';
     const BONUS_ORDER_PAGE_SIZE = 20;
@@ -2071,21 +2070,6 @@
       }
     }
 
-    function getUserSearchText(u) {
-      return [
-        u.userId,
-        u.memberId,
-        u.name,
-        u.phone,
-        u.companyName,
-        u.industry,
-        u.title,
-        u.networkId,
-        u.storeId,
-        u.role
-      ].filter(Boolean).join(' ').toLowerCase();
-    }
-
     function searchBonusTenants() { window.AnnualOrderSearch.search(); }
 
     function findAdminUser(userId) {
@@ -2618,65 +2602,19 @@
     }
 
     function searchOrgMembers() {
-      const input = document.getElementById('org-root-search');
-      const box = document.getElementById('org-root-results');
-      if (!input || !box) return;
-      selectedOrgRootId = '';
-      const hidden = document.getElementById('org-root-member');
-      if (hidden) hidden.value = '';
-
-      const q = input.value.trim().toLowerCase();
-      if (q.length < 1) {
-        box.innerHTML = '<div class="p-4 text-[13px] text-slate-400 font-bold">輸入姓名、電話或 LINE ID 搜尋會員</div>';
-        box.classList.remove('hidden');
-        return;
-      }
-
-      const matches = (Array.isArray(allUsersData) ? allUsersData : [])
-        .filter(u => getUserSearchText(u).includes(q))
-        .slice(0, 20);
-
-      if (!matches.length) {
-        box.innerHTML = '<div class="p-4 text-[13px] text-slate-400 font-bold">找不到符合的會員</div>';
-        box.classList.remove('hidden');
-        return;
-      }
-
-      box.innerHTML = matches.map(u => {
-        const id = escapeHTML(u.userId || u.memberId || '');
-        const name = escapeHTML(u.name || '未命名');
-        const phone = escapeHTML(u.phone || '-');
-        const independent = isUserIndependent(u) ? '已獨立' : '未獨立';
-        return `<button type="button" onclick="selectOrgRoot('${id}')" class="w-full text-left px-4 py-3 hover:bg-blue-50 border-b border-slate-50">
-          <div class="flex items-center justify-between gap-3">
-            <div class="font-black text-slate-800 text-sm">${name}</div>
-            <span class="text-[11px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-bold">${independent}</span>
-          </div>
-          <div class="text-[12px] text-slate-500 mt-0.5">${phone}</div>
-          <div class="text-[10px] text-slate-300 font-mono mt-1">${id}</div>
-        </button>`;
-      }).join('');
-      box.classList.remove('hidden');
+      window.AdminOrganizationRoot.search(allUsersData);
     }
 
     function selectOrgRoot(userId) {
-      const user = findAdminUser(userId);
-      if (!user) return;
-      selectedOrgRootId = user.userId || user.memberId || '';
-      const hidden = document.getElementById('org-root-member');
-      const input = document.getElementById('org-root-search');
-      const box = document.getElementById('org-root-results');
-      if (hidden) hidden.value = selectedOrgRootId;
-      if (input) input.value = `${user.name || '未命名'} / ${user.phone || '-'} / ${selectedOrgRootId}`;
-      if (box) box.classList.add('hidden');
+      return window.AdminOrganizationRoot.select(findAdminUser(userId));
     }
 
     let orgQueryVersion=0;
     async function loadOrganizationTree() {
       const version=++orgQueryVersion;
       const body = document.getElementById('org-tree-body');
-      const memberId = selectedOrgRootId || document.getElementById('org-root-member')?.value || '';
-      if (!memberId) return showToast('請先選擇組織圖根節點', true);
+      const memberId = await window.AdminOrganizationRoot.resolve(allUsersData);
+      if(version!==orgQueryVersion||!memberId) return;
       const type=document.getElementById('org-tree-type').value;
       if(type==='contract'||type==='current-placement'){
         return window.ContractOrganization.render(body,{target:memberId,depth:document.getElementById('org-tree-depth').value,
