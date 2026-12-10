@@ -132,7 +132,7 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
    if (isAdminRoute) {
     const root=url.searchParams.get('target');
     if(!UID.test(root||'')) fail('請選擇會員');
-    return reply({success:true,organization:await contractOrganization(viewer.db,root,depth,view)});
+    return reply({success:true,organization:await contractOrganization(viewer.db,root,depth,view,true)});
    }
 
    const canBrowse=await canBrowseContractOrganizations(viewer);
@@ -145,7 +145,7 @@ export async function handleRewardApplications(request,env,profileMapper,fetcher
    }
    if (target!==null&&(!isMemberNumber(target)||target.length>64)) fail('請輸入有效的會員編號');
    const root=target===null?viewer.uid:await contractOrganizationTarget(viewer.db,target.trim());
-   return reply({success:true,canBrowse,organization:await contractOrganization(viewer.db,root,depth,view)});
+   return reply({success:true,canBrowse,organization:await contractOrganization(viewer.db,root,depth,view,canBrowse)});
   }
   const admin=route==='/admin'||route==='/review';
   if(!['','/template','/preview','/submit','/admin','/review'].includes(route))fail('查無申請功能',404);
