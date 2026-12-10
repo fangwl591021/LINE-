@@ -8,8 +8,10 @@ async function organizationFixture(t) {
  f.sql.exec(readFileSync(new URL('../migrations/0083_partner_org_roster.sql',import.meta.url),'utf8'));
  f.sql.exec(`ALTER TABLE users ADD COLUMN crm_project_independent_at TEXT;
   CREATE TABLE partner_contract_enrollments(member_uid,sponsor_uid);
-  CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid,order_id,deal_type);
-  CREATE TABLE orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id);`);
+  CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid,order_id,deal_type,confirmed_at);
+  CREATE TABLE partner_bonus_order_snapshots(order_id,recruiter_uid);
+  CREATE TABLE partner_attribution_events(id,target_uid,manager_uid,effective_at,verified_at);
+  CREATE TABLE orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id,placement_parent_id,placement_side,paid_at,created_at);`);
  return f;
 }
 
@@ -105,7 +107,7 @@ test('一致的核准申請、會員推薦及已收款年費單自動顯示第�
   assert.equal(response.http,200);
   return response.organization.root.children;
  };
- f.sql.prepare('INSERT INTO orders VALUES(?,?,?,?,?,?)').run('annual',OTHER,'tenant_annual_fee','pending_payment',6300,REWARD);
+ f.sql.prepare('INSERT INTO orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id) VALUES(?,?,?,?,?,?)').run('annual',OTHER,'tenant_annual_fee','pending_payment',6300,REWARD);
  f.sql.prepare('INSERT INTO full_applications VALUES(?,?,?,?,?,?,?,?)').run('application',OTHER,'合成','合成',
   JSON.stringify({form_kind:'full',fields:{assisted_partner:referrerNumber}}),'{}','0','2026-11-08');
  const setPayment=f.sql.prepare('UPDATE orders SET payment_status=? WHERE order_id=?');
@@ -146,10 +148,10 @@ test('組織圖依已核對的推薦帳號及名冊獨立標示呈現', async t=
  const roster=f.sql.prepare('INSERT INTO partner_org_roster VALUES(?,?,?,?,?)');
  roster.run(ADMIN,REWARD,ADMIN,'','名冊；名冊獨立已確認：2026-12-10；');
  roster.run(ADMIN,OTHER,REWARD,'','名冊；名冊推薦帳號已核對：'+aliasNumber+'；');
- f.sql.prepare('INSERT INTO orders VALUES(?,?,?,?,?,?)').run('annual-known',OTHER,'tenant_annual_fee','paid',6300,REWARD);
+ f.sql.prepare('INSERT INTO orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id) VALUES(?,?,?,?,?,?)').run('annual-known',OTHER,'tenant_annual_fee','paid',6300,REWARD);
  const chart=async(token='reward')=>(await f.call('partner','/organization',undefined,token)).organization.root;
  assert.deepEqual((await chart()).children,[]);
- f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES(?,?,?,?)').run(OTHER,REWARD,'annual-known','manual_roster_receipt');
+ f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations(buyer_uid,recruiter_uid,order_id,deal_type) VALUES(?,?,?,?)').run(OTHER,REWARD,'annual-known','manual_roster_receipt');
  const own=await chart();
  assert.equal(own.rosterIndependent,true);
  assert.equal(own.independent,false);
@@ -159,5 +161,42 @@ test('組織圖依已核對的推薦帳號及名冊獨立標示呈現', async t=
  assert.deepEqual(team.children[0],own);
  f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)').run(OTHER,alias);
  assert.deepEqual((await chart()).children,[]);
+});
+
+test('安置圖只讀取有效安置，與原推薦和目前管理歸屬各按自己的資料顯示', async t=>{
+ const f=await organizationFixture(t);
+ const manager='U'+'e'.repeat(32);
+ f.sql.prepare('INSERT INTO users(row_id,line_id,name,role) VALUES(?,?,?,?)').run(manager,manager,'合成管理人','user');
+ f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)').run(OTHER,ADMIN);
+ const place=f.sql.prepare('INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)');
+ place.run('first',OTHER,'tenant_annual_fee','paid',6300,ADMIN,ADMIN,'left','2026-01-01','2026-01-01');
+ place.run('renewed',OTHER,'tenant_renewal_fee','paid',6300,ADMIN,REWARD,'right','2026-02-01','2026-02-01');
+ place.run('reversed',OTHER,'tenant_renewal_fee','refunded',6300,ADMIN,ADMIN,'left','2026-03-01','2026-03-01');
+ place.run('blank',manager,'tenant_annual_fee','paid',6300,REWARD,'','','2026-02-01','2026-02-01');
+ f.sql.prepare('INSERT INTO partner_bonus_deal_confirmations VALUES(?,?,?,?,?)').run(OTHER,ADMIN,'first','tenant_annual_fee','2026-01-02');
+ f.sql.prepare('INSERT INTO partner_bonus_order_snapshots VALUES(?,?)').run('first',ADMIN);
+ const assign=f.sql.prepare('INSERT INTO partner_attribution_events VALUES(?,?,?,?,?)');
+ assign.run('active',OTHER,manager,'2000-01-02','2000-01-01');
+ assign.run('future',OTHER,ADMIN,'2099-01-02','2000-01-01');
+ const query=(view,token)=>f.call('partner','/organization?depth=3&view='+view,undefined,token);
+ const placed=await query('placement','reward');
+ assert.equal(placed.http,200);
+ assert.equal(placed.organization.root.children.length,1);
+ const node=placed.organization.root.children[0];
+ assert.equal(node.name,'一般會員');
+ assert.equal(node.placementSide,'right');
+ assert.equal(node.originalReferrer,'管理員');
+ assert.equal(node.currentManager,'合成管理人');
+ assert.equal(node.credited,false);
+ assert.doesNotMatch(JSON.stringify(placed),/U[abce]{32}/);
+ assert.deepEqual((await query('placement','admin')).organization.root.children,[]);
+ const referral=(await query('referral','admin')).organization.root.children[0];
+ assert.equal(referral.name,node.name);
+ assert.equal(referral.credited,true);
+ assert.deepEqual((await query('referral','reward')).organization.root.children,[]);
+ assert.equal((await query('invalid','reward')).http,400);
+ assert.equal((await f.call('partner','/organization?view=placement&view=referral',undefined,'reward')).http,400);
+ assert.equal((await f.call('partner','/admin/organization?view=placement&target='+REWARD,undefined,'reward')).http,403);
+ assert.equal((await f.call('partner','/admin/organization?view=placement&target='+REWARD,undefined,'admin')).organization.root.children[0].name,node.name);
 });
 

@@ -11,6 +11,11 @@
 .org-finder-results button{text-align:left;overflow-wrap:anywhere}
 .contract-org-dialog [hidden]{display:none}
 .org-toolbar{margin:1rem 0}.org-caption{margin:.5rem;color:#31584e;font-weight:bold}
+.org-view-switch{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:1rem}
+.org-view-switch button{min-height:44px;font-weight:700}
+.org-view-switch button[aria-pressed="true"]{background:#08765e;color:#fff;border-color:#08765e}
+.org-attribution{text-align:left;border-top:1px solid #dbeae4;padding-top:.3rem;overflow-wrap:anywhere}
+.org-attribution summary{cursor:pointer;font-weight:650}
 .org-chart-scroll{overflow:auto;background:#f4f9f6;border:1px solid #dcebe5;border-radius:1rem;padding:1rem .5rem;max-width:100%}
 .org-chart,.org-chart ul{display:flex;justify-content:center;list-style:none;margin:0;padding:0}.org-chart{width:max-content;min-width:100%}
 .org-chart li{position:relative;padding:1.3rem .35rem 0;display:flex;flex-direction:column;align-items:center}

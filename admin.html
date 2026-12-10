@@ -437,8 +437,8 @@
   .checkin-page-card{border:1px solid #dbe4ef;border-radius:12px;padding:14px;margin-top:12px;background:#fff}.checkin-page-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.checkin-page-card-head button{border:0;background:#fff1f2;color:#be123c;border-radius:8px;padding:6px 10px;font-weight:700}.checkin-page-card label{display:block;margin-top:8px;font-size:13px;color:#475569}.checkin-page-card input{display:block;width:100%;margin-top:5px;border:1px solid #dbe4ef;border-radius:8px;padding:9px}</style>
 <link rel="stylesheet" href="css/dealer-workspace.css?v=1">
 <link rel="stylesheet" href="css/partner-contracts.css?v=1">
-<link rel="stylesheet" href="css/contract-organization.css?v=4">
-<script src="js/modules/contract-organization.js?v=6" defer></script>
+<link rel="stylesheet" href="css/contract-organization.css?v=5">
+<script src="js/modules/contract-organization.js?v=7" defer></script>
 </head>
 <body class="text-slate-800 h-screen flex overflow-hidden relative">
 
@@ -1460,7 +1460,7 @@
           <div class="p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-end justify-between gap-4">
             <div>
               <h3 class="font-black text-slate-800">組織圖生成與查詢</h3>
-              <p class="text-[12px] text-slate-500 mt-1">以所選會員為起點，向下查看各代契約推薦成員。</p>
+              <p class="text-[12px] text-slate-500 mt-1">以所選會員為起點，查看直推或安置關係。</p>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-[minmax(240px,1fr)_130px_110px_auto] gap-2 w-full xl:w-[760px]">
               <div class="relative">
@@ -1468,8 +1468,9 @@
                 <input id="org-root-member" type="hidden">
                 <div id="org-root-results" class="hidden absolute left-0 right-0 top-[42px] z-30 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 overflow-y-auto"></div>
               </div>
-              <select id="org-tree-type" class="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-blue-500">
-                <option value="contract" selected>契約推薦組織</option>
+              <select id="org-tree-type" onchange="if(document.getElementById('org-root-member').value) loadOrganizationTree()" class="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-white outline-none focus:ring-1 focus:ring-blue-500">
+                <option value="contract" selected>直推圖</option>
+                <option value="current-placement">安置圖</option>
                 <option value="placement">舊制安置樹</option>
                 <option value="sponsor">舊制推薦與加入來源</option>
               </select>
@@ -3467,14 +3468,16 @@ async function deleteSystemCheckinContent(id) { if (!confirm('確定刪除此簽
       const body = document.getElementById('org-tree-body');
       const memberId = selectedOrgRootId || document.getElementById('org-root-member')?.value || '';
       if (!memberId) return showToast('請先選擇組織圖根節點', true);
-      if(document.getElementById('org-tree-type').value==='contract'){
-        return window.ContractOrganization.render(body,{target:memberId,depth:document.getElementById('org-tree-depth').value});
+      const type=document.getElementById('org-tree-type').value;
+      if(type==='contract'||type==='current-placement'){
+        return window.ContractOrganization.render(body,{target:memberId,depth:document.getElementById('org-tree-depth').value,
+          view:type==='contract'?'referral':'placement'});
       }
       window.ContractOrganization.cancel(body);
       if (body) body.innerHTML = '<div class="py-8 text-center text-slate-400 font-bold">正在查詢組織圖...</div>';
       const res = await fetchAPI('mlmGetOrganizationTree', {
         memberId,
-        treeType: document.getElementById('org-tree-type')?.value || 'placement',
+        treeType: type,
         depth: Number(document.getElementById('org-tree-depth')?.value || 3)
       }, { silent: true });
       if(version!==orgQueryVersion)return;
