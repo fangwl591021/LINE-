@@ -393,7 +393,7 @@
 <link rel="stylesheet" href="css/dealer-workspace.css?v=1">
 <link rel="stylesheet" href="css/partner-contracts.css?v=1">
 <link rel="stylesheet" href="css/contract-organization.css?v=6">
-<script src="js/modules/contract-organization.js?v=8" defer></script>
+<script src="js/modules/contract-organization.js?v=9" defer></script>
 <script src="js/modules/admin-organization-root.js?v=1" defer></script>
 </head>
 <body class="text-slate-800 h-screen flex overflow-hidden relative">
@@ -2650,7 +2650,7 @@
         body.innerHTML = '<div class="py-8 text-center text-slate-400 font-bold">查無組織圖資料</div>';
         return;
       }
-      window.ContractOrganization.historical(body,nodes.length===1?nodes[0]:{name:'組織起點',children:nodes},document.getElementById('org-tree-type').value);
+      window.ContractOrganization.historical(body,nodes.length===1?nodes[0]:{name:'組織起點',children:nodes},document.getElementById('org-tree-type').value,organizationTreeData?.paymentCounts);
     }
 
     function getUserId(u = {}) {

@@ -10,12 +10,12 @@ const ids=['a','b','c'].map(character=>'U'+character.repeat(32));
 test('後台組織圖可重查已選會員，接受貼上的會員資料並區分同名',async()=>{
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try {
-    const module=await read('js/modules/admin-organization-root.js');
+    const [module,chart]=await Promise.all(['js/modules/admin-organization-root.js','js/modules/contract-organization.js'].map(read));
     for(const file of ['admin.html','admin-v2.html']) {
       const source=await read(file);
       const input=source.match(/<input id="org-root-search"[^>]+>/)[0];
       const type=source.match(/<select id="org-tree-type"[\s\S]*?<\/select>/)[0];
-      const controller=source.slice(source.indexOf('    function searchOrgMembers()'),source.indexOf('    function normalizeOrgNodes('));
+      const controller=source.slice(source.indexOf('    function searchOrgMembers()'),source.indexOf('    function getUserId(',source.indexOf('    function normalizeOrgNodes(')));
       const page=await browser.newPage();
       page.setDefaultTimeout(6000);
       const requests=[];
@@ -30,15 +30,22 @@ test('後台組織圖可重查已選會員，接受貼上的會員資料並區�
         return route.fulfill({json:{success:true,more:false,members:matches}});
       });
       await page.goto('https://fixture.test/');
+      await page.addScriptTag({content:chart});
       await page.evaluate(ids=>{
         window.Config={WORKER_URL:'https://fixture.test'};
         window.liff={getAccessToken:()=>'fixture-token'};
         window.allUsersData=[{userId:ids[0],name:'測試可人',phone:'0900000000',memberNumber:'20200101001'}];
-        window.ContractOrganization={render:(element,options)=>{
+        window.ContractOrganization.render=(element,options)=>{
           const result=document.createElement('p');
           result.textContent=options.target+' / '+options.view;
           element.replaceChildren(result);
-        }};
+        };
+        window.fetchAPI=async (action,payload)=>{
+          if(action!=='mlmGetOrganizationTree'||payload.memberId!==ids[2]) throw Error('Unexpected legacy chart request');
+          const children=[{name:'合成已付費會員',paymentStatus:'paid'}];
+          if(payload.treeType==='sponsor')children.push({name:'合成未付費會員',paymentStatus:'unpaid'});
+          return {root:{name:'合成起點',paymentStatus:'waived',children},paymentCounts:{paid:1,unpaid:children.length-1}};
+        };
       },ids);
       await page.addScriptTag({content:module+'\n'+controller});
       const field=page.getByRole('searchbox',{name:'搜尋組織圖會員'});
@@ -65,6 +72,15 @@ test('後台組織圖可重查已選會員，接受貼上的會員資料並區�
       await page.getByRole('button',{name:/同名.*20200101003/}).click();
       await page.getByRole('button',{name:'查詢',exact:true}).click();
       await output.getByText(ids[2]+' / placement',{exact:true}).waitFor();
+      for(const [value,title,unpaid] of [['sponsor','舊制推薦與加入來源',1],['placement','舊制安置組織',0]]) {
+        await page.locator('#org-tree-type').selectOption(value);
+        await output.getByText(title,{exact:true}).waitFor();
+        const fees=output.getByRole('region',{name:'本圖下線付費統計'});
+        assert.equal(await fees.locator('.org-fee-paid dd').textContent(),'1 位');
+        assert.equal(await fees.locator('.org-fee-unpaid dd').textContent(),unpaid+' 位');
+        assert.equal(await output.locator('.org-person .org-fee-paid').count(),1);
+        assert.equal(await output.locator('.org-person .org-fee-unpaid').count(),unpaid);
+      }
       await page.close();
     }
   } finally { await browser.close(); }
