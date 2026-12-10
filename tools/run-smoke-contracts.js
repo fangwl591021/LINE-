@@ -127,6 +127,7 @@ const fullChecks = [
   'test/game-center.test.mjs',
   'test/tank-engine.test.mjs',
   'test/tank-audio.test.mjs',
+  'test/alliance-carriage-audio.test.mjs',
   'test/daily-tank-challenge.test.mjs',
   'test/crm-card-phone-link.test.mjs',
   'test/partner-onboarding-ai.test.mjs',

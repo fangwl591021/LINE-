@@ -92,3 +92,9 @@ export function attachAllianceMusic(dialog, button, scene = 'music') {
     syncPlayback();
   };
 }
+
+// The carriage sound effects share the same on/off switch as the alliance
+// background music and street ambience: one `enabled` flag, no new UI.
+export function isAllianceSoundEnabled() {
+  return enabled;
+}
