@@ -11,7 +11,9 @@
     card.className = 'org-person';
     card.append(label('small', generation ? '第 '+generation+' 代' : '組織起點'),label('strong',node.name));
     if (node.number) card.append(label('span', node.number));
-    if (node.independent) card.append(label('span',legacy?'已獨立':'專案獨立','org-badge'));
+    if (node.independent || node.rosterIndependent) {
+      card.append(label('span',node.independent && !legacy ? '專案獨立' : '已獨立','org-badge'));
+    }
     if (legacy && node.side) card.append(label('small',node.side));
     if (!legacy && generation) {
       if(node.status==='reported') {
