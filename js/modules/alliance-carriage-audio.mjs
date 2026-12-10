@@ -202,3 +202,4 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
 
   doc?.addEventListener?.('visibilitychange', onVisibility);
   return { unlock, play, stop, destroy, get blocked() { return blocked; } };
+}
