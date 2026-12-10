@@ -1,4 +1,9 @@
 (() => {
+  const coinPaths = [
+    [-30, -24, -126], [-21, -34, -245], [-11, -28, -155], [0, -43, 210],
+    [11, -30, 175], [21, -36, 250], [30, -24, 135]
+  ];
+
   function init() {
     const button = document.querySelector('#home-profile-card [data-home-top-action="points"]');
     const value = button?.querySelector('#home-profile-points');
@@ -9,31 +14,66 @@
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let lastAnimated = '';
     let finishTimer;
+    let coinTimer;
+    let coinBurst;
 
-    function stop() {
+    function stopReels() {
       clearTimeout(finishTimer);
       reels.hidden = true;
       reels.replaceChildren();
       balance.classList.remove('is-reeling');
     }
 
-    function render() {
-      const amount = value.textContent.trim();
-      const onHome = document.body.classList.contains('home-page') &&
+    function stopCoins() {
+      clearTimeout(coinTimer);
+      coinBurst?.remove();
+      coinBurst = undefined;
+    }
+
+    function onHome() {
+      return document.body.classList.contains('home-page') &&
         !document.body.classList.contains('business-home-v2-active') &&
         !button.hasAttribute('data-card-page-override');
-      if (!onHome || document.hidden || !/^[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(amount)) {
-        stop();
+    }
+
+    function finish(amount) {
+      stopReels();
+      if (!onHome() || document.hidden || reduceMotion.matches || value.textContent.trim() !== amount) return;
+      stopCoins();
+
+      coinBurst = document.createElement('span');
+      coinBurst.className = 'home-point-coins';
+      coinBurst.setAttribute('aria-hidden', 'true');
+      coinPaths.forEach(([x, y, rotation], index) => {
+        const coin = document.createElement('span');
+        coin.className = 'home-point-coin';
+        coin.style.setProperty('--home-coin-x', x + 'px');
+        coin.style.setProperty('--home-coin-peak', y + 'px');
+        coin.style.setProperty('--home-coin-rotation', rotation + 'deg');
+        coin.style.setProperty('--home-coin-delay', (index % 3) * 25 + 'ms');
+        coinBurst.append(coin);
+      });
+      balance.append(coinBurst);
+      coinTimer = setTimeout(stopCoins, 660);
+    }
+
+    function render() {
+      const amount = value.textContent.trim();
+      if (!onHome() || document.hidden || !/^[-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(amount)) {
+        stopReels();
+        stopCoins();
         return;
       }
       if (reduceMotion.matches) {
-        stop();
+        stopReels();
+        stopCoins();
         lastAnimated = amount;
         return;
       }
       if (lastAnimated === amount) return;
       lastAnimated = amount;
-      stop();
+      stopReels();
+      stopCoins();
 
       const digits = [...amount].filter(char => /\d/.test(char)).length;
       const widthUnits = digits * .76 + (amount.length - digits) * .4;
@@ -68,7 +108,7 @@
       reels.replaceChildren(columns);
       reels.hidden = false;
       balance.classList.add('is-reeling');
-      finishTimer = setTimeout(stop, duration + 60);
+      finishTimer = setTimeout(() => finish(amount), duration + 60);
     }
 
     // The reel is decorative. The normal balance text remains the only value read by the app.
