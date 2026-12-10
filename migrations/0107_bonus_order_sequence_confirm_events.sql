@@ -6,7 +6,9 @@ CREATE TABLE IF NOT EXISTS bonus_order_sequence_confirm_events (
  event_id TEXT PRIMARY KEY,
  batch_id TEXT NOT NULL,
  request_key TEXT NOT NULL UNIQUE,
- version INTEGER NOT NULL CHECK(version > 0),
+ -- version is the draft version for confirmed events. A cancellation
+ -- carries 0: it cancels a request key and is not tied to a draft version.
+ version INTEGER NOT NULL CHECK(version >= 0),
  preview_token TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('confirmed','cancelled')),
  receipts_json TEXT NOT NULL,
