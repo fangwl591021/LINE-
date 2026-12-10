@@ -5,6 +5,7 @@
     if (className) el.className = className;
     return el;
   };
+  const paymentLabels={paid:'已付費',unpaid:'已加入未付費',waived:'專案免收',unknown:'付款待確認'};
   function branch(node, generation, legacy, openMember, view) {
     const li = document.createElement('li');
     const card = document.createElement('div');
@@ -13,6 +14,9 @@
     if (node.number) card.append(label('span', node.number));
     if (node.independent || node.rosterIndependent) {
       card.append(label('span',node.independent && !legacy ? '專案獨立' : '已獨立','org-badge'));
+    }
+    if (!legacy && Object.hasOwn(paymentLabels,node.paymentStatus)) {
+      card.append(label('span',paymentLabels[node.paymentStatus],'org-fee-status org-fee-'+node.paymentStatus));
     }
     if (legacy && node.side) card.append(label('small',node.side));
     if (!legacy && generation && view==='placement') {
@@ -75,6 +79,22 @@
       children:(n.children||n.downlines||n.members||n.nodes||[]).map(format)});
     draw(box,format(root),type==='placement'?'舊制安置組織':'舊制推薦與加入來源',true);
   }
+  function paymentSummary(counts) {
+    const summary=label('section','','org-fee-summary');
+    summary.setAttribute('aria-label','本圖下線付費統計');
+    const list=label('dl','','org-fee-totals');
+    for (const [status,title] of Object.entries(paymentLabels)) {
+      if ((status==='waived'||status==='unknown')&&!counts[status]) continue;
+      const total=label('div','','org-fee-total org-fee-'+status);
+      total.append(label('dt',title),label('dd',String(counts[status]||0)+' 位'));
+      list.append(total);
+    }
+    summary.append(label('p','本圖下線'),list);
+    const direct=Object.entries(counts.directOnly||{}).filter(([status,count])=>Object.hasOwn(paymentLabels,status)&&count)
+      .map(([status,count])=>paymentLabels[status]+' '+count+' 位');
+    if (direct.length) summary.append(label('p','圖外直邀會員　'+direct.join('、'),'org-fee-direct'));
+    return summary;
+  }
   const requests = new WeakMap();
   async function readOrganization(path, params, token) {
     if (!token) throw Error('請先使用 LINE 登入');
@@ -104,6 +124,7 @@
       const title=view==='placement' ? (root.hasChildren?'安置圖':'尚無安置紀錄') :
         (root.hasChildren?'直推圖':'目前沒有已確認的直推成員');
       draw(box,root,title,false,org.reportedUpline,data.canBrowse===true?openMember:undefined,view);
+      if(org.paymentCounts) box.firstElementChild.after(paymentSummary(org.paymentCounts));
       onLoaded?.(data);
       const pending=n=>n.status==='reported'||n.children.some(pending);
       if(pending(root)) box.prepend(label('p','虛線卡片是名冊上的關係，尚未核對，不計入業績。可左右滑動查看同代成員。','org-caption'));
