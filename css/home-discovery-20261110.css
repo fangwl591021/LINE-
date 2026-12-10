@@ -164,8 +164,26 @@ body.home-page:not(.business-home-v2-active) [data-home-top-action="points"]:not
 .home-point-reel-track>span {flex:none;block-size:1em}
 .home-point-reel-mark {min-inline-size:.28em;text-align:center}
 @keyframes home-point-reel-roll {to {transform:translateY(var(--home-reel-travel))}}
+.home-point-coins {position:absolute;top:35%;left:50%;z-index:1;pointer-events:none}
+.home-point-coin {
+  position:absolute;inset:-6px auto auto -6px;inline-size:12px;block-size:12px;
+  box-sizing:border-box;border:1px solid #f3be49;border-radius:50%;
+  background:linear-gradient(135deg,#fff0a5 8%,#efbc43 44%,#a96914 90%);
+  box-shadow:0 1px 2px #162c1766;
+  animation:home-point-coin-pop 590ms ease-out var(--home-coin-delay) both;
+}
+.home-point-coin::before {
+  content:"";position:absolute;inset:1px;border:1px solid #ffeaaa99;border-radius:50%;
+}
+@keyframes home-point-coin-pop {
+  0% {opacity:0;transform:translate(0,-1px) scale(.55)}
+  19% {opacity:1;transform:translate(calc(var(--home-coin-x) * .42),calc(var(--home-coin-peak) * .55)) rotate(28deg) scaleX(.55)}
+  47% {opacity:1;transform:translate(calc(var(--home-coin-x) * .86),var(--home-coin-peak)) rotate(calc(var(--home-coin-rotation) * .55)) scale(1.04)}
+  74% {opacity:.9}
+  100% {opacity:0;transform:translate(var(--home-coin-x),-9px) rotate(var(--home-coin-rotation)) scaleX(.5)}
+}
 @media (prefers-reduced-motion:reduce) {
-  .home-point-reels:not([hidden]) {display:none}
+  .home-point-reels:not([hidden]),.home-point-coins {display:none}
   body.home-page:not(.business-home-v2-active) [data-home-top-action="points"]:not([data-card-page-override]) .home-point-balance.is-reeling #home-profile-points {opacity:1}
 }
 body.home-page:not(.business-home-v2-active) #home-profile-card .home-wallet-shortcut {
