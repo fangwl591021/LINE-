@@ -5,6 +5,59 @@ import {createRequire} from 'node:module';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'playwright');
 const file=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
 
+test('樹狀列式沿用圖上的權限與代數，可複製、重查及切回收合的圖形',async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:320,height:720}});
+  const [js,css]=await Promise.all(['js/modules/contract-organization.js','css/contract-organization.css'].map(file));
+  await page.setContent('<main></main>');
+  await page.addScriptTag({content:js});await page.addStyleTag({content:css});
+  await page.evaluate(()=>{
+   window.Config={WORKER_URL:'https://fixture.test'};
+   window.liff={getAccessToken:()=>'fixture',getContext:()=>({userId:'self'})};
+   Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value;}}});
+   window.calls=0;
+   window.fetch=async url=>{
+    window.calls++;
+    const leaf={name:'會員丙',paymentStatus:'paid',children:[]};
+    const first={name:'會員乙（老師）',independent:true,paymentStatus:'waived',children:[leaf]};
+    const other={name:'會員丁\n<em>測試</em>',status:'reported',number:'4',paymentStatus:'unpaid',children:[]};
+    const children=url.searchParams.get('depth')==='5'?[first,other]:[first];
+    return Response.json({success:true,organization:{root:{name:'會員甲',hasChildren:true,children},paymentCounts:{paid:1,waived:1}}});
+   };
+   window.ContractOrganization.member();
+  });
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const text=page.locator('.org-outline');
+  await button('收合下線').first().click();
+  await button('樹狀列式').click();
+  const expected='會員甲\n└─ 會員乙（老師）｜專案獨立、免年費\n   └─ 會員丙｜已付費';
+  assert.equal(await text.textContent(),expected);
+  assert.equal(await page.locator('.org-fee-summary').count(),1);
+  assert.ok(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await button('複製列式').click();await page.getByText('已複製',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.copied),expected);
+  await button('圖形').click();
+  assert.equal(await page.getByText('會員乙（老師）',{exact:true}).isVisible(),false);
+  await button('樹狀列式').click();
+  assert.equal(await page.evaluate(()=>window.calls),1);
+  await page.locator('dialog select').selectOption('5');
+  await page.waitForFunction(()=>document.querySelector('.org-outline')?.textContent.includes('會員丁'));
+  assert.equal(await text.textContent(),'會員甲\n├─ 會員乙（老師）｜專案獨立、免年費\n│  └─ 會員丙｜已付費\n└─ 會員丁 <em>測試</em>｜已加入未付費、名冊推薦待核對');
+  assert.equal(await text.locator('em').count(),0);
+  await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('denied');};});
+  await button('複製列式').click();
+  await page.getByText('已選取列式，請手動複製').waitFor();
+  assert.equal(await page.evaluate(()=>getSelection().toString()),await text.textContent());
+  await button('關閉 ×').click();
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(()=>window.ContractOrganization.historical(document.querySelector('main'),
+    {name:'舊制甲',children:[{name:'舊制乙',independent:true,placementSide:'right'}]},'placement'));
+  await button('樹狀列式').click();
+  assert.equal(await text.textContent(),'舊制甲\n└─ 舊制乙｜已獨立、右區');
+ }finally{await browser.close();}
+});
+
 test('手機會員入口與後台呈現同代並排、上下連線，可收合及重查',async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try{

@@ -709,7 +709,11 @@ test('phone waterfall switches members and chapters, returns focus, and discards
   await page.getByRole('button',{name:'組織網'}).tap();
   const org = page.getByRole('dialog',{name:'我的組織圖'});
   await org.getByText('正式推薦人選').waitFor();
-  assert.equal(await page.evaluate(()=>window.organizationPath),'/v1/partner-applications/organization?depth=3');
+  assert.equal(await page.evaluate(()=>window.organizationPath),'/v1/partner-applications/organization?depth=3&view=referral');
+  await org.getByRole('button',{name:'樹狀列式'}).tap();
+  assert.ok((await org.locator('.org-outline').textContent()).endsWith('\n└─ 正式推薦人選'));
+  await org.getByRole('button',{name:'圖形',exact:true}).tap();
+  await org.getByText('正式推薦人選',{exact:true}).waitFor();
   await org.getByRole('button',{name:'關閉 ×'}).tap();
   await org.waitFor({state:'detached'});
   assert.equal(await mine.getAttribute('aria-pressed'),'true');

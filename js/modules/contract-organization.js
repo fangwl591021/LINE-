@@ -74,6 +74,36 @@
     } else if (node.hasChildren) card.append(label('small','還有下一代'));
     return li;
   }
+  // Remember the presentation only, never a previous query's members.
+  const outlineBoxes=new WeakSet();
+  const singleLine=value=>String(value||'').replace(/[\r\n\u2028\u2029]+/g,' ').trim();
+  function organizationText(root,legacy,view) {
+    const lines=[singleLine(root.name)];
+    function visit(parent,prefix) {
+      parent.children.forEach((node,index)=>{
+        const last=index===parent.children.length-1;
+        const tags=[];
+        if (node.independent || node.rosterIndependent) tags.push(node.independent && !legacy?'專案獨立':'已獨立');
+        if (Object.hasOwn(paymentLabels,node.paymentStatus)) {
+          tags.push(node.paymentStatus==='waived'?'免年費':paymentLabels[node.paymentStatus]);
+        }
+        if (legacy && node.side) tags.push(node.side);
+        if (!legacy && node.status==='reported') tags.push(node.number?'名冊推薦待核對':'身分待核');
+        if (!legacy && node.placementTransferred) {
+          tags.push(view==='placement'?'轉入安置，原推薦人 '+singleLine(node.originalReferrer||'尚未確認'):
+            '已轉安置，安置上線 '+singleLine(node.placementParent||'尚未確認'));
+        } else if (!legacy && view==='placement') {
+          tags.push(({left:'左位',right:'右位'})[node.placementSide]||'已安置');
+        }
+        if (!legacy && node.transferredCount>0) tags.push('已轉安置 '+node.transferredCount+' 位');
+        if (node.hasChildren && !node.children.length) tags.push('還有下一代');
+        lines.push(prefix+(last?'└─ ':'├─ ')+singleLine(node.name)+(tags.length?'｜'+tags.join('、'):''));
+        visit(node,prefix+(last?'   ':'│  '));
+      });
+    }
+    visit(root,'');
+    return lines.join('\n');
+  }
   function draw(box,root,title,legacy=false,upline=null,openMember,view='referral'){
     const scroll=document.createElement('div');
     scroll.className='org-chart-scroll';scroll.tabIndex=0;scroll.setAttribute('aria-label',title+'，可左右捲動');
@@ -84,8 +114,50 @@
       origin.prepend(sponsor);
     }
     tree.append(origin);scroll.append(tree);
-    box.replaceChildren(label('p',title,'org-caption'),scroll);
-    requestAnimationFrame(()=>{scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;});
+    const bar=label('div','','org-format');
+    bar.setAttribute('role','group');bar.setAttribute('aria-label','組織圖顯示方式');
+    const chart=label('button','圖形'),outline=label('button','樹狀列式'),copy=label('button','複製列式');
+    for (const button of [chart,outline,copy]) button.type='button';
+    const feedback=label('span','','org-copy-status');feedback.setAttribute('role','status');
+    bar.append(chart,outline,copy,feedback);
+    const text=label('pre',organizationText(root,legacy,view),'org-outline');
+    text.tabIndex=0;text.setAttribute('aria-label',title+'樹狀列式');
+    const panel=document.createElement('div');
+    if (upline) panel.append(label('p','名冊推薦人 '+singleLine(upline),'org-caption'));
+    panel.append(text);
+    box.replaceChildren(label('p',title,'org-caption'),bar,scroll);
+    let centered=false;
+    function show(asText) {
+      if (asText) outlineBoxes.add(box); else outlineBoxes.delete(box);
+      chart.setAttribute('aria-pressed',String(!asText));
+      outline.setAttribute('aria-pressed',String(asText));
+      copy.hidden=!asText;feedback.textContent='';
+      if (asText) scroll.replaceWith(panel);
+      else {
+        panel.replaceWith(scroll);
+        if (!centered) requestAnimationFrame(()=>{
+          if (scroll.clientWidth) {
+            scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;
+            centered=true;
+          }
+        });
+      }
+    }
+    chart.onclick=()=>show(false);
+    outline.onclick=()=>show(true);
+    copy.onclick=async()=>{
+      try {
+        await navigator.clipboard.writeText(text.textContent);
+        if (text.isConnected) feedback.textContent='已複製';
+      } catch {
+        if (!text.isConnected) return;
+        const range=document.createRange();range.selectNodeContents(text);
+        const selection=window.getSelection();
+        selection.removeAllRanges();selection.addRange(range);
+        feedback.textContent='已選取列式，請手動複製';
+      }
+    };
+    show(outlineBoxes.has(box));
   }
   function historical(box,root,type,counts){
     const format=n=>({name:n.name||n.displayName||n.memberName||'會員',number:n.memberNumber||'',
@@ -143,7 +215,7 @@
       if(org.paymentCounts) box.firstElementChild.after(paymentSummary(org.paymentCounts));
       onLoaded?.(data);
       const pending=n=>n.status==='reported'||n.children.some(pending);
-      if(pending(root)) box.prepend(label('p','虛線卡片是名冊上的關係，尚未核對，不計入業績。可左右滑動查看同代成員。','org-caption'));
+      if(pending(root)) box.prepend(label('p','虛線卡片或列式中標示待核的成員，尚未核對，不計入業績。','org-caption'));
       if(org.unplaced?.length) box.append(label('p','推薦方向待核對：'+org.unplaced.join('、'),'org-caption'));
       if(org.limited) box.append(label('p','本圖最多顯示 240 位成員。'));
     } catch (err) {

@@ -14,6 +14,15 @@
 .org-view-switch{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:1rem}
 .org-view-switch button{min-height:44px;font-weight:700}
 .org-view-switch button[aria-pressed="true"]{background:#08765e;color:#fff;border-color:#08765e}
+.org-format{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin:.75rem 0}
+.org-format button{min-height:44px;padding:.4rem .65rem;border:1px solid #afcfc4;border-radius:.6rem;background:#fff;color:#086850;font:inherit;font-size:.9rem;font-weight:650;cursor:pointer}
+.org-format button[aria-pressed="true"]{background:#08765e;color:#fff;border-color:#08765e}
+.org-format button[hidden]{display:none}
+.org-format button:last-of-type{margin-left:auto}
+.org-copy-status{color:#086850;font-size:.85rem}
+.org-copy-status:empty{display:none}
+.org-outline{box-sizing:border-box;max-width:100%;margin:0;padding:.8rem;overflow:auto;white-space:pre;text-align:left;color:#193e38;background:#f4f9f6;border:1px solid #dcebe5;border-radius:1rem;font: .94rem/2 ui-monospace,Consolas,monospace;user-select:text;-webkit-user-select:text}
+@media(max-width:400px){.org-format button{padding:.35rem .45rem}.org-outline{padding:.55rem;font-size:.875rem}}
 .org-attribution{text-align:left;border-top:1px solid #dbeae4;padding-top:.3rem;overflow-wrap:anywhere}
 .org-attribution summary{cursor:pointer;font-weight:650}
 .org-transfer-badge{justify-self:center;border-radius:.45rem;padding:.15rem .4rem;background:#fff1d8;color:#79520e;font-size:.75rem;font-weight:700}
