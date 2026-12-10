@@ -3,42 +3,187 @@
   "areas": {
     "hand-sign-contracts": {
       "label": "合作申請手簽 / 私有完整條款 / 管理員通知",
-      "keywords": ["手簽", "線上合約", "合作申請", "申請通知", "簽名"],
-      "docs": ["docs/contracts/reward-applications.md", "docs/contracts/partner-bonus-v2.md", "docs/rules/core-invariants.md"],
-      "checks": ["test/reward-applications.test.mjs", "test/discount-applications.test.mjs", "test/hand-sign-applications.test.mjs", "test/hand-sign-ui.test.mjs", "test/application-admin-notifications.test.mjs"],
-      "regressionIds": ["SIGN-01", "SIGN-02", "SIGN-03"]
+      "keywords": [
+        "手簽",
+        "線上合約",
+        "合作申請",
+        "申請通知",
+        "簽名"
+      ],
+      "docs": [
+        "docs/contracts/reward-applications.md",
+        "docs/contracts/partner-bonus-v2.md",
+        "docs/rules/core-invariants.md"
+      ],
+      "checks": [
+        "test/reward-applications.test.mjs",
+        "test/discount-applications.test.mjs",
+        "test/hand-sign-applications.test.mjs",
+        "test/hand-sign-ui.test.mjs",
+        "test/application-admin-notifications.test.mjs"
+      ],
+      "regressionIds": [
+        "SIGN-01",
+        "SIGN-02",
+        "SIGN-03"
+      ]
     },
     "store-cooperation-plans": {
       "label": "商城合作方案 / 贈點與折抵權限 / 商品名額",
-      "keywords": ["商城規則", "合作方案", "贈點單位", "折抵店家", "雙向完整版", "到店取貨"],
-      "docs": ["docs/contracts/store-cooperation-plans.md", "docs/contracts/store-shop.md", "docs/contracts/store-commerce.md", "docs/contracts/store-admin-catalog.md", "docs/contracts/store-point-cashier-protected-flow.md"],
-      "checks": ["test/store-shop.test.mjs", "test/store-admin-products.test.mjs", "test/store-admin-catalog.test.mjs", "test/store-commerce.test.mjs", "test/store-commerce-points.test.mjs", "test/store-cashier-requests.test.mjs"],
-      "regressionIds": ["SHOP-PLAN-01", "SHOP-PLAN-02", "SHOP-PLAN-03"]
+      "keywords": [
+        "商城規則",
+        "合作方案",
+        "贈點單位",
+        "折抵店家",
+        "雙向完整版",
+        "到店取貨"
+      ],
+      "docs": [
+        "docs/contracts/store-cooperation-plans.md",
+        "docs/contracts/store-shop.md",
+        "docs/contracts/store-commerce.md",
+        "docs/contracts/store-admin-catalog.md",
+        "docs/contracts/store-point-cashier-protected-flow.md"
+      ],
+      "checks": [
+        "test/store-shop.test.mjs",
+        "test/store-admin-products.test.mjs",
+        "test/store-admin-catalog.test.mjs",
+        "test/store-commerce.test.mjs",
+        "test/store-commerce-points.test.mjs",
+        "test/store-cashier-requests.test.mjs"
+      ],
+      "regressionIds": [
+        "SHOP-PLAN-01",
+        "SHOP-PLAN-02",
+        "SHOP-PLAN-03"
+      ]
     },
     "member-discovery": {
       "label": "交流會員名冊 / 人脈島 / 有效姓名",
-      "keywords": ["找會員", "交流", "未命名", "人脈島名冊"],
-      "docs": ["docs/contracts/member-discovery-name.md", "docs/rules/core-invariants.md", "docs/contracts/people-island-onboarding.md"],
-      "checks": ["test/member-chat.test.mjs", "test/island-entry.test.mjs", "test/member-display-feed.test.mjs"],
-      "regressionIds": ["MEMBER-NAME-01", "MEMBER-NAME-02", "MEMBER-NAME-03"]
+      "keywords": [
+        "找會員",
+        "交流",
+        "未命名",
+        "人脈島名冊"
+      ],
+      "docs": [
+        "docs/contracts/member-discovery-name.md",
+        "docs/rules/core-invariants.md",
+        "docs/contracts/people-island-onboarding.md"
+      ],
+      "checks": [
+        "test/member-chat.test.mjs",
+        "test/island-entry.test.mjs",
+        "test/member-display-feed.test.mjs"
+      ],
+      "regressionIds": [
+        "MEMBER-NAME-01",
+        "MEMBER-NAME-02",
+        "MEMBER-NAME-03"
+      ]
     },
     "island-video-card": {
       "label": "人脈島影片名片 / 本人文案 / 關鍵字",
-      "keywords": ["人脈島", "影片名片", "人脈島關鍵字", "人脈島標題"],
-      "docs": ["docs/contracts/people-island-onboarding.md", "docs/contracts/line-keywords.md", "docs/contracts/card-resolvers.md"],
-      "checks": ["test/island-video-card.test.mjs", "test/island-video-keyword-route.test.mjs", "test/people-island-flex.test.mjs", "test/island-entry.test.mjs"],
-      "regressionIds": ["ISLAND-VIDEO-01", "ISLAND-VIDEO-02", "ISLAND-VIDEO-03"]
+      "keywords": [
+        "人脈島",
+        "影片名片",
+        "人脈島關鍵字",
+        "人脈島標題"
+      ],
+      "docs": [
+        "docs/contracts/people-island-onboarding.md",
+        "docs/contracts/line-keywords.md",
+        "docs/contracts/card-resolvers.md"
+      ],
+      "checks": [
+        "test/island-video-card.test.mjs",
+        "test/island-video-keyword-route.test.mjs",
+        "test/people-island-flex.test.mjs",
+        "test/island-entry.test.mjs"
+      ],
+      "regressionIds": [
+        "ISLAND-VIDEO-01",
+        "ISLAND-VIDEO-02",
+        "ISLAND-VIDEO-03"
+      ]
     },
     "partner-policy": {
       "label": "共創夥伴 / 115.10制度 / 獎金與請款",
-      "keywords": ["共創夥伴", "共創制度", "115.10", "對帳", "獎金", "請款"],
-      "docs": ["docs/contracts/partner-bonus-v2.md", "docs/rules/core-invariants.md"],
-      "checks": ["test/partner-bonus-v2.test.mjs", "test/partner-policy-11510.test.mjs", "test/partner-settlement-11510.test.mjs", "test/taiwan-working-days.test.mjs"],
-      "regressionIds": ["PARTNER-POLICY-01", "PARTNER-POLICY-02", "PARTNER-POLICY-03"]
+      "keywords": [
+        "共創夥伴",
+        "共創制度",
+        "115.10",
+        "對帳",
+        "獎金",
+        "請款"
+      ],
+      "docs": [
+        "docs/contracts/partner-bonus-v2.md",
+        "docs/rules/core-invariants.md"
+      ],
+      "checks": [
+        "test/partner-bonus-v2.test.mjs",
+        "test/partner-policy-11510.test.mjs",
+        "test/partner-settlement-11510.test.mjs",
+        "test/taiwan-working-days.test.mjs"
+      ],
+      "regressionIds": [
+        "PARTNER-POLICY-01",
+        "PARTNER-POLICY-02",
+        "PARTNER-POLICY-03"
+      ]
+    },
+    "partner-bonus-reports": {
+      "label": "獎金報表／傭金總帳／營運財務報表／業績歸屬日期與排序確認",
+      "keywords": [
+        "獎金報表",
+        "傭金總帳",
+        "營運財務報表",
+        "業績歸屬日期",
+        "排序草稿",
+        "正式確認",
+        "bonus-report",
+        "commission-ledger",
+        "finance-report"
+      ],
+      "docs": [
+        "docs/contracts/bonus-reports.md",
+        "docs/contracts/bonus-performance-date.md",
+        "docs/contracts/partner-bonus-v2.md",
+        "docs/rules/core-invariants.md"
+      ],
+      "checks": [
+        "test/bonus-report.test.mjs",
+        "test/commission-ledger.test.mjs",
+        "test/finance-report.test.mjs",
+        "test/bonus-performance-date.test.mjs",
+        "test/bonus-release-control.test.mjs",
+        "test/bonus-order-sequence.test.mjs",
+        "test/bonus-order-sequence-confirm.test.mjs",
+        "test/bonus-sequence-calculator.test.mjs",
+        "test/bonus-sequence-chain.test.mjs",
+        "test/bonus-sequence-scope.test.mjs",
+        "test/bonus-sequence-snapshot.test.mjs",
+        "test/bonus-sequence-snapshot-qualification.test.mjs",
+        "test/partner-bonus-v2.test.mjs",
+        "test/partner-policy-11510.test.mjs",
+        "test/partner-settlement-11510.test.mjs"
+      ],
+      "regressionIds": [
+        "BONUS-REPORT-01",
+        "BONUS-REPORT-02",
+        "BONUS-REPORT-03"
+      ]
     },
     "my-card": {
       "label": "我的名片 / 個人專屬名片",
-      "keywords": ["我的名片", "個人專屬名片", "LINE生成", "自建名片"],
+      "keywords": [
+        "我的名片",
+        "個人專屬名片",
+        "LINE生成",
+        "自建名片"
+      ],
       "docs": [
         "docs/rules/core-invariants.md",
         "docs/flows/my-card.md",
@@ -55,11 +200,24 @@
         "tools/check-own-card-upload-contract.js",
         "tools/check-card-resolver-contract.js"
       ],
-      "regressionIds": ["MY-01", "MY-02", "MY-03", "MY-04", "MY-05", "MY-07"]
+      "regressionIds": [
+        "MY-01",
+        "MY-02",
+        "MY-03",
+        "MY-04",
+        "MY-05",
+        "MY-07"
+      ]
     },
     "ai-card-folder": {
       "label": "AI名片夾 / 名片酷 / OCR掃描",
-      "keywords": ["AI名片夾", "名片酷", "OCR", "掃描名片", "收錄名單"],
+      "keywords": [
+        "AI名片夾",
+        "名片酷",
+        "OCR",
+        "掃描名片",
+        "收錄名單"
+      ],
       "docs": [
         "docs/rules/core-invariants.md",
         "docs/flows/ai-card-folder.md",
@@ -72,11 +230,25 @@
         "tools/check-card-resolver-contract.js",
         "tools/check-identity-bridge-contract.js"
       ],
-      "regressionIds": ["AF-01", "AF-02", "AF-03", "AF-04", "AF-05", "AF-06"]
+      "regressionIds": [
+        "AF-01",
+        "AF-02",
+        "AF-03",
+        "AF-04",
+        "AF-05",
+        "AF-06"
+      ]
     },
     "identity-ownership": {
       "label": "UID / 推薦人 / 歸屬網 / 掃描者",
-      "keywords": ["UID", "推薦人", "歸屬", "掃描者", "scannedBy", "boundUid"],
+      "keywords": [
+        "UID",
+        "推薦人",
+        "歸屬",
+        "掃描者",
+        "scannedBy",
+        "boundUid"
+      ],
       "docs": [
         "docs/rules/core-invariants.md",
         "docs/data/card-ownership-and-versioning.md",
@@ -89,11 +261,25 @@
         "tools/check-admin-crm-referrer-contract.js",
         "tools/check-card-resolver-contract.js"
       ],
-      "regressionIds": ["OW-01", "OW-02", "OW-03", "OW-04", "OW-05", "OW-06"]
+      "regressionIds": [
+        "OW-01",
+        "OW-02",
+        "OW-03",
+        "OW-04",
+        "OW-05",
+        "OW-06"
+      ]
     },
     "card-versioning": {
       "label": "名片版本：標準 / 滿版 / 正方 / 影音",
-      "keywords": ["標準", "滿版", "正方", "影音名片", "影片名片", "名片版本"],
+      "keywords": [
+        "標準",
+        "滿版",
+        "正方",
+        "影音名片",
+        "影片名片",
+        "名片版本"
+      ],
       "docs": [
         "docs/data/card-ownership-and-versioning.md",
         "docs/contracts/card-resolvers.md",
@@ -104,11 +290,26 @@
         "tools/check-lineoa-mycard-keyword-contract.js",
         "tools/check-mycard-entry-contract.js"
       ],
-      "regressionIds": ["CV-01", "CV-02", "CV-03", "CV-04", "CV-08", "CV-09", "CV-10"]
+      "regressionIds": [
+        "CV-01",
+        "CV-02",
+        "CV-03",
+        "CV-04",
+        "CV-08",
+        "CV-09",
+        "CV-10"
+      ]
     },
     "line-keywords": {
       "label": "LINE OA 關鍵字 / Webhook",
-      "keywords": ["關鍵字", "webhook", "我的名片", "影音名片", "推薦好友", "名片酷"],
+      "keywords": [
+        "關鍵字",
+        "webhook",
+        "我的名片",
+        "影音名片",
+        "推薦好友",
+        "名片酷"
+      ],
       "docs": [
         "docs/contracts/line-keywords.md",
         "docs/contracts/liff-routes.md",
@@ -121,11 +322,24 @@
         "tools/check-referral-keyword-v2-contract.js",
         "tools/check-route-contract.js"
       ],
-      "regressionIds": ["SF-01", "SF-02", "SF-03", "SF-04"]
+      "regressionIds": [
+        "SF-01",
+        "SF-02",
+        "SF-03",
+        "SF-04"
+      ]
     },
     "liff-routes": {
       "label": "LIFF 路由 / 分享 / 推播",
-      "keywords": ["LIFF", "shareTargetPicker", "分享", "推播", "傳送", "webCardId", "shareCardId"],
+      "keywords": [
+        "LIFF",
+        "shareTargetPicker",
+        "分享",
+        "推播",
+        "傳送",
+        "webCardId",
+        "shareCardId"
+      ],
       "docs": [
         "docs/contracts/liff-routes.md",
         "docs/contracts/button-actions.md",
@@ -136,11 +350,25 @@
         "tools/check-share-contract.js",
         "tools/check-button-actions-contract.js"
       ],
-      "regressionIds": ["SF-01", "SF-02", "SF-03", "SF-04", "SF-05", "SF-06"]
+      "regressionIds": [
+        "SF-01",
+        "SF-02",
+        "SF-03",
+        "SF-04",
+        "SF-05",
+        "SF-06"
+      ]
     },
     "points-ledger": {
       "label": "點數 / 發訊扣點 / 優惠券扣點 / 消費折抵",
-      "keywords": ["點數", "發訊", "優惠券", "扣點", "折抵", "ledger"],
+      "keywords": [
+        "點數",
+        "發訊",
+        "優惠券",
+        "扣點",
+        "折抵",
+        "ledger"
+      ],
       "docs": [
         "docs/contracts/points-ledger.md",
         "docs/rules/core-invariants.md",
@@ -151,11 +379,26 @@
         "tools/check-auth-contract.js",
         "tools/check-checkin-display-contract.js"
       ],
-      "regressionIds": ["PT-01", "PT-02", "PT-03", "PT-04", "PT-05", "PT-06", "PT-07"]
+      "regressionIds": [
+        "PT-01",
+        "PT-02",
+        "PT-03",
+        "PT-04",
+        "PT-05",
+        "PT-06",
+        "PT-07"
+      ]
     },
     "button-actions": {
       "label": "名片按鈕 URL / tel / mailto",
-      "keywords": ["按鈕", "電話", "Email", "mailto", "tel", "網址"],
+      "keywords": [
+        "按鈕",
+        "電話",
+        "Email",
+        "mailto",
+        "tel",
+        "網址"
+      ],
       "docs": [
         "docs/contracts/button-actions.md",
         "docs/flows/my-card.md",
@@ -165,11 +408,24 @@
         "tools/check-button-actions-contract.js",
         "tools/check-card-resolver-contract.js"
       ],
-      "regressionIds": ["BT-01", "BT-02", "BT-03", "BT-04", "BT-05", "BT-06"]
+      "regressionIds": [
+        "BT-01",
+        "BT-02",
+        "BT-03",
+        "BT-04",
+        "BT-05",
+        "BT-06"
+      ]
     },
     "inbox-followup": {
       "label": "收件匣 / 跟進 / 日曆提醒",
-      "keywords": ["收件匣", "跟進", "日曆", "提醒", "信件"],
+      "keywords": [
+        "收件匣",
+        "跟進",
+        "日曆",
+        "提醒",
+        "信件"
+      ],
       "docs": [
         "docs/rules/core-invariants.md",
         "docs/tests/regression-matrix.md"
@@ -178,11 +434,23 @@
         "tools/check-inbox-recipient-scope-contract.js",
         "tools/check-inbox-unread-icon-contract.js"
       ],
-      "regressionIds": ["IN-01", "IN-02", "IN-03", "IN-04", "IN-05"]
+      "regressionIds": [
+        "IN-01",
+        "IN-02",
+        "IN-03",
+        "IN-04",
+        "IN-05"
+      ]
     },
     "matchmake": {
       "label": "AI配對 / 我的名片池 / 公開交流池",
-      "keywords": ["配對", "公開池", "公開交流池", "我的名片池", "AI媒合"],
+      "keywords": [
+        "配對",
+        "公開池",
+        "公開交流池",
+        "我的名片池",
+        "AI媒合"
+      ],
       "docs": [
         "docs/rules/core-invariants.md",
         "docs/contracts/card-resolvers.md",
@@ -193,11 +461,22 @@
         "tools/check-cardmaster-public-readiness-contract.js",
         "tools/check-card-resolver-contract.js"
       ],
-      "regressionIds": ["CV-05", "CV-06", "OW-01", "OW-02"]
+      "regressionIds": [
+        "CV-05",
+        "CV-06",
+        "OW-01",
+        "OW-02"
+      ]
     },
     "partner-directory": {
       "label": "合作店家目錄 / 折抵店家 / 據點",
-      "keywords": ["合作店家", "折抵店家", "店家目錄", "服務據點", "partner directory"],
+      "keywords": [
+        "合作店家",
+        "折抵店家",
+        "店家目錄",
+        "服務據點",
+        "partner directory"
+      ],
       "docs": [
         "docs/point-redemption/phase-1-partner-directory.md",
         "docs/contracts/points-ledger.md",
@@ -208,11 +487,33 @@
         "test/partner-directory.test.mjs",
         "tools/check-points-ledger-contract.js"
       ],
-      "regressionIds": ["PARTNER-01", "PARTNER-02", "PARTNER-03", "PARTNER-04", "PARTNER-05", "PARTNER-06", "PARTNER-07", "PARTNER-08", "PARTNER-09", "PARTNER-10"]
+      "regressionIds": [
+        "PARTNER-01",
+        "PARTNER-02",
+        "PARTNER-03",
+        "PARTNER-04",
+        "PARTNER-05",
+        "PARTNER-06",
+        "PARTNER-07",
+        "PARTNER-08",
+        "PARTNER-09",
+        "PARTNER-10"
+      ]
     },
     "platform-shop": {
       "label": "平台商城 / 商品 / 點數折抵 / 合作店家核銷",
-      "keywords": ["平台商城", "商城", "線上商城", "商品", "購物車", "結帳", "點數折抵", "商品折抵", "核銷", "合作店家"],
+      "keywords": [
+        "平台商城",
+        "商城",
+        "線上商城",
+        "商品",
+        "購物車",
+        "結帳",
+        "點數折抵",
+        "商品折抵",
+        "核銷",
+        "合作店家"
+      ],
       "docs": [
         "docs/platform-shop/architecture.md",
         "docs/platform-shop/data-and-actions.md",
@@ -225,10 +526,23 @@
         "tools/check-points-ledger-contract.js",
         "tools/check-auth-contract.js"
       ],
-      "regressionIds": ["SHOP-01", "SHOP-02", "SHOP-03", "SHOP-04", "SHOP-05"]
-    },    "home-entry": {
+      "regressionIds": [
+        "SHOP-01",
+        "SHOP-02",
+        "SHOP-03",
+        "SHOP-04",
+        "SHOP-05"
+      ]
+    },
+    "home-entry": {
       "label": "首頁入口 / 底部導覽 / 新用戶入口",
-      "keywords": ["首頁", "底部導覽", "返回", "新用戶", "我的名片閃動"],
+      "keywords": [
+        "首頁",
+        "底部導覽",
+        "返回",
+        "新用戶",
+        "我的名片閃動"
+      ],
       "docs": [
         "docs/flows/my-card.md",
         "docs/rules/core-invariants.md"
@@ -238,7 +552,13 @@
         "tools/check-home-profile-owner-controls-contract.js",
         "tools/check-home-profile-restyle-contract.js"
       ],
-      "regressionIds": ["NU-01", "NU-02", "NU-03", "NU-04", "NU-05"]
+      "regressionIds": [
+        "NU-01",
+        "NU-02",
+        "NU-03",
+        "NU-04",
+        "NU-05"
+      ]
     }
   }
 }
