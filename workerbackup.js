@@ -17,6 +17,7 @@ import { handleDailyTank } from './worker/daily-tank-challenge.mjs';
 import { handleGameCenter } from './worker/game-center.mjs';
 import { consumeShopKeywords, signRemainingShopEvents } from './worker/store-line-keywords.mjs';
 import { consumeLineReconciliation } from './worker/line-reconciliation.mjs';
+import { enrichLineOaCrmIdentity } from './worker/line-oa-crm-identity.mjs';
 import { consumeIslandVideoKeywords } from './worker/island-video-card.mjs';
 import { personalShareLink } from './worker/island-entry.mjs';
 import { completeFriendReferral, issueFriendReferralForVerifiedUser } from './worker/friend-referral-credit.mjs';
@@ -3058,7 +3059,19 @@ const LineOAChatModule = {
       ORDER BY COALESCE(NULLIF(last_event_at, ''), updated_at) DESC
       LIMIT ?
     `, [limit]);
-    const data = rows.map(row => this.crmThreadRow(row));
+    let identity = new Map();
+    try {
+      identity = await enrichLineOaCrmIdentity(
+        (query, params) => D1ReadModule.all(env, query, params),
+        rows,
+      );
+    } catch (e) {
+      console.error('line-oa crm identity enrichment failed', e);
+    }
+    const data = rows.map((row) => {
+      const item = identity.get(String(row.user_id || '')) || { pointLineId: '', identitySource: '', hasFormalCard: false };
+      return { ...this.crmThreadRow(row), pointLineId: item.pointLineId, identitySource: item.identitySource, hasFormalCard: item.hasFormalCard };
+    });
     const summary = {
       customers: data.length,
       records: data.reduce((sum, item) => sum + item.visitorRecords.length, 0),
