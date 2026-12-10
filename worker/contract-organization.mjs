@@ -41,7 +41,13 @@ export async function contractOrganization(db, memberId, depth) {
   const rows = (await db.prepare(`
     WITH RECURSIVE
     claims(child, parent) AS (
-      SELECT a.owner_uid, p.line_id FROM partner_applications a
+      SELECT a.owner_uid, COALESCE((
+        SELECT CASE WHEN count(DISTINCT r.parent_key)=1 THEN min(r.parent_key) END
+        FROM partner_org_roster r JOIN partner_bonus_deal_confirmations d
+          ON d.buyer_uid=r.node_key AND d.recruiter_uid=r.parent_key AND d.deal_type='manual_roster_receipt'
+        JOIN orders o ON o.order_id=d.order_id AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
+        WHERE r.node_key=a.owner_uid AND instr(r.source_ref,'；名冊推薦帳號已核對：'||p.member_number||'；')>0
+      ), p.line_id) FROM partner_applications a
         JOIN partner_application_reviews v ON v.application_id=a.id AND v.decision='accepted'
         JOIN users p ON p.member_number=NULLIF(json_extract(a.snapshot_json,'$.fields.performance_owner_member_number'),'')
         WHERE json_extract(a.snapshot_json,'$.attribution_mode')='applicant_performance_v1'
@@ -92,6 +98,8 @@ export async function contractOrganization(db, memberId, depth) {
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
       COALESCE(u.name,r.alias) AS name,u.member_number,u.crm_project_independent_at,
+      EXISTS(SELECT 1 FROM partner_org_roster n WHERE n.node_key=u.line_id
+        AND instr(n.source_ref,'；名冊獨立已確認：')>0) AS roster_independent,
       EXISTS(SELECT 1 FROM partner_bonus_deal_confirmations d WHERE d.buyer_uid=b.uid AND d.recruiter_uid=b.parent) AS credited,
       EXISTS(SELECT 1 FROM visible e
         WHERE e.parent=b.uid AND (NOT b.scoped OR e.listed) AND instr(b.path,'|'||e.child||'|')=0) AS has_children
@@ -102,6 +110,7 @@ export async function contractOrganization(db, memberId, depth) {
   const byId = new Map();
   for (const row of rows.slice(0,MAX_NODES)) {
     const node = {name:row.name || '會員',number:row.member_number || '',independent:Boolean(row.crm_project_independent_at),
+      rosterIndependent:Boolean(row.roster_independent),
       status:row.verified ? 'verified' : row.roster_confirmed ? 'roster_confirmed' : 'reported',
       credited:Boolean(row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[]};
     byId.set(row.uid,node);
