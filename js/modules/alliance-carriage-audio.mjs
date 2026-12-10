@@ -8,7 +8,7 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
   const doc = globalThis.document;
   let context = null, soundBus = null, noiseBuffer = null;
   let destroyed = false, unlocked = false, blocked = false;
-  let pendingResume = null, epoch = 0;
+  let pendingResume = null, epoch = 0, pendingEffect = '';
   const voices = new Set(), lastCue = new Map();
   const current = () => { try { return !!isCurrent(); } catch { return false; } };
   const enabled = () => { try { return !!isEnabled(); } catch { return false; } };
@@ -80,7 +80,13 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
 
   function play(kind) {
     if (!['dice', 'trot', 'arrive'].includes(kind)) return false;
-    if (!enabled() || !available() || !unlocked || context?.state !== 'running') return false;
+    if (!enabled() || !available()) return false;
+    if (!unlocked || context?.state !== 'running') {
+      // The roll gesture starts the resume; the dice cue waits for it so the
+      // rattle still lands inside the 1.1s roll animation.
+      if (pendingResume && !blocked) pendingEffect = kind;
+      return false;
+    }
     try {
       const at = context.currentTime + .008;
       const minGap = kind === 'trot' ? .09 : .15;
@@ -99,6 +105,12 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
       }
       return true;
     } catch { return false; }
+  }
+
+  function drainPending() {
+    const cue = pendingEffect;
+    pendingEffect = '';
+    if (cue) play(cue);
   }
 
   function unlock() {
@@ -123,6 +135,7 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
         pendingResume = null;
         unlocked = true;
         blocked = false;
+        drainPending();
         return Promise.resolve(true);
       }
       if (pendingResume) return pendingResume;
@@ -133,12 +146,12 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
       pendingResume = Promise.resolve(resumed).then(() => {
         if (destroyed || context !== expected || attempt !== epoch) return false;
         pendingResume = null;
-        if (context.state === 'running') { unlocked = true; blocked = false; return true; }
+        if (context.state === 'running') { unlocked = true; blocked = false; drainPending(); return true; }
         blocked = available();
         clearVoices();
         return false;
       }).catch(() => {
-        if (!destroyed && context === expected && attempt !== epoch) return false;
+        if (!destroyed || context !== expected || attempt !== epoch) return false;
         if (!destroyed && context === expected) { pendingResume = null; blocked = true; clearVoices(); }
         return false;
       });
@@ -154,6 +167,7 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
   function stop() {
     clearVoices();
     lastCue.clear();
+    pendingEffect = '';
   }
 
   function onVisibility() {
@@ -186,4 +200,3 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
 
   doc?.addEventListener?.('visibilitychange', onVisibility);
   return { unlock, play, stop, destroy, get blocked() { return blocked; } };
-}
