@@ -147,17 +147,64 @@ export async function contractOrganization(db, memberId, depth, view='referral')
           WHERE o.buyer_id IN (u.line_id,u.row_id) AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
             AND (o.recruiter_id NOT IN ('',p.line_id) OR d.recruiter_uid<>p.line_id))
     ),
-    placement AS (
-      SELECT u.line_id AS child,p.line_id AS parent,o.placement_side AS side,
+    order_placement AS (
+      SELECT u.line_id AS child,p.line_id AS parent,o.placement_side AS side,o.order_type,
+        date(COALESCE(NULLIF(o.paid_at,''),o.created_at),'+8 hours') AS paid_day,
         row_number() OVER(PARTITION BY u.line_id ORDER BY
           datetime(COALESCE(NULLIF(o.paid_at,''),o.created_at)) DESC,o.order_id DESC) AS seq
       FROM orders o JOIN users u ON o.buyer_id IN (u.line_id,u.row_id)
       JOIN users p ON o.placement_parent_id IN (p.line_id,p.row_id)
-      WHERE ?4='placement' AND o.payment_status='paid' AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')
+      WHERE o.payment_status='paid' AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')
         AND o.placement_parent_id<>'' AND u.line_id<>'' AND p.line_id<>'' AND u.line_id<>p.line_id
         AND (SELECT count(*) FROM users b WHERE o.buyer_id IN (b.line_id,b.row_id))=1
         AND (SELECT count(*) FROM users b WHERE o.placement_parent_id IN (b.line_id,b.row_id))=1
         AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id IN (u.line_id,p.line_id))
+    ),
+    -- Only a confirmed independence record with a matching referral edge can
+    -- pass a pair up. Project exemptions and invitation links do not qualify.
+    independent AS (
+      SELECT e.child AS sponsor,e.parent AS destination,
+        min(date(substr(r.source_ref,instr(r.source_ref,'；名冊獨立已確認：')+length('；名冊獨立已確認：'),10))) AS confirmed_day
+      FROM edges e JOIN partner_org_roster r ON r.node_key=e.child
+      JOIN users s ON s.line_id=e.child JOIN users p ON p.line_id=e.parent
+      WHERE instr(r.source_ref,'；名冊獨立已確認：')>0 AND coalesce(s.crm_project_independent_at,'')=''
+        AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id IN (s.line_id,p.line_id))
+      GROUP BY e.child,e.parent
+      HAVING count(DISTINCT r.parent_key)=1 AND min(r.parent_key)=e.parent
+    ),
+    first_fees AS (
+      SELECT e.child,i.sponsor,i.destination,i.confirmed_day,
+        min(datetime(coalesce(nullif(o.paid_at,''),o.created_at))) AS first_paid
+      FROM independent i JOIN edges e ON e.parent=i.sponsor AND e.child<>i.destination
+      JOIN users u ON u.line_id=e.child
+      JOIN orders o ON o.buyer_id IN (u.line_id,u.row_id)
+      WHERE o.order_type='tenant_annual_fee' AND o.payment_status='paid' AND o.gross_amount>0
+        AND (SELECT count(*) FROM users m WHERE o.buyer_id IN (m.line_id,m.row_id))=1
+        AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id=e.child)
+      GROUP BY e.child,i.sponsor,i.destination,i.confirmed_day
+    ),
+    qualifying AS (
+      SELECT f.*,row_number() OVER(PARTITION BY sponsor ORDER BY first_paid,child) AS position,
+        count(*) OVER(PARTITION BY sponsor) AS total
+      FROM first_fees f WHERE date(first_paid,'+8 hours')<=confirmed_day
+    ),
+    transfers AS (
+      SELECT q.child,q.sponsor,q.destination FROM qualifying q
+      LEFT JOIN order_placement p ON p.child=q.child AND p.seq=1
+      WHERE q.total>=2 AND q.position<=2
+        AND (p.child IS NULL OR p.parent=q.destination OR
+          (p.parent=q.sponsor AND p.order_type='tenant_annual_fee' AND p.paid_day<=q.confirmed_day))
+        AND NOT EXISTS(SELECT 1 FROM partner_bonus_deal_confirmations d
+          JOIN orders o ON o.order_id=d.order_id
+          LEFT JOIN partner_bonus_order_snapshots s ON s.order_id=d.order_id
+          WHERE d.buyer_uid=q.child AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
+            AND coalesce(nullif(s.recruiter_uid,''),d.recruiter_uid)<>q.sponsor)
+    ),
+    placement(child,parent) AS (
+      SELECT p.child,p.parent FROM order_placement p WHERE p.seq=1
+        AND NOT EXISTS(SELECT 1 FROM transfers t WHERE t.child=p.child)
+      UNION ALL
+      SELECT child,destination FROM transfers
     ),
     visible(child,parent,verified,listed,application_confirmed) AS (
       SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent),0 FROM edges e WHERE ?4='referral'
@@ -167,7 +214,7 @@ export async function contractOrganization(db, memberId, depth, view='referral')
       UNION ALL
       SELECT a.child,a.parent,0,0,1 FROM paid_applications a WHERE ?4='referral'
       UNION ALL
-      SELECT p.child,p.parent,1,0,0 FROM placement p WHERE p.seq=1
+      SELECT p.child,p.parent,1,0,0 FROM placement p WHERE ?4='placement'
     ),
     branch(uid,parent,level,path,verified,scoped,application_confirmed) AS (
       SELECT line_id,NULL,0,'|'||line_id||'|',1,0,0 FROM users WHERE line_id=?1
@@ -183,7 +230,9 @@ export async function contractOrganization(db, memberId, depth, view='referral')
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
       COALESCE(u.name,r.alias) AS name,u.member_number,u.crm_project_independent_at,
-      (SELECT p.side FROM placement p WHERE p.child=b.uid AND p.parent=b.parent AND p.seq=1) AS placement_side,
+      (SELECT p.side FROM order_placement p WHERE ?4='placement' AND p.child=b.uid AND p.parent=b.parent AND p.seq=1) AS placement_side,
+      (SELECT coalesce(p.name,'') FROM transfers t JOIN users p ON p.line_id=t.destination WHERE t.child=b.uid) AS transfer_parent,
+      (SELECT count(*) FROM transfers t WHERE t.sponsor=b.uid) AS transferred_count,
       (SELECT ref.name FROM users ref WHERE ref.line_id=COALESCE(
         (SELECT COALESCE(NULLIF(s.recruiter_uid,''),d.recruiter_uid) FROM partner_bonus_deal_confirmations d
           JOIN orders o ON o.order_id=d.order_id AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
@@ -222,6 +271,8 @@ export async function contractOrganization(db, memberId, depth, view='referral')
       status:row.verified ? 'verified' : row.roster_confirmed ? 'roster_confirmed' : 'reported',
       credited:Boolean(view==='referral' && row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[],
       placementSide:['left','right'].includes(row.placement_side) ? row.placement_side : '',
+      placementTransferred:row.transfer_parent!=null,placementParent:row.transfer_parent||'',
+      transferredCount:Number(row.transferred_count),
       originalReferrer:row.original_referrer || '',currentManager:row.current_manager || '',paymentStatus};
     byId.set(row.uid,node);
     if (row.parent) byId.get(row.parent)?.children.push(node);
