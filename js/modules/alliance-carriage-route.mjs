@@ -1,4 +1,6 @@
 import { TRADE_CITIES } from './alliance-trade-routes.mjs?v=1';
+import { createCarriageAudio } from './alliance-carriage-audio.mjs?v=1';
+import { isAllianceSoundEnabled } from './alliance-music.mjs?v=6';
 import { normalizeLineContact } from './member-chat-line-contact.js';
 
 const ROUTE = [
@@ -270,6 +272,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
   let state, stops = [], loading, moving = false, generation = 0, shopDialog;
   let wheelAngle = 0;
   const current = () => scene.open && parent.open && isCurrent();
+  const carriageAudio = createCarriageAudio({isEnabled: isAllianceSoundEnabled, isCurrent: current});
   const currentStop = () => stops.find(stop=>stop.shop.id===state?.stopId);
   const paintVisits = () => {
     state.visits = stateFor(owner,city.id).visits;
@@ -358,7 +361,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     const wheelRadius = wheels[1].offsetWidth/2;
     const stride = marker.offsetWidth*0.43;
     const start = performance.now();
-    let sample = 1, lastDistance = 0;
+    let sample = 1, lastDistance = 0, lastCel = 1;
     while (isActive()) {
       const now = await new Promise(requestAnimationFrame);
       if (!isActive()) return false;
@@ -372,6 +375,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const pixels = traveled*roadPixels;
       const stridePhase = pixels/stride;
       const cel = 1+Math.floor(stridePhase*TROT_FRAMES)%TROT_FRAMES;
+      if (cel !== lastCel) { lastCel = cel; carriageAudio.play('trot'); }
       horse.style.backgroundPositionX = cel*25+'%';
       const radius = wheelRadius*carriageScale(position[1]);
       wheelAngle = (wheelAngle+(pixels-lastDistance)/radius*180/Math.PI)%360;
@@ -386,6 +390,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
 
   async function advance() {
     if (!current() || roll.disabled || moving) return;
+    carriageAudio.unlock();
     const ticket = generation;
     const isActive = () => current() && ticket===generation;
     moving = true;
@@ -396,6 +401,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     paint();
     if (!reduced) {
       status.textContent = '擲骰中…';
+      carriageAudio.play('dice');
       if (!await dice.roll(values,isActive)) return;
     }
     state.dice = values;
@@ -412,6 +418,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     save(owner,city.id,state);
     status.textContent = state.visits.includes(stop.shop.id) ? '來過這家店，可以再次進入。' : '馬車已停靠。';
     paint();
+    carriageAudio.play('arrive');
   }
 
   async function browse(stop) {
@@ -487,10 +494,8 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const popupHeader = element('header','','carriage-header');
       const close = button(card?'×':'‹ 返回店面',()=>popup.close());
       const heading = element('h2',title);
-      if (card) {
-        close.setAttribute('aria-label','關閉電子名片');
-        popupHeader.append(heading,close);
-      } else popupHeader.append(close,heading);
+      if (card) popupHeader.append(heading,close);
+      else popupHeader.append(close,heading);
       const host = element('div','','carriage-popup-body');
       popup.append(popupHeader,host);
       popup.addEventListener('close',()=>{
@@ -526,7 +531,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const result = await catalog({shop:stop.shop.id},request.signal);
       if (!canRead()) return;
       const data = result.shop;
-      if (data?.id!==stop.shop.id || data.status!=='active') throw Error('這家店暫時無法走訪。');
+      if (data?.id!==stop.shop.id || data.status!=="active") throw Error('這家店暫時無法走訪。');
       shopTitle.textContent = data.name || stop.shop.name;
       const photo = storePhoto(data.image_url);
       body.replaceChildren();
@@ -574,6 +579,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
     if (!document.hidden && !current()) closeWithParent();
   },{signal:life.signal});
   scene.addEventListener('close',()=>{
+    carriageAudio.destroy();
     life.abort();
     loading?.abort();
     if (shopDialog?.open) shopDialog.close();
