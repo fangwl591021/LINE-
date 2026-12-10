@@ -15,7 +15,7 @@
     if (node.independent || node.rosterIndependent) {
       card.append(label('span',node.independent && !legacy ? '專案獨立' : '已獨立','org-badge'));
     }
-    if (!legacy && Object.hasOwn(paymentLabels,node.paymentStatus)) {
+    if (Object.hasOwn(paymentLabels,node.paymentStatus)) {
       card.append(label('span',paymentLabels[node.paymentStatus],'org-fee-status org-fee-'+node.paymentStatus));
     }
     if (legacy && node.side) card.append(label('small',node.side));
@@ -73,11 +73,12 @@
     box.replaceChildren(label('p',title,'org-caption'),scroll);
     requestAnimationFrame(()=>{scroll.scrollLeft=(scroll.scrollWidth-scroll.clientWidth)/2;});
   }
-  function historical(box,root,type){
+  function historical(box,root,type,counts){
     const format=n=>({name:n.name||n.displayName||n.memberName||'會員',number:n.memberNumber||'',
-      independent:n.independent===true,side:({left:'左區',right:'右區'})[n.placementSide]||'',
+      independent:n.independent===true,paymentStatus:n.paymentStatus,side:({left:'左區',right:'右區'})[n.placementSide]||'',
       children:(n.children||n.downlines||n.members||n.nodes||[]).map(format)});
     draw(box,format(root),type==='placement'?'舊制安置組織':'舊制推薦與加入來源',true);
+    if(counts) box.firstElementChild.after(paymentSummary(counts));
   }
   function paymentSummary(counts) {
     const summary=label('section','','org-fee-summary');

@@ -35,12 +35,12 @@ export async function searchContractOrganizationMembers(db, query) {
   return results;
 }
 
-async function readOrganizationFees(db, memberId, memberIds, includeDirect) {
+export async function readOrganizationPayments(db, memberId, memberIds, includeDirect) {
   const {results} = await db.prepare(`
     WITH RECURSIVE
     displayed(uid) AS (SELECT value FROM json_each(?1)),
     inviter_ids(uid) AS (
-      SELECT ?2 WHERE ?3=1
+      SELECT r.line_id FROM users r WHERE ?3=1 AND r.line_id<>'' AND ?2 IN (r.line_id,r.row_id)
       UNION
       SELECT l.old_line_id FROM inviter_ids i JOIN user_identity_links l ON l.new_line_id=i.uid AND l.status='active'
     ),
@@ -49,7 +49,7 @@ async function readOrganizationFees(db, memberId, memberIds, includeDirect) {
       UNION SELECT u.row_id FROM users u JOIN inviter_ids i ON i.uid=u.line_id
     ),
     direct(uid) AS (
-      SELECT u.line_id FROM users u JOIN users r ON r.line_id=?2
+      SELECT u.line_id FROM users u JOIN users r ON ?2 IN (r.line_id,r.row_id)
       WHERE u.referrer_id IN (SELECT id FROM inviter_keys) AND u.line_id NOT IN (SELECT uid FROM inviter_ids)
         AND ${CURRENT_NUMBERED_MEMBER}
         AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b WHERE
@@ -57,7 +57,8 @@ async function readOrganizationFees(db, memberId, memberIds, includeDirect) {
     ),
     candidates(uid) AS (SELECT uid FROM displayed UNION SELECT uid FROM direct),
     identity(uid,line_id) AS (
-      SELECT c.uid,u.line_id FROM candidates c JOIN users u ON u.line_id=c.uid
+      SELECT c.uid,u.line_id FROM candidates c JOIN users u ON c.uid IN (u.line_id,u.row_id)
+        WHERE u.line_id<>'' AND (SELECT count(*) FROM users m WHERE c.uid IN (m.line_id,m.row_id))=1
       UNION
       SELECT i.uid,CASE WHEN l.old_line_id=i.line_id THEN l.new_line_id ELSE l.old_line_id END
       FROM identity i JOIN user_identity_links l ON l.status='active' AND i.line_id IN (l.old_line_id,l.new_line_id)
@@ -84,8 +85,25 @@ async function readOrganizationFees(db, memberId, memberIds, includeDirect) {
     SELECT NULL,NULL,f.status,count(DISTINCT f.member_key) FROM fees f JOIN direct d ON d.uid=f.uid
     WHERE NOT EXISTS(SELECT 1 FROM canonical c JOIN displayed g ON g.uid=c.uid WHERE c.member_key=f.member_key)
     GROUP BY f.status
-  `).bind(JSON.stringify(memberIds),memberId,Number(includeDirect)).all();
-  return results;
+  `).bind(JSON.stringify([...new Set(memberIds)]),memberId,Number(includeDirect)).all();
+  const paymentCounts={paid:0,unpaid:0,waived:0,unknown:0,directOnly:{paid:0,unpaid:0,waived:0}};
+  const feesById=new Map();
+  for (const row of results) {
+    if (row.uid) feesById.set(row.uid,row);
+    else paymentCounts.directOnly[row.status]=Number(row.total);
+  }
+  const seenMembers=new Set([feesById.get(memberId)?.member_key||memberId]);
+  const statusById=new Map();
+  for (const member of memberIds) {
+    const fee=feesById.get(member);
+    const status=fee?.status||'unknown';
+    statusById.set(member,status);
+    const memberKey=fee?.member_key||member;
+    if (seenMembers.has(memberKey)) continue;
+    seenMembers.add(memberKey);
+    paymentCounts[status]++;
+  }
+  return {paymentCounts,statusById};
 }
 
 // Contract claims establish shared edges. Corroborated full applications can
@@ -190,28 +208,15 @@ export async function contractOrganization(db, memberId, depth, view='referral')
   if (!rows.length) throw new ShopError('查不到這位會員',404);
   const limited = rows.length > MAX_NODES;
   const displayed = rows.slice(0,MAX_NODES);
-  const [fees, unplaced] = await Promise.all([
-    readOrganizationFees(db,memberId,displayed.map(row=>row.uid),view==='referral'),
+  const [payment, unplaced] = await Promise.all([
+    readOrganizationPayments(db,memberId,displayed.map(row=>row.uid),view==='referral'),
     view==='placement' ? [] : db.prepare(`SELECT coalesce(u.name,r.alias) AS name FROM partner_org_roster r
       LEFT JOIN users u ON r.node_key=u.line_id WHERE r.root_uid=? AND r.parent_key='' ORDER BY name LIMIT 240`).bind(memberId).all()
       .then(result=>result.results.map(r=>r.name).filter(Boolean))
   ]);
-  const paymentCounts={paid:0,unpaid:0,waived:0,unknown:0,directOnly:{paid:0,unpaid:0,waived:0}};
-  const feesById=new Map();
-  for (const row of fees) {
-    if (row.uid) feesById.set(row.uid,row);
-    else paymentCounts.directOnly[row.status]=Number(row.total);
-  }
-  const seenMembers=new Set([feesById.get(memberId)?.member_key||memberId]);
   const byId = new Map();
   for (const row of displayed) {
-    const fee=feesById.get(row.uid);
-    const paymentStatus=fee?.status||'unknown';
-    const memberKey=fee?.member_key||row.uid;
-    if (!seenMembers.has(memberKey)) {
-      paymentCounts[paymentStatus]++;
-      seenMembers.add(memberKey);
-    }
+    const paymentStatus=payment.statusById.get(row.uid)||'unknown';
     const node = {name:row.name || '會員',number:row.member_number || '',independent:Boolean(row.crm_project_independent_at),
       rosterIndependent:Boolean(row.roster_independent),
       status:row.verified ? 'verified' : row.roster_confirmed ? 'roster_confirmed' : 'reported',
@@ -221,6 +226,6 @@ export async function contractOrganization(db, memberId, depth, view='referral')
     byId.set(row.uid,node);
     if (row.parent) byId.get(row.parent)?.children.push(node);
   }
-  return {root:byId.get(memberId),limited,depth,unplaced,paymentCounts,reportedUpline:view==='referral' ? rows[0].reported_upline||null : null};
+  return {root:byId.get(memberId),limited,depth,unplaced,paymentCounts:payment.paymentCounts,reportedUpline:view==='referral' ? rows[0].reported_upline||null : null};
 }
 

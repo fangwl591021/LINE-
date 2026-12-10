@@ -1,4 +1,5 @@
 import { CustomerImportModule } from './worker/customer-import.mjs';
+import { readOrganizationPayments } from './worker/contract-organization.mjs';
 import { findAlliancePartnerEvidence } from './worker/alliance-match-relevance.mjs';
 import { dealerCrmFollowups } from './worker/dealer-crm-followups.mjs';
 import { deliverMemberCredits, verifyRegistrationActor, writeRegistrationWithCredits } from './worker/member-shopping-credit.mjs';
@@ -16675,13 +16676,14 @@ const D1FinanceModule = {
       if (treeType === 'sponsor') addChild(parentId, childId, '', 'referrer');
     });
 
+    const renderedNodes = [];
     const buildNode = (memberId, level, side = '') => {
       const user = userMap.get(memberId) || { line_id: memberId, name: memberId, role: 'user' };
       const children = level >= depth ? [] : (childrenMap.get(memberId) || [])
         .sort((a, b) => (a.placementSide || '').localeCompare(b.placementSide || '') || a.memberId.localeCompare(b.memberId))
         .map(child => buildNode(child.memberId, level + 1, child.placementSide));
       const sides = qualifiedSides.get(memberId) || new Set();
-      return {
+      const node = {
         memberId,
         userId: memberId,
         id: memberId,
@@ -16697,10 +16699,16 @@ const D1FinanceModule = {
         bonusTotal: bonusMap.get(memberId) || 0,
         children
       };
+      renderedNodes.push(node);
+      return node;
     };
 
     const root = buildNode(rootId, 0);
-    return { success: true, data: { root, nodes: [root], treeType, depth }, tree: root };
+    const {paymentCounts,statusById} = await readOrganizationPayments(
+      env.ACTMASTER_DB,rootId,renderedNodes.map(node => node.memberId),treeType === 'sponsor'
+    );
+    for (const node of renderedNodes) node.paymentStatus = statusById.get(node.memberId);
+    return { success: true, data: { root, nodes: [root], treeType, depth, paymentCounts }, tree: root };
   }
 };
 

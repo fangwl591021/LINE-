@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
+import {readOrganizationPayments} from '../worker/contract-organization.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {handSignFixture,ADMIN,REWARD,OTHER} from './fixtures/hand-sign-applications.mjs';
@@ -234,3 +236,36 @@ test('付款統計依有效收款、免收及正式帳號對應去重，圖外�
  assert.deepEqual((await read('placement')).organization.paymentCounts,{paid:0,unpaid:0,waived:0,unknown:0,directOnly:{paid:0,unpaid:0,waived:0}});
 });
 
+
+
+test('兩種舊制組織圖統計圖內會員，同一會員只計一次', async t=>{
+ const f=await organizationFixture(t);
+ const root='U'+'d'.repeat(32);
+ f.sql.prepare('INSERT INTO users(row_id,line_id,member_number,name) VALUES(?,?,?,?)').run('root-row',root,'20261101001','合成起點');
+ f.sql.prepare('UPDATE users SET referrer_id=?,member_number=? WHERE line_id=?').run(root,'20261101002',REWARD);
+ f.sql.prepare('UPDATE users SET referrer_id=?,member_number=? WHERE line_id=?').run(root,'20261101003',OTHER);
+ f.sql.prepare("INSERT INTO orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id,placement_parent_id) VALUES(?,?,'tenant_annual_fee','paid',6300,?,?)")
+  .run('合成收款',REWARD,root,root);
+ f.sql.exec('CREATE TABLE bonus_transactions(beneficiary_id,amount,status)');
+ const source=readFileSync(new URL('../workerbackup.js',import.meta.url),'utf8').replaceAll('\r\n','\n');
+ const start=source.indexOf('  async getOrganizationTree(payload, env) {',source.indexOf('const D1FinanceModule = {'));
+ const end=source.indexOf('\n};\n\nconst PaymentModule',start);
+ const module=runInNewContext('({'+source.slice(start,end)+'})',{
+  readOrganizationPayments,D1ReadModule:{all:(_,sql)=>f.sql.prepare(sql).all()}
+ });
+ module.hasD1=env=>Boolean(env.ACTMASTER_DB);
+ module.text=(value,fallback='')=>String(value??'').trim()||fallback;
+ const env={ACTMASTER_DB:{prepare:sql=>({bind:(...params)=>({all:async()=>({results:f.sql.prepare(sql).all(...params)})})})}};
+ const read=treeType=>module.getOrganizationTree({memberId:root,treeType,depth:3,authenticatedRole:'admin'},env);
+
+ const sponsor=(await read('sponsor')).data;
+ assert.deepEqual(sponsor.paymentCounts,{paid:1,unpaid:1,waived:0,unknown:0,directOnly:{paid:0,unpaid:0,waived:0}});
+ assert.equal(sponsor.root.children.filter(n=>n.memberId===REWARD&&n.paymentStatus==='paid').length,2);
+ assert.equal(sponsor.root.children.find(n=>n.memberId===OTHER).paymentStatus,'unpaid');
+ const placement=(await read('placement')).data;
+ assert.equal(placement.paymentCounts.paid,1);
+ assert.equal(placement.paymentCounts.unpaid,0);
+ assert.equal(placement.root.children[0].paymentStatus,'paid');
+ const blocked=await module.getOrganizationTree({memberId:root,authenticatedUserId:OTHER},env);
+ assert.equal(blocked.success,false);
+});
