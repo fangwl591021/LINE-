@@ -151,8 +151,10 @@ export function createCarriageAudio({ isEnabled = () => true, isCurrent = () => 
         clearVoices();
         return false;
       }).catch(() => {
-        if (!destroyed || context !== expected || attempt !== epoch) return false;
-        if (!destroyed && context === expected) { pendingResume = null; blocked = true; clearVoices(); }
+        if (destroyed || attempt !== epoch) return false;
+        pendingResume = null;
+        blocked = true;
+        clearVoices();
         return false;
       });
       return pendingResume;
