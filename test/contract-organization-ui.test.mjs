@@ -20,11 +20,18 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
   await page.route('**/v1/partner-applications/**',route=>{
    const url=new URL(route.request().url());urls.push(url);
    if(url.searchParams.get('view')==='placement') return route.fulfill({json:{success:true,organization:{root:n('本人')}}});
-   return route.fulfill({json:{success:true,organization:{reportedUpline:'上線甲',unplaced:['丙'],root:n('本人',[{...n('甲',[n('孫')]),number:'20261101001',rosterIndependent:true,originalReferrer:'原推薦甲',currentManager:'管理乙'},{...n('乙'),status:'reported',number:'20261101003'}])}}});
+   return route.fulfill({json:{success:true,organization:{reportedUpline:'上線甲',unplaced:['丙'],
+    paymentCounts:{paid:1,unpaid:2,waived:0,unknown:0,directOnly:{paid:0,unpaid:4,waived:0}},
+    root:n('本人',[{...n('甲',[n('孫')]),number:'20261101001',rosterIndependent:true,originalReferrer:'原推薦甲',currentManager:'管理乙',paymentStatus:'paid'},{...n('乙'),status:'reported',number:'20261101003',paymentStatus:'unpaid'}])}}});
   });
   await page.locator('#member-organization-entry').click();
   const boxes=page.locator('dialog .org-person');
   await boxes.filter({hasText:'本人'}).waitFor();
+  const fees=page.getByRole('region',{name:'本圖下線付費統計'});
+  assert.equal(await fees.getByText('1 位',{exact:true}).isVisible(),true);
+  assert.equal(await fees.getByText('2 位',{exact:true}).isVisible(),true);
+  assert.equal(await fees.getByText('已加入未付費 4 位',{exact:false}).isVisible(),true);
+  assert.equal(await boxes.filter({hasText:'已獨立'}).getByText('已付費',{exact:true}).isVisible(),true);
   assert.equal(await page.getByText('已獨立',{exact:true}).count(),1);
   assert.equal(await page.getByText('名冊推薦・待核對').count(),1);assert.equal(await page.getByText('推薦方向待核對：丙').count(),1);
   const rect=async(name)=>boxes.filter({has:page.getByText(name,{exact:true})}).boundingBox();

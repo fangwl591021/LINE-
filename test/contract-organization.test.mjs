@@ -11,6 +11,7 @@ async function organizationFixture(t) {
   CREATE TABLE partner_bonus_deal_confirmations(buyer_uid,recruiter_uid,order_id,deal_type,confirmed_at);
   CREATE TABLE partner_bonus_order_snapshots(order_id,recruiter_uid);
   CREATE TABLE partner_attribution_events(id,target_uid,manager_uid,effective_at,verified_at);
+  CREATE TABLE member_chat_blocks(member_id,blocked_id);
   CREATE TABLE orders(order_id,buyer_id,order_type,payment_status,gross_amount,recruiter_id,placement_parent_id,placement_side,paid_at,created_at);`);
  return f;
 }
@@ -198,5 +199,38 @@ test('安置圖只讀取有效安置，與原推薦和目前管理歸屬各按�
  assert.equal((await f.call('partner','/organization?view=placement&view=referral',undefined,'reward')).http,400);
  assert.equal((await f.call('partner','/admin/organization?view=placement&target='+REWARD,undefined,'reward')).http,403);
  assert.equal((await f.call('partner','/admin/organization?view=placement&target='+REWARD,undefined,'admin')).organization.root.children[0].name,node.name);
+});
+
+test('付款統計依有效收款、免收及正式帳號對應去重，圖外直邀另列', async t=>{
+ const f=await organizationFixture(t);
+ const [old,waived,unpaid,refunded,joined,paidInvite,blocked]='def0123'.split('').map(c=>'U'+c.repeat(32));
+ f.sql.prepare('UPDATE users SET member_number=?,referrer_id=? WHERE line_id=?').run('20200101001',REWARD,OTHER);
+ const add=f.sql.prepare('INSERT INTO users(row_id,line_id,name,member_number,role,referrer_id) VALUES(?,?,?,?,?,?)');
+ for (const [index,uid] of [old,waived,unpaid,refunded,joined,paidInvite,blocked].entries()) {
+  add.run(uid,uid,'測試會員 '+index,'2020010200'+(index+1),'user',REWARD);
+ }
+ f.sql.prepare('INSERT INTO user_identity_links VALUES(?,?,?)').run(old,OTHER,'active');
+ f.sql.prepare('INSERT INTO member_chat_blocks VALUES(?,?)').run(blocked,REWARD);
+ const link=f.sql.prepare('INSERT INTO partner_contract_enrollments VALUES(?,?)');
+ for (const child of [OTHER,old,waived,unpaid,refunded]) link.run(child,REWARD);
+ f.sql.prepare('INSERT INTO partner_org_roster VALUES(?,?,?,?,?)').run(REWARD,'alias-only',REWARD,'紙本稱呼','合成來源');
+ const order=f.sql.prepare('INSERT INTO orders(order_id,buyer_id,order_type,payment_status,gross_amount) VALUES(?,?,?,?,?)');
+ order.run('original',old,'tenant_annual_fee','paid',6300);
+ order.run('renewal',old,'tenant_renewal_fee','paid',6300);
+ order.run('waived',waived,'tenant_annual_fee','project_waived',0);
+ order.run('pending',unpaid,'tenant_annual_fee','pending_payment',6300);
+ order.run('refunded',refunded,'tenant_annual_fee','refunded',6300);
+ order.run('invite',paidInvite,'tenant_annual_fee','paid',6300);
+ order.run('self',REWARD,'tenant_annual_fee','paid',6300);
+ const read=view=>f.call('partner','/organization?view='+view,undefined,'reward');
+ const result=await read('referral');
+ assert.equal(result.http,200);
+ const org=result.organization;
+ assert.equal(org.root.paymentStatus,'paid');
+ assert.deepEqual(org.paymentCounts,{paid:1,unpaid:2,waived:1,unknown:1,directOnly:{paid:1,unpaid:1,waived:0}});
+ assert.equal(org.root.children.find(child=>child.number==='20200101001').paymentStatus,'paid');
+ assert.equal(org.root.children.find(child=>child.name==='紙本稱呼').paymentStatus,'unknown');
+ assert.doesNotMatch(JSON.stringify(result),/buyer_id|gross_amount|U[abcdef0-3]{32}/);
+ assert.deepEqual((await read('placement')).organization.paymentCounts,{paid:0,unpaid:0,waived:0,unknown:0,directOnly:{paid:0,unpaid:0,waived:0}});
 });
 
