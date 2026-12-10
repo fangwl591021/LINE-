@@ -494,8 +494,10 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const popupHeader = element('header','','carriage-header');
       const close = button(card?'×':'‹ 返回店面',()=>popup.close());
       const heading = element('h2',title);
-      if (card) popupHeader.append(heading,close);
-      else popupHeader.append(close,heading);
+      if (card) {
+        close.setAttribute('aria-label','關閉電子名片');
+        popupHeader.append(heading,close);
+      } else popupHeader.append(close,heading);
       const host = element('div','','carriage-popup-body');
       popup.append(popupHeader,host);
       popup.addEventListener('close',()=>{
@@ -531,7 +533,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
       const result = await catalog({shop:stop.shop.id},request.signal);
       if (!canRead()) return;
       const data = result.shop;
-      if (data?.id!==stop.shop.id || data.status!=="active") throw Error('這家店暫時無法走訪。');
+      if (data?.id!==stop.shop.id || data.status!=='active') throw Error('這家店暫時無法走訪。');
       shopTitle.textContent = data.name || stop.shop.name;
       const photo = storePhoto(data.image_url);
       body.replaceChildren();
