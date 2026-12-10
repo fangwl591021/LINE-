@@ -18,7 +18,9 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
   const n=(name,children=[])=>({name,children,hasChildren:children.length>0});
   const urls=[];
   await page.route('**/v1/partner-applications/**',route=>{
-   urls.push(new URL(route.request().url()));return route.fulfill({json:{success:true,organization:{reportedUpline:'上線甲',unplaced:['丙'],root:n('本人',[{...n('甲',[n('孫')]),rosterIndependent:true},{...n('乙'),status:'reported',number:'20261101003'}])}}});
+   const url=new URL(route.request().url());urls.push(url);
+   if(url.searchParams.get('view')==='placement') return route.fulfill({json:{success:true,organization:{root:n('本人')}}});
+   return route.fulfill({json:{success:true,organization:{reportedUpline:'上線甲',unplaced:['丙'],root:n('本人',[{...n('甲',[n('孫')]),number:'20261101001',rosterIndependent:true,originalReferrer:'原推薦甲',currentManager:'管理乙'},{...n('乙'),status:'reported',number:'20261101003'}])}}});
   });
   await page.locator('#member-organization-entry').click();
   const boxes=page.locator('dialog .org-person');
@@ -36,6 +38,15 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
   await page.waitForFunction(()=>document.querySelector('dialog .org-person strong')?.textContent==='本人');
   assert.equal(urls.at(-1).searchParams.get('depth'),'5');assert.equal(urls.at(-1).searchParams.has('target'),false);
   assert.equal(await page.getByRole('button',{name:'搜尋會員'}).isVisible(),false);
+  await page.getByText('推薦與歸屬',{exact:true}).click();
+  assert.equal(await page.getByText('原推薦人 原推薦甲',{exact:true}).isVisible(),true);
+  assert.equal(await page.getByText('管理歸屬 管理乙',{exact:true}).isVisible(),true);
+  await page.getByRole('button',{name:'安置圖'}).click();
+  await page.getByText('尚無安置紀錄',{exact:true}).waitFor();
+  assert.equal(urls.at(-1).searchParams.get('depth'),'5');
+  assert.equal(urls.at(-1).searchParams.get('view'),'placement');
+  await page.getByRole('button',{name:'直推圖'}).click();
+  await boxes.filter({hasText:'已獨立'}).waitFor();
   await page.getByText('關閉 ×').click();await page.locator('dialog').waitFor({state:'detached'});
   await page.evaluate(()=>window.ContractOrganization.render(document.querySelector('main'),{target:'fixture',depth:2}));
   assert.equal(urls.at(-1).pathname,'/v1/partner-applications/admin/organization');
@@ -71,6 +82,10 @@ test('手機會員入口與後台呈現同代並排、上下連線，可收合�
   await page.getByText('其他組織的會員',{exact:true}).waitFor({state:'visible'});
   assert.equal(urls.at(-1).searchParams.get('memberNumber'),second);
   assert.equal(urls.at(-1).searchParams.get('depth'),'5');
+  await page.getByRole('button',{name:'安置圖'}).click();
+  await page.getByText('尚無安置紀錄',{exact:true}).waitFor();
+  assert.equal(urls.at(-1).searchParams.get('memberNumber'),second);
+  assert.equal(urls.at(-1).searchParams.get('view'),'placement');
   await page.getByRole('button',{name:'回到我的組織圖'}).click();
   await page.locator('dialog .org-person').getByText('本人',{exact:true}).waitFor();
   assert.equal(urls.at(-1).searchParams.has('memberNumber'),false);

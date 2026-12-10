@@ -5,7 +5,7 @@
     if (className) el.className = className;
     return el;
   };
-  function branch(node, generation, legacy=false, openMember) {
+  function branch(node, generation, legacy, openMember, view) {
     const li = document.createElement('li');
     const card = document.createElement('div');
     card.className = 'org-person';
@@ -15,12 +15,22 @@
       card.append(label('span',node.independent && !legacy ? '專案獨立' : '已獨立','org-badge'));
     }
     if (legacy && node.side) card.append(label('small',node.side));
-    if (!legacy && generation) {
+    if (!legacy && generation && view==='placement') {
+      card.append(label('small',({left:'左位',right:'右位'})[node.placementSide]||'已安置'));
+    }
+    if (!legacy && generation && view==='referral') {
       if(node.status==='reported') {
         card.classList.add('org-reported');
         card.append(label('small',node.number?'名冊推薦・待核對':'圖上稱呼・身分待核'));
       } else if(node.status==='roster_confirmed') card.append(label('small','名冊推薦已確認'));
       else card.append(label('small',node.credited ? '推薦成交已認列' : '契約推薦已確認'));
+    }
+    if (!legacy && node.number && node.originalReferrer!==undefined) {
+      const details=label('details','','org-attribution');
+      details.append(label('summary','推薦與歸屬'),
+        label('div','原推薦人 '+(node.originalReferrer||'尚未確認')),
+        label('div','管理歸屬 '+(node.currentManager||'尚未登錄')));
+      card.append(details);
     }
     if (generation && node.number && openMember) {
       const open=label('button','查看組織圖');
@@ -32,7 +42,7 @@
     li.append(card);
     if (node.children.length) {
       const group = document.createElement('ul');
-      group.append(...node.children.map(child=>branch(child,generation+1,legacy,openMember)));
+      group.append(...node.children.map(child=>branch(child,generation+1,legacy,openMember,view)));
       const toggle = label('button','收合下線');
       toggle.type='button';
       toggle.setAttribute('aria-expanded','true');
@@ -46,10 +56,10 @@
     } else if (node.hasChildren) card.append(label('small','還有下一代'));
     return li;
   }
-  function draw(box,root,title,legacy=false,upline=null,openMember){
+  function draw(box,root,title,legacy=false,upline=null,openMember,view='referral'){
     const scroll=document.createElement('div');
     scroll.className='org-chart-scroll';scroll.tabIndex=0;scroll.setAttribute('aria-label',title+'，可左右捲動');
-    const tree=document.createElement('ul');tree.className='org-chart';const origin=branch(root,0,legacy,openMember);
+    const tree=document.createElement('ul');tree.className='org-chart';const origin=branch(root,0,legacy,openMember,view);
     if(upline){
       const sponsor=document.createElement('div');sponsor.className='org-upline';
       sponsor.append(label('small','名冊推薦人'),label('strong',upline),label('small','↓ 推薦'));
@@ -77,7 +87,7 @@
     if (!response.ok || !data.success) throw Error(data.error || '組織圖讀取失敗');
     return data;
   }
-  async function render(box, {target='',depth=3,memberNumber='',openMember,onLoaded}={}) {
+  async function render(box, {target='',depth=3,view='referral',memberNumber='',openMember,onLoaded}={}) {
     const request=Symbol();
     requests.set(box,request);
     const actor=window.liff?.getContext?.()?.userId;
@@ -85,14 +95,15 @@
     const current=()=>requests.get(box)===request && box.isConnected && token===window.liff?.getAccessToken?.() && actor===window.liff?.getContext?.()?.userId;
     box.replaceChildren(label('p','讀取組織中…'));
     try {
-      const params={depth:String(depth)};
+      const params={depth:String(depth),view};
       if (target) params.target=target;
       if (memberNumber) params.memberNumber=memberNumber;
       const data=await readOrganization(target?'admin/organization':'organization',params,token);
       if (!current()) return;
       const org=data.organization, root=org.root;
-      const title=root.hasChildren?'契約推薦組織':'目前沒有已確認的直推成員';
-      draw(box,root,title,false,org.reportedUpline,data.canBrowse===true?openMember:undefined);
+      const title=view==='placement' ? (root.hasChildren?'安置圖':'尚無安置紀錄') :
+        (root.hasChildren?'直推圖':'目前沒有已確認的直推成員');
+      draw(box,root,title,false,org.reportedUpline,data.canBrowse===true?openMember:undefined,view);
       onLoaded?.(data);
       const pending=n=>n.status==='reported'||n.children.some(pending);
       if(pending(root)) box.prepend(label('p','虛線卡片是名冊上的關係，尚未核對，不計入業績。可左右滑動查看同代成員。','org-caption'));
@@ -113,6 +124,19 @@
     const depthLabel=label('label','顯示代數 ');depthLabel.append(depth);
     const box=document.createElement('section'),refresh=label('button','重新查詢');refresh.type='button';
     const toolbar=document.createElement('div');toolbar.className='org-toolbar';toolbar.append(depthLabel,refresh);
+    const views=label('div','','org-view-switch');views.setAttribute('role','group');views.setAttribute('aria-label','組織圖類型');
+    const viewButtons=[['referral','直推圖'],['placement','安置圖']].map(([key,text])=>{
+      const button=label('button',text);button.type='button';
+      button.setAttribute('aria-pressed',String(key==='referral'));
+      button.onclick=()=>{
+        if(view===key) return;
+        view=key;
+        for(const option of viewButtons) option.setAttribute('aria-pressed',String(option===button));
+        load();
+      };
+      return button;
+    });
+    views.append(...viewButtons);
     const finder=document.createElement('form');finder.className='org-finder';finder.hidden=true;
     const query=document.createElement('input');
     query.type='search';query.maxLength=64;query.required=true;
@@ -120,17 +144,17 @@
     const submit=label('button','搜尋會員');submit.type='submit';finder.append(query,submit);
     const results=label('div','','org-finder-results');results.setAttribute('aria-live','polite');
     const back=label('button','回到我的組織圖');back.type='button';back.hidden=true;
-    dialog.append(head,finder,results,back,toolbar,box);document.body.append(dialog);
+    dialog.append(head,finder,results,back,views,toolbar,box);document.body.append(dialog);
 
     const actor=window.liff?.getContext?.()?.userId, token=window.liff?.getAccessToken?.(), page=window.currentPage;
     const sameSession=()=>actor===window.liff?.getContext?.()?.userId&&token===window.liff?.getAccessToken?.()&&page===window.currentPage;
-    let selected='',ownNumber='',lookup=0;
+    let selected='',ownNumber='',lookup=0,view='referral';
     const setTitle=title=>{
       heading.textContent=title;
       dialog.setAttribute('aria-label',title);
     };
     const load=()=>render(box,{
-      depth:depth.value,memberNumber:selected,openMember,
+      depth:depth.value,view,memberNumber:selected,openMember,
       onLoaded(data) {
         finder.hidden=data.canBrowse!==true;
         if (!selected) ownNumber=data.organization.root.number;

@@ -37,7 +37,7 @@ export async function searchContractOrganizationMembers(db, query) {
 
 // Contract claims establish shared edges. Corroborated full applications can
 // supplement the named referrer's own chart without confirming a deal.
-export async function contractOrganization(db, memberId, depth) {
+export async function contractOrganization(db, memberId, depth, view='referral') {
   const rows = (await db.prepare(`
     WITH RECURSIVE
     claims(child, parent) AS (
@@ -76,13 +76,27 @@ export async function contractOrganization(db, memberId, depth) {
           WHERE o.buyer_id IN (u.line_id,u.row_id) AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
             AND (o.recruiter_id NOT IN ('',p.line_id) OR d.recruiter_uid<>p.line_id))
     ),
+    placement AS (
+      SELECT u.line_id AS child,p.line_id AS parent,o.placement_side AS side,
+        row_number() OVER(PARTITION BY u.line_id ORDER BY
+          datetime(COALESCE(NULLIF(o.paid_at,''),o.created_at)) DESC,o.order_id DESC) AS seq
+      FROM orders o JOIN users u ON o.buyer_id IN (u.line_id,u.row_id)
+      JOIN users p ON o.placement_parent_id IN (p.line_id,p.row_id)
+      WHERE ?4='placement' AND o.payment_status='paid' AND o.order_type IN ('tenant_annual_fee','tenant_renewal_fee')
+        AND o.placement_parent_id<>'' AND u.line_id<>'' AND p.line_id<>'' AND u.line_id<>p.line_id
+        AND (SELECT count(*) FROM users b WHERE o.buyer_id IN (b.line_id,b.row_id))=1
+        AND (SELECT count(*) FROM users b WHERE o.placement_parent_id IN (b.line_id,b.row_id))=1
+        AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id IN (u.line_id,p.line_id))
+    ),
     visible(child,parent,verified,listed,application_confirmed) AS (
-      SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent),0 FROM edges e
+      SELECT e.child,e.parent,1,EXISTS(SELECT 1 FROM roster r WHERE r.node_key=e.child AND r.parent_key=e.parent),0 FROM edges e WHERE ?4='referral'
       UNION ALL
       SELECT r.node_key,r.parent_key,0,1,0 FROM roster r
-        WHERE r.parent_key NOT IN ('','@upline') AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
+        WHERE ?4='referral' AND r.parent_key NOT IN ('','@upline') AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=r.node_key)
       UNION ALL
-      SELECT a.child,a.parent,0,0,1 FROM paid_applications a
+      SELECT a.child,a.parent,0,0,1 FROM paid_applications a WHERE ?4='referral'
+      UNION ALL
+      SELECT p.child,p.parent,1,0,0 FROM placement p WHERE p.seq=1
     ),
     branch(uid,parent,level,path,verified,scoped,application_confirmed) AS (
       SELECT line_id,NULL,0,'|'||line_id||'|',1,0,0 FROM users WHERE line_id=?1
@@ -98,13 +112,28 @@ export async function contractOrganization(db, memberId, depth) {
         FROM roster r LEFT JOIN users p ON p.line_id=r.node_key
         WHERE r.parent_key='@upline' AND (SELECT count(*) FROM roster WHERE parent_key='@upline')=1 AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid AND c.parent<>r.node_key)) END AS reported_upline,
       COALESCE(u.name,r.alias) AS name,u.member_number,u.crm_project_independent_at,
+      (SELECT p.side FROM placement p WHERE p.child=b.uid AND p.parent=b.parent AND p.seq=1) AS placement_side,
+      (SELECT ref.name FROM users ref WHERE ref.line_id=COALESCE(
+        (SELECT COALESCE(NULLIF(s.recruiter_uid,''),d.recruiter_uid) FROM partner_bonus_deal_confirmations d
+          JOIN orders o ON o.order_id=d.order_id AND o.order_type='tenant_annual_fee' AND o.payment_status='paid'
+          LEFT JOIN partner_bonus_order_snapshots s ON s.order_id=d.order_id
+          WHERE d.buyer_uid=u.line_id AND (s.order_id IS NOT NULL OR d.deal_type='manual_roster_receipt')
+          ORDER BY d.confirmed_at,d.order_id LIMIT 1),
+        (SELECT e.parent FROM edges e WHERE e.child=u.line_id),
+        (SELECT a.parent FROM paid_applications a WHERE a.child=u.line_id),
+        CASE WHEN r.parent_key<>'@upline' AND instr(r.source_ref,'；名冊推薦關係已確認：')>0
+          AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.child=b.uid) THEN r.parent_key END
+      )) AS original_referrer,
+      (SELECT m.name FROM partner_attribution_events a LEFT JOIN users m ON m.line_id=a.manager_uid
+        WHERE a.target_uid=u.line_id AND datetime(a.effective_at)<=datetime('now') AND datetime(a.verified_at)<=datetime('now')
+        ORDER BY a.effective_at DESC,a.verified_at DESC,a.id DESC LIMIT 1) AS current_manager,
       EXISTS(SELECT 1 FROM partner_org_roster n WHERE n.node_key=u.line_id
         AND instr(n.source_ref,'；名冊獨立已確認：')>0) AS roster_independent,
       EXISTS(SELECT 1 FROM partner_bonus_deal_confirmations d WHERE d.buyer_uid=b.uid AND d.recruiter_uid=b.parent) AS credited,
       EXISTS(SELECT 1 FROM visible e
         WHERE e.parent=b.uid AND (NOT b.scoped OR e.listed) AND instr(b.path,'|'||e.child||'|')=0) AS has_children
     FROM branch b LEFT JOIN users u ON u.line_id=b.uid LEFT JOIN roster r ON r.node_key=b.uid WHERE u.line_id IS NOT NULL OR length(r.alias)>0 ORDER BY b.level,u.member_number,b.uid
-  `).bind(memberId,depth,MAX_NODES+1).all()).results;
+  `).bind(memberId,depth,MAX_NODES+1,view).all()).results;
   if (!rows.length) throw new ShopError('查不到這位會員',404);
   const limited = rows.length > MAX_NODES;
   const byId = new Map();
@@ -112,12 +141,14 @@ export async function contractOrganization(db, memberId, depth) {
     const node = {name:row.name || '會員',number:row.member_number || '',independent:Boolean(row.crm_project_independent_at),
       rosterIndependent:Boolean(row.roster_independent),
       status:row.verified ? 'verified' : row.roster_confirmed ? 'roster_confirmed' : 'reported',
-      credited:Boolean(row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[]};
+      credited:Boolean(view==='referral' && row.verified && row.credited),hasChildren:Boolean(row.has_children),children:[],
+      placementSide:['left','right'].includes(row.placement_side) ? row.placement_side : '',
+      originalReferrer:row.original_referrer || '',currentManager:row.current_manager || ''};
     byId.set(row.uid,node);
     if (row.parent) byId.get(row.parent)?.children.push(node);
   }
-  const unplaced=(await db.prepare(`SELECT coalesce(u.name,r.alias) AS name FROM partner_org_roster r
+  const unplaced=view==='placement' ? [] : (await db.prepare(`SELECT coalesce(u.name,r.alias) AS name FROM partner_org_roster r
     LEFT JOIN users u ON r.node_key=u.line_id WHERE r.root_uid=? AND r.parent_key='' ORDER BY name LIMIT 240`).bind(memberId).all()).results.map(r=>r.name).filter(Boolean);
-  return {root:byId.get(memberId),limited,depth,unplaced,reportedUpline:rows[0].reported_upline||null};
+  return {root:byId.get(memberId),limited,depth,unplaced,reportedUpline:view==='referral' ? rows[0].reported_upline||null : null};
 }
 
