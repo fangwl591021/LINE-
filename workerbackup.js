@@ -10109,6 +10109,33 @@ const D1ReadModule = {
       addProfile(profile);
     });
 
+    if (payload.includeSignedPartnerReferral === true && payload.authenticatedRole === 'admin' && merged.length) {
+      try {
+        const profiles = new Map(merged.map(profile => [profile.userId, profile]));
+        const declarations = await this.all(env, `
+          WITH signed AS (
+            SELECT a.owner_uid, a.id, a.signed_at, COALESCE(r.decision,'pending') AS status,
+              trim(json_extract(a.snapshot_json,'$.fields.performance_owner_name')) AS name,
+              trim(json_extract(a.snapshot_json,'$.fields.performance_owner_member_number')) AS number
+            FROM partner_applications a LEFT JOIN partner_application_reviews r ON r.application_id=a.id
+            WHERE a.owner_uid IN (SELECT value FROM json_each(?)) AND r.decision IS NOT 'rejected'
+              AND CASE WHEN json_valid(a.snapshot_json) THEN json_extract(a.snapshot_json,'$.attribution_mode') END='applicant_performance_v1'
+          ), ranked AS (
+            SELECT *, row_number() OVER (PARTITION BY owner_uid ORDER BY signed_at DESC,id DESC) AS position
+            FROM signed WHERE name<>'' AND length(number) BETWEEN 11 AND 20 AND number NOT GLOB '*[^0-9]*'
+          ) SELECT r.owner_uid,r.status,r.name,r.number,
+            EXISTS(SELECT 1 FROM ranked s WHERE s.owner_uid=r.owner_uid AND s.number<>r.number) AS conflicting
+          FROM ranked r WHERE r.position=1`, [JSON.stringify([...profiles.keys()])]);
+        for (const row of declarations) {
+          profiles.get(row.owner_uid).signedPartnerReferral = row.conflicting
+            ? { status: 'conflict' }
+            : { name: row.name, number: row.number, status: row.status };
+        }
+      } catch (_) {
+        console.warn('CRM signed partner referral read unavailable');
+      }
+    }
+
     return { success: true, data: merged };
   },
 

@@ -294,6 +294,9 @@
       color: #94a3b8;
       font-weight: 600;
     }
+    .crm-signed-referral {
+      overflow-wrap: anywhere;
+    }
     .crm-detail-value {
       color: #1e293b;
       font-weight: 500;
@@ -2777,6 +2780,13 @@
       return findAdminUser(readPlacementParentId(user)) || null;
     }
 
+    function signedPartnerReferralRow(referral) {
+      if (!referral) return '';
+      const text = referral.status === 'conflict' ? '推薦資料有衝突，待核對' :
+        `${referral.name}（${referral.number}）・${referral.status === 'accepted' ? '已審核' : '已簽待審'}`;
+      return `<div class="crm-sub-text crm-signed-referral"><span class="crm-detail-label">共創簽署</span><br>${escapeHTML(text)}</div>`;
+    }
+
     function getDirectDownlineCount(user = {}) {
       const id = normalizeLineId(getUserId(user));
       if (!id) return 0;
@@ -2795,7 +2805,7 @@
       const count = Math.min(2, Number(user.qualificationCount || user.qualifiedCount || 0) || (left ? 1 : 0) + (right ? 1 : 0));
       return {
         count,
-        text: user.projectIndependentAt ? '專案獨立' : isUserIndependent(user) ? '2/2 已獨立' : `${count}/2`,
+        text: user.projectIndependentAt ? '專案獨立' : isUserIndependent(user) ? '2/2 已獨立' : `左右位 ${count}/2`,
         left,
         right
       };
@@ -3166,7 +3176,7 @@
       const tbody = document.getElementById('users-table-body');
       tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-400">載入中...</td></tr>';
       const [usersRes, cardsRes, ordersRes] = await Promise.all([
-        fetchAPI('getAllUsers', {}, { silent: true, omitDefaultUserId: true }),
+        fetchAPI('getAllUsers', { includeSignedPartnerReferral: true }, { silent: true, omitDefaultUserId: true }),
         fetchAPI('getCardContacts', {}, { silent: true, omitDefaultUserId: true }),
         fetchAPI('mlmListOrders', { orderType: 'tenant_annual_fee', page: 1, pageSize: 100, status: 'all' }, { silent: true })
       ]);
@@ -3181,7 +3191,7 @@
         if (orders.length) allBonusOrdersData = orders.map(normalizeBonusOrder);
         const sync = await registerBoundCardUsers(users, cards);
         if (sync.created > 0) {
-          const refreshedUsers = await fetchAPI('getAllUsers', {}, { silent: true, omitDefaultUserId: true });
+          const refreshedUsers = await fetchAPI('getAllUsers', { includeSignedPartnerReferral: true }, { silent: true, omitDefaultUserId: true });
           const refreshedList = normalizeApiList(refreshedUsers, ['members']);
           if (refreshedList.length) users = refreshedList;
           showToast(`已補註冊 ${sync.created} 位已綁名片用戶`);
@@ -3331,6 +3341,7 @@
           <td>
             <div class="crm-detail-list">
               <div class="crm-detail-row"><span class="crm-detail-label">推薦</span><span class="crm-detail-value">${escapeHTML(sponsor?.name || readSponsorId(u) || '-')}</span></div>
+              ${signedPartnerReferralRow(u.signedPartnerReferral)}
               <div class="crm-detail-row"><span class="crm-detail-label">安置</span><span class="crm-detail-value">${escapeHTML(placement?.name || readPlacementParentId(u) || '-')}${readPlacementSide(u) ? ' / ' + escapeHTML(readPlacementSide(u)) : ''}</span></div>
             </div>
           </td>
@@ -3502,7 +3513,7 @@
       }
 
       try {
-        const usersRes = await fetchAPI('getAllUsers', {}, { silent: auto, omitDefaultUserId: true });
+        const usersRes = await fetchAPI('getAllUsers', { includeSignedPartnerReferral: true }, { silent: auto, omitDefaultUserId: true });
         const cardsRes = await fetchAPI('getCardContacts', {}, { silent: auto, omitDefaultUserId: true });
         const users = normalizeApiList(usersRes, ['members']);
         const cards = normalizeApiList(cardsRes, ['contacts']);
@@ -3549,7 +3560,7 @@
         }
 
         if (!auto || ok > 0) showToast(`已綁名片同步完成：成功 ${ok} 筆${fail ? `，失敗 ${fail} 筆` : ''}`, !!fail);
-        const refreshedUsers = await fetchAPI('getAllUsers', {}, { silent: auto, omitDefaultUserId: true });
+        const refreshedUsers = await fetchAPI('getAllUsers', { includeSignedPartnerReferral: true }, { silent: auto, omitDefaultUserId: true });
         const refreshedList = normalizeApiList(refreshedUsers, ['members']);
         if (refreshedList.length || refreshedUsers) {
           allUsersData = refreshedList;
