@@ -13,13 +13,21 @@ export async function editCardSideImage(source, label, {allowReplace=false}={}) 
   if(allowReplace)dialog.querySelector('[data-save]').textContent='確認裁切並儲存';
   document.body.appendChild(dialog);dialog.showModal();
   return new Promise(resolve=>{
-    let cropper=null,url='',closed=false,busy=false,generation=0;
+    let cropper=null,url='',closed=false,busy=false,generation=0,sourceRequest;
     const img=dialog.querySelector('[data-source]'),error=dialog.querySelector('[data-error]');
-    const controls=disabled=>dialog.querySelectorAll('button,input').forEach(el=>el.disabled=el.hasAttribute('data-cancel')?false:disabled);
-    const finish=result=>{if(closed)return;closed=true;generation++;cropper?.destroy();if(url)URL.revokeObjectURL(url);dialog.close();dialog.remove();resolve(result);};
-    async function load(file){
+    const controls=disabled=>dialog.querySelectorAll('[data-save],[data-reset],[data-rotate]').forEach(el=>el.disabled=disabled);
+    const finish=result=>{if(closed)return;closed=true;generation++;sourceRequest?.abort();cropper?.destroy();if(url)URL.revokeObjectURL(url);dialog.close();dialog.remove();resolve(result);};
+    async function load(input){
+      sourceRequest?.abort();
+      const controller=new AbortController();
+      sourceRequest=controller;
+      const timeout=setTimeout(()=>controller.abort(),15000);
       const current=++generation;busy=true;controls(true);error.textContent='';
+      cropper?.destroy();cropper=null;
+      if(url){URL.revokeObjectURL(url);url='';}
+      img.removeAttribute('src');
       try{
+        const file=typeof input==='function'?await input(controller.signal):input;
         if(!file?.type?.startsWith('image/')||file.size>15*1024*1024)throw new Error('請選擇 15 MB 以內的圖片');
         // Bake camera orientation into pixels once; Cropper must not reapply EXIF.
         const bitmap=await createImageBitmap(file);
@@ -27,26 +35,32 @@ export async function editCardSideImage(source, label, {allowReplace=false}={}) 
         try{const c=document.createElement('canvas'),scale=Math.min(1,2200/Math.max(bitmap.width,bitmap.height));c.width=Math.round(bitmap.width*scale);c.height=Math.round(bitmap.height*scale);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);normalized=await new Promise(r=>c.toBlob(r,'image/png'));}finally{bitmap.close?.();}
         if(closed||current!==generation)return;
         if(!normalized)throw new Error('無法讀取圖片');
-        cropper?.destroy();cropper=null;if(url)URL.revokeObjectURL(url);
         url=URL.createObjectURL(normalized);img.src=url;
         cropper=new window.Cropper(img,{viewMode:1,dragMode:'crop',autoCropArea:1,aspectRatio:NaN,background:false,checkOrientation:false,rotatable:true,zoomable:false,toggleDragModeOnDblclick:false,
           ready(){if(closed||current!==generation)return;busy=false;controls(false);}});
-      }catch(e){if(!closed){busy=false;controls(false);error.textContent=e.message||'圖片讀取失敗';}}
+      }catch(e){
+        if(!closed&&current===generation){
+          busy=false;
+          error.textContent=allowReplace?'無法載入圖片，請重新上傳完整原照':e.message||'圖片讀取失敗';
+        }
+      }finally{clearTimeout(timeout);}
     }
     dialog.querySelector('[data-cancel]').onclick=()=>finish(null);
     dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
     dialog.querySelector('[data-rotate]').onclick=()=>cropper?.rotate(90);
     dialog.querySelector('[data-reset]').onclick=()=>cropper?.reset();
-    const replace=dialog.querySelector('[data-replace]');if(replace)replace.onchange=()=>{const file=replace.files?.[0];replace.value='';if(file&&!busy)load(file);};
+    const replace=dialog.querySelector('[data-replace]');
+    if(replace)replace.onchange=()=>{const file=replace.files?.[0];replace.value='';if(file)load(file);};
     dialog.querySelector('[data-save]').onclick=async()=>{
-      if(busy||!cropper)return;busy=true;controls(true);error.textContent='';
+      if(busy||!cropper)return;busy=true;controls(true);if(replace)replace.disabled=true;error.textContent='';
       try{
         const canvas=cropper.getCroppedCanvas({maxWidth:1600,maxHeight:1600,imageSmoothingEnabled:true,imageSmoothingQuality:'high',fillColor:'#ffffff'});
         if(!canvas||canvas.width<40||canvas.height<40)throw new Error('裁切範圍太小，請重新調整');
         const blob=await new Promise(r=>canvas.toBlob(r,'image/webp',.92));
         if(!blob)throw new Error('無法產生裁切圖片');
-        finish(new File([blob],'card-side.webp',{type:'image/webp'}));
-      }catch(e){busy=false;controls(false);error.textContent=e.message||'裁切失敗';}
+        const extension=blob.type==='image/webp'?'webp':'png';
+        finish(new File([blob],'card-side.'+extension,{type:blob.type}));
+      }catch(e){busy=false;controls(false);if(replace)replace.disabled=false;error.textContent=e.message||'裁切失敗';}
     };
     load(source);
   });

@@ -10,7 +10,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
 const front='https://example.com/front.jpg',back='https://example.com/back.jpg';
 function runtime(){
   const notices=[],calls=[];
-  const ctx=vm.createContext({...sides,URL,console,structuredClone,crypto,AbortSignal,setTimeout(){},
+  const ctx=vm.createContext({...sides,URL,URLSearchParams,console,structuredClone,crypto,AbortSignal,setTimeout(){},
     document:{getElementById(){return null},querySelector(){return null},querySelectorAll(){return []}},
     window:{currentUserProfile:{userId:'ACTOR'},canEditCardRecord:()=>true,buildRecognizedCardButtons:()=>[],showToast:m=>notices.push(m)},
     FileReader:class {readAsDataURL(){this.result='data:image/png;base64,dGVzdA==';this.onload()}},
@@ -191,6 +191,63 @@ test('image-only repair updates same ID with no OCR/contact or identity edits; c
     assert.deepEqual(Object.keys(payload.data),['自訂名片設定']);
     const saved=JSON.parse(payload.data['自訂名片設定']);assert.deepEqual(saved.buttons,cfg.buttons);assert.equal(saved.layoutStyle,'portrait');assert.equal(saved.collectionImages.back,back);
   }
+});
+test('repair retries a CORS-blocked image using a private request for the same record and side',async()=>{
+  for(const cancel of [false,true]){
+    const h=runtime(),reads=[],rowId='ORIGINAL+/=',token='FIXTURE_LINE_ACCESS_TOKEN';
+    const current={rowId,姓名:'原姓名',customConfig:JSON.stringify({collectionImages:{front,back}})};
+    h.ctx.window.currentCard=current;
+    h.ctx.window.Config={API_URL:'https://worker.example.test'};
+    h.ctx.window.liff={getAccessToken:()=>token};
+    h.ctx.File=File;
+    h.ctx.fetch=async(input,options={})=>{
+      const url=new URL(input);
+      reads.push({url,headers:new Headers(options.headers)});
+      if(url.href===back)throw new TypeError('Failed to fetch (CORS)');
+      return new Response(new Blob(['stored image'],{type:'image/jpeg'}));
+    };
+    let editor;
+    h.ctx.editCardSideImage=async(loadSource,label,options)=>{
+      editor={label,allowReplace:options?.allowReplace,readType:typeof loadSource};
+      const file=await loadSource(new AbortController().signal);
+      editor.type=file.type;editor.image=await file.text();
+      return cancel?null:new File(['cropped image'],'fixture.webp',{type:'image/webp'});
+    };
+    await h.ctx.window.repairCollectedCardSide('back');
+    assert.deepEqual(editor,{label:'背面',allowReplace:true,readType:'function',type:'image/jpeg',image:'stored image'});
+    assert.equal(reads.length,2);
+    assert.equal(reads[0].url.href,back);
+    assert.equal(reads[0].headers.has('authorization'),false);
+    assert.equal(reads[1].url.origin,'https://worker.example.test');
+    assert.equal(reads[1].url.pathname,'/v1/collection-card-image');
+    assert.deepEqual(Object.fromEntries(reads[1].url.searchParams),{rowId,side:'back'});
+    assert.equal(reads[1].headers.get('authorization'),'Bearer '+token);
+    assert.deepEqual(h.calls.map(call=>call.action),cancel?[]:['uploadImageToR2','updateCard']);
+    if(!cancel){
+      assert.equal(h.calls[1].payload.rowId,rowId);
+      assert.deepEqual(Object.keys(h.calls[1].payload.data),['自訂名片設定']);
+    }
+  }
+});
+test('an account change during a blocked image read prevents the private fallback',async()=>{
+  const h=runtime(),reads=[];
+  h.ctx.window.currentCard={rowId:'ORIGINAL',customConfig:JSON.stringify({collectionImages:{front,back}})};
+  h.ctx.window.Config={API_URL:'https://worker.example.test'};
+  h.ctx.window.liff={getAccessToken:()=>h.ctx.window.currentUserProfile.userId};
+  h.ctx.fetch=async(input)=>{
+    reads.push(String(input));
+    h.ctx.window.currentUserProfile.userId='OTHER';
+    throw new TypeError('Failed to fetch (CORS)');
+  };
+  let imageError;
+  h.ctx.editCardSideImage=async(loadSource)=>{
+    try{await loadSource(new AbortController().signal);}catch(error){imageError=error;}
+    return null;
+  };
+  await h.ctx.window.repairCollectedCardSide('front');
+  assert.ok(imageError);
+  assert.deepEqual(reads,[front]);
+  assert.deepEqual(h.calls,[]);
 });
 test('image repair rechecks actor after editor and after upload',async()=>{
   for(const stage of ['editor','upload']){

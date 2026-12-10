@@ -4,6 +4,7 @@ import { CardFateTagAnalysisModule } from './worker/card-fate-tag-analysis.mjs';
 import { CardUploaderMatchModule } from './worker/card-uploader-match.mjs';
 import { ExchangeZoneCouponModule } from './worker/exchange-zone-coupon.mjs';
 import { createCardImageJob, saveCardImageResult } from './worker/a-kaffit-card-image-processing.mjs';
+import { findOwnedCollectionImageCard, readCollectionCardImage } from './worker/collection-card-image.mjs';
 import { recognizeAkaffitBusinessCard } from './worker/a-kaffit-card-recognize.mjs';
 import { MatchInterestModule } from './worker/match-interest.mjs';
 import { handleStoreShop } from './worker/store-shop.mjs';
@@ -58,17 +59,17 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
 }
 
-async function lineUserId(request, payload, env) {
+async function lineUserId(request, payload, env, {useCache = true} = {}) {
   const token = text(payload.lineAccessToken || request.headers.get('Authorization')?.replace(/^Bearer\s+/i, ''));
   if (!token) return '';
   const cacheKey = `AUTH_${token.slice(0, 30)}`;
-  const cached = env.ACTMASTER_KV ? text(await env.ACTMASTER_KV.get(cacheKey).catch(() => '')) : '';
+  const cached = useCache && env.ACTMASTER_KV ? text(await env.ACTMASTER_KV.get(cacheKey).catch(() => '')) : '';
   if (cached) return cached;
   const response = await fetch('https://api.line.me/v2/profile', { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) return '';
   const profile = await response.json();
   const userId = text(profile.userId);
-  if (userId && env.ACTMASTER_KV) await env.ACTMASTER_KV.put(cacheKey, userId, { expirationTtl: 3600 });
+  if (userId && useCache && env.ACTMASTER_KV) await env.ACTMASTER_KV.put(cacheKey, userId, { expirationTtl: 3600 });
   return userId;
 }
 
@@ -410,8 +411,35 @@ async function handleAkaffitCardImageRoute(request, env) {
   return null;
 }
 
+async function handleCollectionCardImage(request, env, url) {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization'
+    } });
+  }
+  if (request.method !== 'GET') return json({ success: false }, 405);
+  try {
+    const userId = await lineUserId(request, {}, env, { useCache: false });
+    if (!userId) return json({ success: false, error: '請先使用 LINE 登入' }, 403);
+    const rowId = text(url.searchParams.get('rowId'));
+    const side = url.searchParams.get('side');
+    if (!rowId || rowId.length > 160 || !['front', 'back'].includes(side)) return json({ success: false }, 400);
+    const card = await findOwnedCollectionImageCard(env.ACTMASTER_DB, rowId, userId);
+    const image = await readCollectionCardImage(env, card, side, env.R2_PUBLIC_URL || env.R2_WORKER_URL);
+    return image || json({ success: false, error: '找不到可編輯的名片圖片' }, 404);
+  } catch {
+    return json({ success: false, error: '讀取名片圖片失敗' }, 500);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
+    const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === '/v1/collection-card-image') {
+      return handleCollectionCardImage(request, env, requestUrl);
+    }
     const shortInviteResponse = await handleBrandedInviteLink(request, env, userId => verifiedFriendReferralNetwork(env, userId));
     if (shortInviteResponse) return shortInviteResponse;
     const brandedShopResponse = await handleBrandedStorePage(request, env);

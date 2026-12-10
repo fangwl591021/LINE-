@@ -1,5 +1,5 @@
 import { cropByVisionLocalization, normalizedVisionLocalization } from './a-kaffit-vision-v3-crop.js?v=4.0';
-import {editCardSideImage} from './card-side-crop-editor.mjs';
+import {editCardSideImage} from './card-side-crop-editor.mjs?v=2';
 import {createCardImageArchive} from './card-image-archive.mjs';
 import {cardConfig,collectionImages,mergeReviewedFields,withCollectionImages,replaceCollectionImage} from './card-collection-sides.mjs?v=4.0';
 
@@ -536,17 +536,36 @@ window.repairCollectedCardSide=async function(side){
   if(scanState.busy||!['front','back'].includes(side))return;
   if(!card||!window.canEditCardRecord?.(card)){window.showToast?.('沒有編輯此名片的權限',true);return;}
   const url=collectionImages(card)[side];if(!url)return;
+  const rowId=card.rowId||card.row_id;
   finishScan();const state=scanState={existing:structuredClone(card),actorId:String(window.currentUserProfile?.userId||''),busy:true};
+  const loadSource=async signal=>{
+    let image;
+    try {
+      const response=await fetch(url,{signal});
+      if(response.ok)image=await response.blob();
+    } catch { /* Legacy images can display in an img element but refuse cross-origin fetch. */ }
+    if(signal?.aborted || !actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
+    if(image?.type?.startsWith('image/'))return image;
+    const token=getLineToken();
+    if(rowId&&token){
+      const query=new URLSearchParams({rowId,side});
+      const response=await fetch(workerApiUrl('/v1/collection-card-image?'+query),{
+        headers:{authorization:'Bearer '+token},signal
+      });
+      if(response.ok){
+        const stored=await response.blob();
+        if(!signal?.aborted && actorStillMatches(state))return stored;
+      }
+    }
+    throw new Error('無法讀取原圖，請重新上傳完整原照');
+  };
   try{
-    const response=await fetch(url,{signal:AbortSignal.timeout(30000)});if(!response.ok)throw new Error('無法讀取名片圖片，請稍後再試');
-    const blob=await response.blob();
-    if(!actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
-    const file=await editCardSideImage(new File([blob],'card-image',{type:blob.type}),side==='front'?'正面':'背面',{allowReplace:true});
+    const file=await editCardSideImage(loadSource,side==='front'?'正面':'背面',{allowReplace:true});
     if(!file)return;
     if(!actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
     const savedUrl=await uploadFinalCrop(file);
     if(!actorStillMatches(state))throw new Error('登入或名片權限已變更，請重新開啟');
-    const rowId=card.rowId||card.row_id,data=replaceCollectionImage(state.existing,side,savedUrl);
+    const data=replaceCollectionImage(state.existing,side,savedUrl);
     const result=await window.fetchAPI('updateCard',{rowId,data},true);
     if(!result||result.error||result.success===false)throw new Error(result?.error||'圖片儲存失敗');
     if(!actorStillMatches(state))return;
