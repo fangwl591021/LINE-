@@ -110,8 +110,10 @@
     const isCurrent=()=>sequence===walletOpenSequence&&window.currentPage==='home'&&
       window.currentUserProfile?.userId===owner&&loggedIn()&&window.liff.getAccessToken?.()===token;
     try{
-      const [wallet]=await Promise.all([import('./store-wallet-popup.js?v=5'),ensureWalletStyle()]);
-      if(isCurrent())wallet.openStoreWalletPopup({isCurrent});
+      const [wallet,reels]=await Promise.all([
+        import('./store-wallet-popup.js?v=6'),import('./home-point-reels.js?v=3').catch(()=>null),ensureWalletStyle()
+      ]);
+      if(isCurrent())wallet.openStoreWalletPopup({isCurrent,createBalanceAnimation:reels?.createPointBalanceAnimation});
     }catch(error){
       if(isCurrent())window.showToast?.('QR 載入失敗，請重新點選',true);
     }

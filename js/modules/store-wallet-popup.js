@@ -92,14 +92,18 @@ export function mountStoreWalletCard(root,{isCurrent=()=>true,onInvalid=()=>{}}=
   return clear;
 }
 
-export function openStoreWalletPopup({isCurrent=()=>true,standalone=false}={}) {
+export function openStoreWalletPopup({isCurrent=()=>true,standalone=false,createBalanceAnimation}={}) {
   if(activeDialog?.open){activeDialog.querySelector('[data-close]').focus();return;}
   const owner=window.currentUserProfile?.userId;
   const opener=document.activeElement;
   const modal=document.createElement('dialog');
   modal.className='store-wallet-popup';
   modal.setAttribute('aria-labelledby','store-wallet-popup-title');
-  modal.innerHTML='<button type="button" data-close aria-label="關閉點數視窗">×</button><h2 id="store-wallet-popup-title">我的共用點數</h2><div data-qr role="img" aria-label="本人點數 QR 碼" hidden></div><p data-balance aria-live="polite">更新點數中…</p><p data-status role="status">正在準備本人 QR 碼</p><button type="button" data-retry hidden>重新讀取</button>';
+  const balanceText='<p data-balance aria-live="polite">更新點數中…</p>';
+  const balanceMarkup=createBalanceAnimation ?
+    '<div class="home-point-balance store-wallet-balance-motion">'+balanceText+'<span class="home-point-reels" aria-hidden="true" hidden></span></div>' :
+    balanceText;
+  modal.innerHTML='<button type="button" data-close aria-label="關閉點數視窗">×</button><h2 id="store-wallet-popup-title">我的共用點數</h2><div data-qr role="img" aria-label="本人點數 QR 碼" hidden></div>'+balanceMarkup+'<p data-status role="status">正在準備本人 QR 碼</p><button type="button" data-retry hidden>重新讀取</button>';
   document.body.append(modal);
   activeDialog=modal;
   let revision=0,closed=false,timer,timeout;
@@ -108,9 +112,11 @@ export function openStoreWalletPopup({isCurrent=()=>true,standalone=false}={}) {
   const status=modal.querySelector('[data-status]');
   const retry=modal.querySelector('[data-retry]');
   const current=()=>!closed&&modal.open&&isCurrent()&&owner===window.currentUserProfile?.userId;
+  const animation=createBalanceAnimation?.(balance,current);
   function cleanup(){
     if(closed)return;
     closed=true;++revision;clearInterval(timer);clearTimeout(timeout);
+    animation?.dispose();
     qrBox.replaceChildren();balance.textContent='';
     modal.remove();if(activeDialog===modal)activeDialog=null;
     if(isCurrent()&&opener?.isConnected)opener.focus();
@@ -127,6 +133,7 @@ export function openStoreWalletPopup({isCurrent=()=>true,standalone=false}={}) {
   async function refresh(){
     if(!current())return;
     const ticket=++revision;
+    animation?.stop();
     qrBox.replaceChildren();qrBox.hidden=true;retry.hidden=true;
     balance.textContent='更新點數中…';status.textContent='正在讀取本人點數與 QR 碼';
     let showedCache=false,freshReceived=false;
@@ -157,7 +164,9 @@ export function openStoreWalletPopup({isCurrent=()=>true,standalone=false}={}) {
         // Give the QR a painted frame before displaying even an immediately resolved balance.
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         if(!current()||ticket!==revision||(preview&&freshReceived))return;
-        balance.textContent=Number(data.balance).toLocaleString('zh-TW')+' 點';
+        const amount=Number(data.balance).toLocaleString('zh-TW');
+        balance.textContent=amount+' 點';
+        if(!preview)animation?.play(amount,'點');
         status.textContent=preview?'上次確認點數；正在更新最新總點數…':'請店家掃描此 QR 碼';
       };
       const cached=recentWallet(owner);

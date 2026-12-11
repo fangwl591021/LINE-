@@ -146,6 +146,12 @@ body.home-page:not(.business-home-v2-active) #home-profile-card [data-home-top-a
 .home-point-balance {display:block;position:relative}
 .home-point-reels[hidden] {display:none}
 body.home-page:not(.business-home-v2-active) [data-home-top-action="points"]:not([data-card-page-override]) .home-point-balance.is-reeling #home-profile-points {opacity:0}
+.store-wallet-balance-motion {display:flow-root}
+.store-wallet-balance-motion.is-reeling [data-balance] {opacity:0}
+.store-wallet-balance-motion .home-point-reels {color:#16345a}
+.home-point-reel-unit {margin-inline-start:.18em}
+.store-wallet-balance-motion .home-point-coins {inset:0;overflow:hidden}
+.store-wallet-balance-motion .home-point-coin {left:calc(50% - 6px);top:calc(74% - 6px)}
 .home-point-reels:not([hidden]) {
   position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   gap:.035em;white-space:nowrap;pointer-events:none;color:#fff3d0;
@@ -184,6 +190,7 @@ body.home-page:not(.business-home-v2-active) [data-home-top-action="points"]:not
 }
 @media (prefers-reduced-motion:reduce) {
   .home-point-reels:not([hidden]),.home-point-coins {display:none}
+  .store-wallet-balance-motion.is-reeling [data-balance] {opacity:1}
   body.home-page:not(.business-home-v2-active) [data-home-top-action="points"]:not([data-card-page-override]) .home-point-balance.is-reeling #home-profile-points {opacity:1}
 }
 body.home-page:not(.business-home-v2-active) #home-profile-card .home-wallet-shortcut {
