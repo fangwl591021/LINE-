@@ -7,6 +7,8 @@ import {findMemberReferrer} from './member-number.mjs';
 import {annualOrderCollisionSql,annualOrderCollisionMessage,searchAnnualOrderBuyers} from './annual-order-buyers.mjs';
 import {PARTNER_POLICY_11510,PARTNER_TEMPLATE_11510,PARTNER_POLICY_CUTOVER,createPartnerPolicy11510} from './partner-policy-11510.mjs';
 import {handlePartnerSettlement11510,readPartnerSettlement11510} from './partner-settlement-11510.mjs';
+import {readBonusReport} from './bonus-report.mjs';
+import {readCommissionLedger} from './commission-ledger.mjs';
 
 export const PARTNER_POLICY_VERSION='cocreator-2026-10-25-v2';
 const BASE='/v1/partner-contracts',UID=/^U[0-9a-f]{32}$/i,UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -428,6 +430,14 @@ export async function handlePartnerContracts(request,env,profileMapper,fetcher=f
    const number=url.searchParams.get('memberNumber');if(!/^\d{11,20}$/.test(number||''))fail('會員編號格式不正確');
    let found;try{found=await findMemberReferrer(db,number);}catch(e){fail(e.message,409);}
    return reply({success:true,member:{userId:found.userId,name:found.name,memberNumber:found.memberNumber}});
+  }
+  if(request.method==='GET'&&route==='/bonus-report'){
+   if([...url.searchParams.keys()].some(k=>!['mode','basis','page','q','month','status','member'].includes(k)))fail('查詢條件不正確');
+   return reply(await readBonusReport(db,url.searchParams));
+  }
+  if(request.method==='GET'&&route==='/commission-ledger'){
+   if([...url.searchParams.keys()].some(k=>!['mode','page','q','month','member'].includes(k)))fail('查詢條件不正確');
+   return reply(await readCommissionLedger(db,url.searchParams));
   }
   if(request.method==='GET'&&route==='/settlement'){
    if([...url.searchParams.keys()].some(k=>k!=='target')||url.searchParams.getAll('target').length!==1)fail('請選擇一位 CRM 會員');
