@@ -14,9 +14,9 @@ function fixture(t){
  f.sql.prepare("UPDATE users SET member_number=?,name=? WHERE line_id=?").run('20261026002','管理員',ADMIN);
  f.sql.prepare("UPDATE users SET member_number=?,name=? WHERE line_id=?").run('20261026003','經銷商乙',REWARD);
  f.sql.prepare("UPDATE users SET name=? WHERE line_id=?").run('買家丙',OTHER);
- const order=f.sql.prepare("INSERT INTO orders(order_id,buyer_id,buyer_name,order_type,payment_status,paid_at,gross_amount,created_at) VALUES(?,?,?,'tenant_annual_fee','paid',?,6300,?)");
- order.run('order-1',OTHER,'買家丙','2026-10-05T00:00:00Z','2026-10-01T00:00:00Z');
- order.run('order-2',OTHER,'買家丙','2026-11-02T00:00:00Z','2026-11-01T00:00:00Z');
+ const order=f.sql.prepare("INSERT INTO orders(order_id,buyer_id,buyer_name,order_type,payment_status,paid_at,gross_amount,created_at) VALUES(?,?,?,'tenant_annual_fee',?,?,6300,?)");
+ order.run('order-1',OTHER,'買家丙','paid','2026-10-05T00:00:00Z','2026-10-01T00:00:00Z');
+ order.run('order-2',OTHER,'買家丙','paid','2026-11-02T00:00:00Z','2026-11-01T00:00:00Z');
  order.run('order-3',OTHER,'買家丙','pending_payment','','2026-11-10T00:00:00Z');
  order.run('order-4',OTHER,'買家丙','pending_payment','','2026-11-20T00:00:00Z');
  const confirm=f.sql.prepare("INSERT INTO partner_bonus_deal_confirmations VALUES(?,?,?,'tenant_annual_fee','proof','',?, ?,1,?,'{}',?,'{}')");
