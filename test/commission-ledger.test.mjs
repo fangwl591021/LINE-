@@ -32,7 +32,7 @@ function fixture(t){
  f.sql.prepare('INSERT INTO full_application_reviews VALUES(?,?,?,?,?)').run(appA,ADMIN,'accepted','ok','2026-09-02T00:00:00Z');
  f.sql.prepare('INSERT INTO full_applications VALUES(?,?,?,?,?,?,?,?)').run(appR,REWARD,'乙商號','經銷商乙',JSON.stringify({form_kind:'partner',fields:bankFields}),'{}','b'.repeat(64),'2026-09-05T00:00:00Z');
  // One confirmed bank payment for ADMIN, via a 2026-10 statement.
- f.sql.prepare("INSERT INTO partner_11510_statements VALUES('s-1',?,'2026-10','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','2026-11-05T15:59:59.999Z','2026-11-12T00:00:00Z',0,3000,?)").run(ADMIN,ADMIN);
+ f.sql.prepare("INSERT INTO partner_11510_statements VALUES('s-1',?,'2026-10','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','fixture','2026-11-05T15:59:59.999Z','2026-11-12T00:00:00Z',0,3000,?)").run(ADMIN,ADMIN);
  f.sql.prepare("INSERT INTO partner_11510_payments VALUES('p-1','s-1','2026-11-05T00:00:00Z','REF-1',3000,'[]','2026-11-05T00:00:00Z',?)").run(ADMIN);
  // ADMIN holds a contract, so historicalRoster is false; REWARD has awards
  // but no contract row, so historicalRoster is true.
