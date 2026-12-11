@@ -25,7 +25,7 @@ function fixture(t){
  shop.run('shop-reported','reported',50000,0,'','2026-10-08T00:00:00Z');
  shop.run('shop-pending','pending',20000,0,'','2026-10-09T00:00:00Z');
  shop.run('shop-nov','paid',70000,70000,'2026-11-04T00:00:00Z','2026-11-01T00:00:00Z');
- f.sql.prepare("INSERT INTO partner_11510_statements VALUES('s-1',?,'2026-10','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','2026-11-05T15:59:59.999Z','2026-11-12T00:00:00Z',0,3000,?)").run(ADMIN,ADMIN);
+ f.sql.prepare("INSERT INTO partner_11510_statements VALUES('s-1',?,'2026-10','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','fixture','2026-11-05T15:59:59.999Z','2026-11-12T00:00:00Z',0,3000,?)").run(ADMIN,ADMIN);
  f.sql.prepare("INSERT INTO partner_11510_payments VALUES('p-1','s-1','2026-11-05T00:00:00Z','REF-1',3000,'[]','2026-11-05T00:00:00Z',?)").run(ADMIN);
  f.call=async(query='')=>{
   const response=await handleAdminFinanceReport(new Request('https://test/v1/admin/finance-report'+query,{headers:{Authorization:'Bearer admin'}}),f.env,mapper,async()=>Response.json({userId:ADMIN}));
