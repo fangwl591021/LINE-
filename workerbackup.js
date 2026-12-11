@@ -17,7 +17,7 @@ import { handleDailyTank } from './worker/daily-tank-challenge.mjs';
 import { handleGameCenter } from './worker/game-center.mjs';
 import { consumeShopKeywords, signRemainingShopEvents } from './worker/store-line-keywords.mjs';
 import { consumeLineReconciliation } from './worker/line-reconciliation.mjs';
-import { enrichLineOaCrmIdentity } from './worker/line-oa-crm-identity.mjs';
+import { enrichLineOaCrmIdentity, enrichLineOaCrmCommerce, emptyCommerceSummary } from './worker/line-oa-crm-identity.mjs';
 import { consumeIslandVideoKeywords } from './worker/island-video-card.mjs';
 import { personalShareLink } from './worker/island-entry.mjs';
 import { completeFriendReferral, issueFriendReferralForVerifiedUser } from './worker/friend-referral-credit.mjs';
@@ -2588,6 +2588,16 @@ const LineOAChatModule = {
     if (!ok && events.length > 0) return new Response('Invalid LINE signature', { status: 401 });
     if (!ok && events.length === 0) return new Response('OK', { status: 200 });
     const afterReconciliation = await consumeLineReconciliation(events, env, ctx, (payload, config) => this.replyLine(payload, config));
+    // 對帳認領的事件不會再往下傳、也不會進下面共用的 saveJob；但它們仍是進來的訊息，
+    // 要寫進 line_oa_messages（saveEvent 會以 message_id 去重，同一事件不會重複寫入）。
+    // 「我的名片」認領的事件由 consumeMyCardEvents 自己存檔，這裡不重複處理。
+    // 注意：必須在 events 被換成 afterReconciliation 之前，用物件身分比對算出被認領的事件。
+    const reconClaimedEvents = events.filter((event) => !afterReconciliation.includes(event));
+    if (reconClaimedEvents.length) {
+      const reconSaveJob = Promise.all(reconClaimedEvents.map((event) => this.saveEvent(env, event).catch((e) => console.error('LINE OA event save failed', e))));
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(reconSaveJob);
+      else await reconSaveJob;
+    }
     if (afterReconciliation.length !== events.length) {
       events = afterReconciliation;
       if (!events.length) return new Response('OK', { status: 200 });
@@ -3068,9 +3078,19 @@ const LineOAChatModule = {
     } catch (e) {
       console.error('line-oa crm identity enrichment failed', e);
     }
+    let commerce = new Map();
+    try {
+      commerce = await enrichLineOaCrmCommerce(
+        (query, params) => D1ReadModule.all(env, query, params),
+        rows,
+      );
+    } catch (e) {
+      console.error('line-oa crm commerce enrichment failed', e);
+    }
     const data = rows.map((row) => {
-      const item = identity.get(String(row.user_id || '')) || { pointLineId: '', identitySource: '', hasFormalCard: false };
-      return { ...this.crmThreadRow(row), pointLineId: item.pointLineId, identitySource: item.identitySource, hasFormalCard: item.hasFormalCard };
+      const item = identity.get(String(row.user_id || '')) || { pointLineId: '', identitySource: '', hasFormalCard: false, formalCard: null };
+      const orderSummary = commerce.get(String(row.user_id || '')) || emptyCommerceSummary();
+      return { ...this.crmThreadRow(row), pointLineId: item.pointLineId, identitySource: item.identitySource, hasFormalCard: item.hasFormalCard, formalCard: item.formalCard || null, commerce: orderSummary };
     });
     const summary = {
       customers: data.length,
