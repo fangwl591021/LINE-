@@ -30,7 +30,7 @@ test('visible discovery navigation offers settings only with the existing manage
   if(allowed)assert.match(html,/<button type="button" data-do="manage"[^>]*>商店設定<\/button>/);
  }
  const find=source.slice(source.indexOf("case 'find':"),source.indexOf("case 'region':",source.indexOf("case 'find':")));
- assert.match(find,/await list\(\)/);assert.match(find,/shop-explore-hero/);assert.doesNotMatch(find,/\.focus\(/);
+ assert.match(find,/await list\(\)/);assert.match(find,/shop-explore-view/);assert.doesNotMatch(find,/\.focus\(/);
 });
 test('legacy plain list and internal partner entry resolve only to the store directory',()=>{
  assert.match(source,/else if\(!standalone&&\['partners','list'\]\.includes\(section\)\)await list\('',\s*'',\s*categories\.includes\(initialCategory\)/);

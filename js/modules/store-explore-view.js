@@ -1,6 +1,5 @@
 // Presentation only. The caller owns authentication, queries, sorting and local favorites.
-export const exploreViewStylesheet=new URL('../../css/store-explore-view.css?v=1',import.meta.url).href;
-const banner=new URL('../../assets/home-discover-shops-20261110.webp',import.meta.url).href;
+export const exploreViewStylesheet=new URL('../../css/store-explore-view.css?v=2',import.meta.url).href;
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
   store:'M3 10V5h18v5M4 10v11h16V10M2 10l2-6h16l2 6M2 10c0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0M9 21v-7h6v7',
@@ -49,7 +48,6 @@ export function renderExploreView({shops=[],photo,q='',category='',next='',walle
   const categoryButton=([value,label,name,tone])=>`<button type="button" class="shop-explore-category shop-explore-tone-${tone}" data-do="search-category" data-category="${escape(value)}" aria-pressed="${category===value}">${icon(name)}<span>${label}</span></button>`;
   const count=Number.isSafeInteger(total)&&total>=shops.length?`共 ${total} 家`:`本頁 ${shops.length} 家`;
   return `<section class="shop-explore-view" aria-label="探索好店">
-    <header class="shop-explore-hero"><img class="shop-explore-hero-art" src="${escape(banner)}" alt=""><div class="shop-explore-hero-copy"><span class="shop-explore-hero-mark">${icon('store')}</span><div><h2>探索<span>好店</span></h2><p>發現合作店家・使用購物金<br>享受生活裡的小美好</p></div></div></header>
     <section class="shop-explore-wallet" aria-label="本人購物金與 QR"><div class="shop-explore-wallet-label">${icon('coins')}<strong>我的購物金<span>（點數）</span></strong></div><strong class="shop-explore-balance" data-explore-balance>${escape(walletLabel)}</strong><button type="button" class="shop-explore-qr" data-do="wallet">${icon('scan')}<span>出示 QR 折抵</span></button></section>
     <nav class="shop-explore-shortcuts" aria-label="我的購物金服務"><button type="button" class="shop-explore-shortcut shop-explore-shortcut-green" data-do="wallet">${icon('scan')}<span><strong>我要使用點數</strong><small>出示本人 QR</small></span>${icon('arrow')}</button><button type="button" class="shop-explore-shortcut shop-explore-shortcut-purple" data-do="spending-history">${icon('history')}<span><strong>我的點數紀錄</strong><small>贈點・折抵明細</small></span>${icon('arrow')}</button><button type="button" class="shop-explore-shortcut shop-explore-shortcut-blue" data-do="online-orders">${icon('bag')}<span><strong>我的網路訂單</strong><small>訂購・訂單查詢</small></span>${icon('arrow')}</button></nav>
     <form class="shop-explore-search" data-form="search" role="search">${icon('search')}<input name="q" type="search" aria-label="搜尋店名、類別或地址" placeholder="搜尋店家、類別或地區" maxlength="80" value="${escape(q)}"><input name="category" type="hidden" value="${escape(category)}"><button type="submit">搜尋</button></form>

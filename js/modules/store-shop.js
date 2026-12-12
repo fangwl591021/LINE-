@@ -11,7 +11,7 @@
   let exploreModule,exploreLoading;
   function loadExploreView(){
     if(exploreModule)return Promise.resolve(exploreModule);
-    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=2').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
+    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=3').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
     return exploreLoading;
   }
   function categoryTags(scope, selected='') {
@@ -150,8 +150,8 @@
     const content=root.querySelector('.shop-content'), alert=root.querySelector('[role=alert]');
     const initialProductCurrent=()=>!initialProductSession||(root.isConnected&&content.isConnected&&root.contains(content)&&window.currentPage==='store-shop'&&initialProductSession.owner===window.currentUserProfile?.userId&&initialProductSession.role===window.userRole&&initialProductSession.token===window.liff?.getAccessToken?.());
     root.classList.add('shop-lifestyle','shop-points-theme');
-    for(const [id,file]of [['store-reference-shell-css','store-reference-shell'],['store-explore-view-css','store-explore-view'],['store-merchant-workbench-css','store-merchant-workbench']]){
-      if(!document.getElementById(id)){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href='css/'+file+'.css?v='+(file==='store-reference-shell'?'3':'1');document.head.appendChild(link);}
+    for(const [id,file,version]of [['store-reference-shell-css','store-reference-shell',4],['store-explore-view-css','store-explore-view',2],['store-merchant-workbench-css','store-merchant-workbench',1]]){
+      if(!document.getElementById(id)){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href='css/'+file+'.css?v='+version;document.head.appendChild(link);}
     }
     if(!storefrontIsCurrent){
       root.querySelector('h1').textContent='生活好店';
@@ -779,7 +779,7 @@
           case 'discover-detail':await discoverDetail(button.dataset.id);break;
           case 'discover-next':await discover(discovery,button.dataset.cursor);break;
           case 'discover-category':await discover({...discoveryValues(),category:button.dataset.category});break;
-          case 'find': exploreFilter='all';await list();content.querySelector('.shop-explore-hero')?.scrollIntoView({block:'start'});break;
+          case 'find': exploreFilter='all';await list();content.querySelector('.shop-explore-view')?.scrollIntoView({block:'start'});break;
           case 'region': await list('',listQuery,listCategory,'all');alert.textContent='輸入地區或地址尋找好店。';content.querySelector('[name=q]').placeholder='輸入地區，例如：板橋';content.querySelector('[name=q]')?.focus();content.querySelector('[data-form=search]')?.scrollIntoView({block:'center'});break;
           case 'shopping': if(viewedShop)await view(viewedShop.id);else {await list();content.querySelector('.shop-section-title')?.scrollIntoView({block:'center'});}break;
           case 'mine':memberHome();break;

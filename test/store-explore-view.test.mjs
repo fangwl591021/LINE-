@@ -6,6 +6,7 @@ const shops=[{id:'shop-one',name:'合成餐飲店',category:'食',address:'合�
 
 test('explore view keeps real search values, supported categories and existing operation routes',()=>{
   const html=renderExploreView({shops,q:'板橋',category:'製造',next:'page-next',walletLabel:'9,970 點'});
+  assert.match(html,/^<section class="shop-explore-view"[^>]*>\s*<section class="shop-explore-wallet"/);
   assert.match(html,/data-form="search"/);assert.match(html,/name="q"[^>]*value="板橋"/);assert.match(html,/name="category"[^>]*value="製造"/);
   for(const category of ['','食','服務','購','宿','遊','行','製造'])assert.ok(html.includes('data-category="'+category+'"'));
   assert.doesNotMatch(html,/data-category="健康|健康樂齡|附近好店|精選店家/);
