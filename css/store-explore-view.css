@@ -2,16 +2,7 @@
 .store-shop[data-shop-view="directory"] .shop-explore-view{--explore-ink:#102c49;--explore-green:#008664;display:grid;gap:12px;max-width:1120px;margin:0 auto;color:var(--explore-ink)}
 .store-shop[data-shop-view="directory"] .shop-explore-view svg{width:24px;height:24px;flex:none;display:block}
 .store-shop[data-shop-view="directory"] .shop-explore-view button{font-family:inherit;cursor:pointer}
-.store-shop[data-shop-view="directory"] .shop-explore-hero{position:relative;min-height:150px;overflow:hidden;border-radius:20px 20px 10px 10px;background:#00886b;isolation:isolate}
-.store-shop[data-shop-view="directory"] .shop-explore-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#008260 0%,#008b6bd9 45%,#008b6b20 82%)}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-art{position:absolute;inset:0;z-index:-2;width:100%;height:100%;margin:0;border-radius:0;object-fit:cover;object-position:center;transform:scaleX(-1)}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-copy{position:relative;display:flex;align-items:center;gap:10px;min-height:150px;padding:20px;color:white}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-copy h2{margin:0;font-size:clamp(29px,6.8vw,50px);line-height:1.15;font-weight:900;letter-spacing:.035em;text-shadow:0 2px 4px #004c3840}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-copy h2 span{color:#ffe528}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-copy p{margin:8px 0 0;font-size:clamp(11px,2.65vw,15px);line-height:1.6;white-space:normal;text-shadow:0 1px 2px #00422f}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-mark{display:grid;place-items:center;flex:none;width:49px;height:60px;border:3px solid white;border-radius:28px 28px 28px 8px;background:linear-gradient(#ff5353,#e51d35);box-shadow:0 4px 7px #00472a55;transform:rotate(-10deg)}
-.store-shop[data-shop-view="directory"] .shop-explore-hero-mark svg{width:32px;height:32px;transform:rotate(10deg)}
-.store-shop[data-shop-view="directory"] .shop-explore-wallet{position:relative;display:flex;align-items:center;gap:10px;min-width:0;min-height:82px;padding:10px 14px;margin-top:-20px;border:1px solid #efcb67;border-radius:25px;background:linear-gradient(110deg,#fff9e5,#fffef3 53%,#f2fff4);box-shadow:0 3px 5px #ccd7c84d}
+.store-shop[data-shop-view="directory"] .shop-explore-wallet{position:relative;display:flex;align-items:center;gap:10px;min-width:0;min-height:82px;padding:10px 14px;border:1px solid #efcb67;border-radius:25px;background:linear-gradient(110deg,#fff9e5,#fffef3 53%,#f2fff4);box-shadow:0 3px 5px #ccd7c84d}
 .store-shop[data-shop-view="directory"] .shop-explore-wallet-label{display:flex;align-items:center;gap:7px;flex:0 1 34%;padding-right:9px;border-right:1px solid #35a47f;min-width:0}
 .store-shop[data-shop-view="directory"] .shop-explore-wallet-label>svg{width:32px;height:32px;padding:3px;color:#eea21c;border:2px solid #ffd35a;border-radius:50%;background:#fff3af}
 .store-shop[data-shop-view="directory"] .shop-explore-wallet-label strong{font-size:13px;line-height:1.4}
@@ -94,9 +85,6 @@
 .store-shop[data-shop-view="directory"] .shop-explore-footnote{margin:0;padding:4px 4px 9px;color:#60776d;font-size:11px;line-height:1.7;white-space:normal}
 @media(max-width:359px){
   .store-shop[data-shop-view="directory"] .shop-explore-view{gap:10px}
-  .store-shop[data-shop-view="directory"] .shop-explore-hero-copy{gap:8px;padding:17px 12px}
-  .store-shop[data-shop-view="directory"] .shop-explore-hero-mark{width:37px;height:49px}
-  .store-shop[data-shop-view="directory"] .shop-explore-hero-mark svg{width:26px;height:26px}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet{gap:6px;padding:9px}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet-label{gap:4px;padding-right:5px;flex-basis:32%}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet-label>svg{width:24px;height:24px;padding:1px}
@@ -128,8 +116,6 @@
 }
 @media(min-width:700px){
   .store-shop[data-shop-view="directory"] .shop-explore-view{gap:17px}
-  .store-shop[data-shop-view="directory"] .shop-explore-hero,.store-shop[data-shop-view="directory"] .shop-explore-hero-copy{min-height:190px}
-  .store-shop[data-shop-view="directory"] .shop-explore-hero-copy{padding-left:35px;gap:18px}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet{padding:13px 25px;min-height:90px}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet-label{flex-basis:32%}
   .store-shop[data-shop-view="directory"] .shop-explore-wallet-label strong{font-size:18px}

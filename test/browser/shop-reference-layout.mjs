@@ -116,13 +116,16 @@ async function assertLayout(page,{directory=false}={}){
     const root=document.querySelector('#page-store-shop'),style=n=>getComputedStyle(n),visible=n=>n.getBoundingClientRect().width>0&&n.getBoundingClientRect().height>0&&style(n).visibility!=='hidden';
     const controls=[...root.querySelectorAll('button')].filter(visible).map(n=>({action:n.dataset.do||n.textContent.trim(),w:n.getBoundingClientRect().width,h:n.getBoundingClientRect().height}));
     const grid=root.querySelector('.shop-explore-grid'),cards=grid?[...grid.children].filter(visible):[];
+    const explore=root.querySelector('.shop-explore-view'),wallet=explore?.querySelector('.shop-explore-wallet');
+    const walletAtTop=Boolean(wallet&&explore.firstElementChild===wallet&&!explore.querySelector('.shop-explore-hero')&&
+      Math.abs(wallet.getBoundingClientRect().top-explore.getBoundingClientRect().top)<1);
     const top=document.querySelector('#top-nav'),oldBottom=document.querySelector('#bottom-nav');
     const stats=[...root.querySelectorAll('.mw-stat')].filter(visible).map(n=>{const value=n.querySelector('strong'),cell=n.getBoundingClientRect(),text=value.getBoundingClientRect();return {value:value.textContent,cellLeft:cell.left,cellRight:cell.right,textLeft:text.left,textRight:text.right};});
-    return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,sharedHeaderHidden:style(top).display==='none',sharedBottomHidden:style(oldBottom).display==='none',controls,stats,columns:grid?style(grid).gridTemplateColumns.split(/\s+/).length:0,firstRowCards:cards.length?cards.filter(n=>Math.abs(n.getBoundingClientRect().top-cards[0].getBoundingClientRect().top)<2).length:0,images:directory?[...root.querySelectorAll('.shop-explore-photo img')].map(n=>style(n).objectFit):[]};
+    return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,sharedHeaderHidden:style(top).display==='none',sharedBottomHidden:style(oldBottom).display==='none',controls,stats,walletAtTop,columns:grid?style(grid).gridTemplateColumns.split(/\s+/).length:0,firstRowCards:cards.length?cards.filter(n=>Math.abs(n.getBoundingClientRect().top-cards[0].getBoundingClientRect().top)<2).length:0,images:directory?[...root.querySelectorAll('.shop-explore-photo img')].map(n=>style(n).objectFit):[]};
   },{directory});
   assert.equal(result.overflow,false,'no horizontal overflow');assert.equal(result.sharedHeaderHidden,true,'shared header hidden in mall');assert.equal(result.sharedBottomHidden,true,'shared bottom does not cover reference layout');
   const small=result.controls.filter(n=>n.h<43.5||n.w<43.5);assert.deepEqual(small,[],'visible buttons keep 44px touch targets');
-  if(directory){const expected=result.width>=700?3:2;assert.equal(result.columns,expected,'mobile uses two columns and desktop uses three');assert.equal(result.firstRowCards,expected,'card geometry matches the responsive grid');assert.ok(result.images.every(fit=>fit==='contain'),'shop images preserve complete content');}
+  if(directory){assert.ok(result.walletAtTop,'wallet starts the directory without a banner gap');const expected=result.width>=700?3:2;assert.equal(result.columns,expected,'mobile uses two columns and desktop uses three');assert.equal(result.firstRowCards,expected,'card geometry matches the responsive grid');assert.ok(result.images.every(fit=>fit==='contain'),'shop images preserve complete content');}
   else assert.deepEqual(result.stats.filter(s=>s.textLeft<s.cellLeft-.5||s.textRight>s.cellRight+.5),[],'merchant values and units remain inside their own stat cells');
   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await settle(page);
   const overlap=await page.evaluate(()=>{
