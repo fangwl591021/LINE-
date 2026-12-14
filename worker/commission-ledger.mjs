@@ -70,11 +70,10 @@ async function bankForMembers(db,memberIds){
  const out=new Map();
  for(const id of memberIds){
   const a=primary.get(id),b=fallback.get(id);
-  const chosen=a||b||null;
-  // The fallback only supplies bank data when the primary has none; the
-  // review state and application identity always come from the primary
-  // when one exists.
-  const bank=a?.bank||b?.bank||null;
+  // Select one application for bank details, review and source metadata.
+  // A review on the primary application cannot approve a fallback account.
+  const chosen=[a,b].find(application=>application?.bank)??a??b??null;
+  const bank=chosen?.bank||null;
   let bankStatus='pending',bankWarning='尚無手簽申請';
   if(chosen){
    bankStatus=chosen.review;

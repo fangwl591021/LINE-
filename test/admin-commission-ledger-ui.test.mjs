@@ -24,6 +24,12 @@ test('summary masks accounts and clearly flags unreviewed signed information',as
  ui.elements.export.fire('click');await until(()=>ui.files.length===1);assert.match(await ui.files[0].text(),/未能對應會員（請查看明細）/);
  ui.elements.search.value='范';ui.elements.search.fire('input',{isComposing:true});await until(()=>ui.calls.some(c=>c.url.searchParams.get('q')==='范'));
 });
+test('accepted applications without complete bank details still show a warning',async()=>{
+ const ui=setup(()=>({success:true,pageSize:30,total:1,rows:[member('m',{bank:null,bankWarning:'銀行資料不完整，請重新核對'})]}));
+ ui.window.loadAdminCommissionLedger();await until(()=>ui.elements.body.innerHTML.includes('傭金明細'));
+ assert.match(ui.elements.body.innerHTML,/text-red-700[^>]*>銀行資料不完整，請重新核對/);
+ assert.doesNotMatch(ui.elements.body.innerHTML,/text-emerald-700[^>]*>已審核|顯示完整帳號/);
+});
 test('historical dealers are visible in overview even when bank information is missing',async()=>{
  const ui=setup(()=>({success:true,pageSize:30,total:1,rows:[member('m',{memberName:'合成經銷商',historicalRoster:1,bank:null,bankStatus:'missing',bankWarning:'尚無手簽合約',awardCount:0})],legacySource:true,unresolved:{awards:0,payments:0}}));
  ui.window.loadAdminCommissionLedger();await until(()=>ui.elements.body.innerHTML.includes('合成經銷商'));assert.match(ui.elements.body.innerHTML,/管理員確認的歷史經銷商/);assert.match(ui.elements.body.innerHTML,/尚無手簽合約/);

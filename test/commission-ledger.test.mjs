@@ -59,6 +59,31 @@ test('summary shows bank data only from the latest accepted application',async t
  assert.equal(reward.bank,null);assert.equal(reward.bankStatus,'pending');assert.equal(reward.bankReview,'pending');assert.equal(reward.bankWarning,'手簽申請待審核');
  assert.equal(reward.awardCount,1);assert.equal(reward.paymentCount,0);assert.equal(reward.historicalRoster,true);
 });
+test('fallback bank details use their own review and signed application provenance',async t=>{
+ const f=fixture(t);
+ const full=f.sql.prepare('SELECT id FROM full_applications WHERE owner_uid=?').get(ADMIN);
+ f.sql.prepare('UPDATE full_applications SET snapshot_json=? WHERE id=?')
+  .run(JSON.stringify({form_kind:'full',fields:{}}),full.id);
+
+ const partnerId=crypto.randomUUID(),signedAt='2026-09-10T00:00:00Z';
+ const fields={bank_name:'合成銀行',bank_code:'007',bank_branch:'板橋分行',bank_account_holder:'受益人',bank_account:'12345678901'};
+ f.sql.prepare('INSERT INTO partner_applications VALUES(?,?,?,?,?,?,?,?)')
+  .run(partnerId,ADMIN,'夥伴商號','受益人',JSON.stringify({form_kind:'partner',fields}),'{}','c'.repeat(64),signedAt);
+ const review=f.sql.prepare('INSERT OR REPLACE INTO partner_application_reviews VALUES(?,?,?,?,?)');
+ for(const decision of ['pending','rejected','accepted']){
+  if(decision!=='pending')review.run(partnerId,ADMIN,decision,'fixture','2026-09-11T00:00:00Z');
+  const {rows}=await f.read('mode=summary'),row=rows.find(r=>r.memberId===ADMIN);
+  assert.equal(row.bankStatus,decision);
+  assert.equal(row.bankReview,decision);
+  assert.equal(row.bankApplicationId,partnerId);
+  assert.equal(row.bankSignedAt,signedAt);
+  assert.equal(row.applicationName,'受益人');
+  assert.equal(row.applicationUnit,'夥伴商號');
+  assert.deepEqual(row.bank,decision==='accepted'?
+   {name:fields.bank_name,code:fields.bank_code,branch:fields.bank_branch,holder:fields.bank_account_holder,account:fields.bank_account}:
+   null);
+ }
+});
 test('awards and payments modes page the same derived records',async t=>{
  const f=fixture(t);
  const awards=await f.read('mode=awards&month=2026-10');
