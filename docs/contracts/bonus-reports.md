@@ -40,6 +40,7 @@
 - 回應一律含 `legacySource: false` 與 `unresolved: {awards, payments}`（受益人／受款人無法對應到 `users` 的筆數；該等筆數不列入各模式 rows，僅計數）。
 - 銀行資料取自受益人最新已審核手簽申請（`full_applications`＋`full_application_reviews`，以 `signed_at` 最新者為準；`partner_applications` 僅於前者無可用銀行資料時備援）。僅「已審核（`accepted`）且銀行五欄（名稱、代碼、分行、戶名、帳號）完整」時回傳 `bank: {name, code, branch, holder, account}`；其餘狀態回 `bank: null` 並以 `bankWarning` 說明（無申請／待審核／已退件／資料不完整）。`bankStatus`／`bankReview` 為最新申請的審核狀態（`accepted`／`pending`／`rejected`），`bankSignedAt`、`bankApplicationId`、`applicationName`、`applicationUnit` 同步回傳。
 - `historicalRoster`：有獎金流水但無任何 `partner_contract_enrollments` 紀錄者為 `true`（啟發式標示，非名冊來源；見已知限制 L3）。
+- 銀行欄位、審核結果、申請編號及簽署資訊必須來自同一份申請。改用共創夥伴申請書時，須核對該份申請書本身的審核結果。已核准但銀行資料不完整時，總覽顯示紅字提醒。完整帳號預設只顯示末四碼。
 
 ## 營運財務報表（finance-report）
 
