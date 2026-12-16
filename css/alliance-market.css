@@ -277,6 +277,38 @@ body:has(.market-detail[open]) .market-route::after { animation-play-state:pause
 .market-filters [data-online] { padding-inline:8px; font-size:13px; }
 .market-collection-shortcuts { display:flex; gap:8px; }
 .market-filters button[aria-pressed="true"] { background:#f1d597; color:#16392d; }
+.market-cooperation-active [data-teahouse] { height:clamp(116px,34vw,212px); object-fit:cover; }
+.market-cooperation-search { margin-bottom:8px; }
+.market-cooperation-filters,.market-cooperation-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.market-cooperation-filters select {
+  min-width:0; min-height:44px; padding:6px 9px; border:1px solid #bd9e65; border-radius:8px;
+  background:#fff5df; color:#173d31; font:inherit;
+}
+.market-cooperation-note,.market-scroll .market-cooperation-status { color:#f3e4ba; font-size:13px; margin:6px 0 10px; }
+.market-cooperation-heading,.market-cooperation-meta { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.market-cooperation-heading h3 { margin:0; font-size:17px; }
+.market-cooperation-heading button,.market-scroll [data-cooperation-panel] .market-results > button {
+  min-height:44px; border:1px solid #bc9a62; border-radius:8px; background:#234d3c; color:#fff1ce; padding:4px 10px;
+}
+.market-cooperation-card { gap:7px; }
+.market-cooperation-meta { font-size:12px; color:#465c4f; }
+.market-cooperation-meta span:first-child { background:#e7ecdb; color:#214e3d; border-radius:6px; padding:2px 7px; }
+.market-cooperation-card h3 { color:#174131; font-size:18px; }
+.market-cooperation-card > p { color:#365547; line-height:1.5; }
+.market-cooperation-actions { margin-top:4px; }
+.market-cooperation-actions button,.market-cooperation-letter button { min-height:44px; border:1px solid #ac8b53; border-radius:8px; color:#174131; background:#f8efd7; padding:6px; font:inherit; font-size:13px; font-weight:700; }
+.market-cooperation-actions .market-primary,.market-cooperation-letter .market-primary { background:#1d4b39; color:#fff3cf; }
+.market-cooperation-popup > .market-detail-body { padding:14px; background:#fff7e5; }
+.market-cooperation-context { padding:12px; border:1px solid #d4bb87; border-radius:10px; background:#f7ecd1; }
+.market-cooperation-context small { display:block; color:#426052; margin-bottom:5px; }
+.market-cooperation-popup .market-cooperation-context p:last-child { margin-bottom:0; }
+.market-cooperation-letter { display:grid; gap:10px; margin:12px 0 0; }
+.market-cooperation-letter label { display:grid; gap:5px; font-size:14px; font-weight:700; }
+.market-cooperation-letter input,.market-cooperation-popup .market-cooperation-letter textarea {
+  min-width:0; width:100%; min-height:44px; padding:8px; border:1px solid #bd9e65; border-radius:8px;
+  background:#fffdfa; color:#173d31; font:16px/1.5 system-ui,sans-serif;
+}
+.market-cooperation-letter .market-cooperation-status:empty,.market-cooperation-popup .market-cooperation-status:empty { display:none; }
 .market-scroll [data-status] { margin:0 0 6px; color:#f8e7bd; }
 .market-scroll [data-status]:empty { margin:0; }
 .market-scroll [data-status] button { margin-left:8px; }

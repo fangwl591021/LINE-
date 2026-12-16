@@ -1,6 +1,7 @@
 import { createChatClient } from './member-chat.js?v=19';
 import { attachAllianceMusic } from './alliance-music.mjs?v=6';
 import { advisorEventSearch } from './alliance-advisor-events.mjs?v=3';
+import { mountCooperationHall } from './alliance-cooperation.mjs?v=1';
 
 let proactiveCache;
 const HIGH_MATCH_SCORE = 70;
@@ -440,12 +441,13 @@ window.openAllianceMarket = function(parent, restored = {}) {
       </section>
       <section data-results hidden>
         <div class="market-filters" role="group" aria-label="商盟集市瀏覽方式">
-          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>在線名單</button><button type="button" data-strategist hidden>諸葛神算</button>
+          <button type="button" data-all aria-pressed="true">公開名片</button><button type="button" data-open aria-pressed="false" hidden>已開店</button><button type="button" data-product-street aria-pressed="false" hidden>商店街</button><button type="button" data-online aria-pressed="false" hidden>在線名單</button><button type="button" data-cooperation aria-pressed="false" hidden>找合作</button><button type="button" data-strategist hidden>諸葛神算</button>
           <div class="market-collection-shortcuts" data-collection-shortcuts role="group" aria-label="我的名片冊" hidden>
             <button type="button" data-collection-sort="latest" aria-haspopup="dialog">最新收藏</button><button type="button" data-collection-sort="match" aria-haspopup="dialog">配對排名</button>
           </div>
         </div>
-        <p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button>
+        <div data-directory-results><p data-status role="status"></p><div class="market-results"></div><button type="button" data-more hidden>載入更多</button></div>
+        <section data-cooperation-panel aria-label="找合作" hidden></section>
       </section>
     </div>`;
   const $ = selector => dialog.querySelector(selector);
@@ -453,6 +455,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   const shopScene = $('[data-shop-scene]');
   const search = $('.market-search input'), map = $('[data-map]');
   const results = $('[data-results]'), rows = $('.market-results'), status = $('[data-status]'), more = $('[data-more]');
+  const cooperationTab = $('[data-cooperation]'), directoryResults = $('[data-directory-results]');
   const productStreet = $('[data-product-street]');
   const collectionShortcuts = $('[data-collection-shortcuts]');
   const upload = $('.market-upload'), uploadMessage = $('.market-upload-message');
@@ -482,6 +485,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     client = createChatClient({base:workerUrl(),isCurrent:() => dialog.open,fetcher:fetchContent});
     return client;
   };
+  const cooperationHall = mountCooperationHall($('[data-cooperation-panel]'),{detail,getClient});
   function external(handler) {
     dialog.close();
     if (parent?.open) parent.close();
@@ -490,6 +494,11 @@ window.openAllianceMarket = function(parent, restored = {}) {
   function showMap() {
     generation++;
     productRequest?.abort();
+    cooperationHall.close();
+    cooperationHall.reset();
+    dialog.classList.remove('market-cooperation-active');
+    search.form.hidden = false;
+    directoryResults.hidden = false;
     filter = 'all';
     setSearchMode(false);
     title.textContent = '商盟集市';
@@ -1132,14 +1141,27 @@ window.openAllianceMarket = function(parent, restored = {}) {
   }
   function applyFilters(selected) {
     const products = selected==='products';
+    const cooperation = selected==='cooperation';
     if (products !== (filter==='products')) search.value = '';
     filter = selected;
+    search.form.hidden = cooperation;
+    directoryResults.hidden = cooperation;
+    dialog.classList.toggle('market-cooperation-active',cooperation);
+    upload.hidden = cooperation || teahouse.hidden;
     setSearchMode(products);
     query = search.value.trim();
     $('[data-all]').setAttribute('aria-pressed',String(filter==='all'));
     $('[data-open]').setAttribute('aria-pressed',String(filter==='shops'));
     productStreet.setAttribute('aria-pressed',String(products));
     $('[data-online]').setAttribute('aria-pressed',String(filter==='online'));
+    cooperationTab.setAttribute('aria-pressed',String(cooperation));
+    if (cooperation) {
+      generation++;
+      productRequest?.abort();
+      rows.replaceChildren();
+      return cooperationHall.open();
+    }
+    cooperationHall.close();
     return load(true);
   }
   function enter(onlyShops) {
@@ -1152,6 +1174,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     $('[data-open]').hidden = !onlyShops;
     results.querySelector('[data-strategist]').hidden = !onlyShops;
     $('[data-online]').hidden = onlyShops;
+    cooperationTab.hidden = onlyShops;
     collectionShortcuts.hidden = onlyShops;
     const scene = onlyShops ? shopStreet : teahouse;
     if (!scene.hasAttribute('src')) {
@@ -1187,6 +1210,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
   $('[data-open]').onclick = () => applyFilters('shops');
   productStreet.onclick = () => applyFilters('products');
   $('[data-online]').onclick = () => applyFilters('online');
+  cooperationTab.onclick = () => { if (filter !== 'cooperation') return applyFilters('cooperation'); };
   $('[data-private]').onclick = event => openCollection('latest',event.currentTarget);
   collectionShortcuts.querySelectorAll('[data-collection-sort]').forEach(button => {
     button.onclick = event => openCollection(button.dataset.collectionSort,event.currentTarget);
@@ -1206,6 +1230,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
     document.removeEventListener('visibilitychange',checkIdentity);
     productRequest?.abort();
     client?.close();
+    cooperationHall.close();
     for (const box of popups) if (box.open) box.close();
     dialog.remove();
     if (parent?.open) opener?.focus();
