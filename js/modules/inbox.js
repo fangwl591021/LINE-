@@ -857,6 +857,23 @@
     updateSelectedRecipientNotice();
   };
 
+  async function sendInboxRequest(payload) {
+    const res = await window.fetchAPI("sendInboxMessage", payload, true);
+    if (!res || res.success === false || res.error) {
+      throw new Error((res && res.error) || '訊息送出失敗');
+    }
+    return res;
+  }
+
+  window.sendInboxExchangeLetter = async function (postHandle, draft) {
+    const exchangePostHandle = String(postHandle || '').trim();
+    const title = String(draft?.title || '').trim();
+    const body = String(draft?.body || '').trim();
+    if (!exchangePostHandle || !title || !body) throw new Error('缺少邀約、主旨或站內信內容');
+    const result = await sendInboxRequest({ exchangePostHandle, recipientMode:"user", messageType:"message", title, body });
+    if (!String(result?.messageId || result?.data?.messageId || '').trim()) throw new Error('寄送結果待確認');
+  };
+
   window.sendInboxMessage = async function (btn) {
     const receiverUserId = $("inbox-recipient-id")?.value?.trim() || "";
     const receiverQuery = $("inbox-recipient-query")?.value?.trim() || "";
@@ -879,10 +896,7 @@
       btn.classList.add("opacity-70");
     }
     try {
-      const res = await window.fetchAPI("sendInboxMessage", { exchangePostHandle, publicCardRowId, receiverUserId, receiverQuery, recipientMode, selectedUserIds, messageType, title, body }, true);
-      if (!res || res.success === false || res.error) {
-        throw new Error((res && res.error) || '訊息送出失敗');
-      }
+      const res = await sendInboxRequest({ exchangePostHandle, publicCardRowId, receiverUserId, receiverQuery, recipientMode, selectedUserIds, messageType, title, body });
       const sentCount = Number((res && res.data && res.data.sentCount) || 1);
       const totalCost = Number((res && res.data && res.data.totalCost) || cost);
       window.showToast?.(`${messageType === "coupon" ? "優惠券" : "訊息"}已免費送出 ${sentCount} 位`);
