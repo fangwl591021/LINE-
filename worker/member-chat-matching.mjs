@@ -2,16 +2,33 @@
 export const DIRECTORY_MATCH_KEY = 'member-directory-v1';
 export const MATCH_BATCH = 20;
 const validScore = alias => `typeof(${alias}.score) IN ('integer','real') AND ${alias}.score BETWEEN 0 AND 100 AND ${alias}.result_source IN ('ai','rules')`;
-export function directoryScoresSql(directory, cardMemberJoin, withScores = true) {
+// Equivalent to cardMemberJoin: direct row/LINE IDs plus explicit active links.
+// UNION deduplicates repeated aliases without changing ambiguous identities.
+export function directoryMemberKeysSql() {
+  return `SELECT u.row_id AS peer,u.row_id AS owner FROM users u
+    UNION SELECT u.row_id,u.line_id FROM users u
+    UNION SELECT u.row_id,l.old_line_id FROM users u JOIN user_identity_links l ON u.line_id IN (l.old_line_id,l.new_line_id) WHERE l.status='active'
+    UNION SELECT u.row_id,l.new_line_id FROM users u JOIN user_identity_links l ON u.line_id IN (l.old_line_id,l.new_line_id) WHERE l.status='active'
+    UNION SELECT u.row_id,linked.row_id FROM users u JOIN user_identity_links l ON u.line_id IN (l.old_line_id,l.new_line_id)
+      JOIN users linked ON linked.line_id=CASE WHEN l.old_line_id=u.line_id THEN l.new_line_id ELSE l.old_line_id END WHERE l.status='active'`;
+}
+export function directoryScoresSql(directory, withScores = true) {
   if (!withScores) return `WITH directory AS (${directory}), scored AS (SELECT *,NULL AS score,NULL AS source,NULL AS basis FROM directory)`;
-  return `WITH directory AS (${directory}), history AS (
-    SELECT d.peer,h.score,h.result_source,h.intent_hash,
-      ROW_NUMBER() OVER(PARTITION BY d.peer ORDER BY s.updated_at DESC,s.row_id DESC,CASE h.result_source WHEN 'ai' THEN 0 ELSE 1 END,h.updated_at DESC,h.intent_hash) AS rn
-    FROM directory d JOIN users u ON u.row_id=d.peer JOIN card_contacts s ON ${cardMemberJoin('s', 'u')}
+  // Bound the history join to this viewer's eligible cached cards first. Keep
+  // directory and history candidates reusable instead of repeating card scans.
+  return `WITH directory AS MATERIALIZED (${directory}), history_candidates AS MATERIALIZED (
+    SELECT s.row_id,s.profile_user_id,s.line_id,s.owner_user_id,s.updated_at,
+      h.score,h.result_source,h.intent_hash,h.updated_at AS match_updated_at
+    FROM card_contacts s
     JOIN ai_match_pair_cache h ON h.candidate_card_row_id=s.row_id AND h.requester_user_id IN (SELECT value FROM json_each(?5)) AND h.pool_scope='own' AND ${validScore('h')}
     WHERE COALESCE(s.archived_at,'')='' AND COALESCE(s.merged_into_row_id,'')='' AND COALESCE(s.source_type,'')<>'referral_placeholder'
     AND (s.scanner_user_id IN (SELECT value FROM json_each(?5)) OR (COALESCE(s.scanner_user_id,'')='' AND (s.creator_id IN (SELECT value FROM json_each(?5)) OR s.owner_user_id IN (SELECT value FROM json_each(?5)))))
     AND (COALESCE(s.source_type,'')<>'self_profile' OR s.scanner_user_id IN (SELECT value FROM json_each(?5)))
+  ), history_member_keys AS MATERIALIZED (${directoryMemberKeysSql()}), history AS (
+    SELECT d.peer,s.score,s.result_source,s.intent_hash,
+      ROW_NUMBER() OVER(PARTITION BY d.peer ORDER BY s.updated_at DESC,s.row_id DESC,CASE s.result_source WHEN 'ai' THEN 0 ELSE 1 END,s.match_updated_at DESC,s.intent_hash) AS rn
+    FROM history_candidates s JOIN history_member_keys k ON k.owner=COALESCE(NULLIF(s.profile_user_id,''),NULLIF(s.line_id,''),s.owner_user_id)
+    JOIN directory d ON d.peer=k.peer
   ), scored AS (
     SELECT d.*,COALESCE(h.score,n.score) AS score,COALESCE(h.result_source,n.result_source) AS source,
       CASE WHEN h.score IS NOT NULL THEN CASE WHEN h.intent_hash='collection-partner-v1' THEN 'profile' ELSE 'previous' END ELSE 'directory' END AS basis
