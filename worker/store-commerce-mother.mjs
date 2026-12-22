@@ -4,6 +4,7 @@ const uid=v=>typeof v==='string'&&/^U[0-9a-f]{20,64}$/i.test(v);
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const integer=v=>typeof v==='number'&&Number.isSafeInteger(v)?v:typeof v==='string'&&/^-?\d+$/.test(v)&&Number.isSafeInteger(Number(v))?Number(v):null;
 export const commerceMarker=o=>`網購訂單：${o.order_id}；交易：${o.id}${o.kind==='refund'?`；原扣點：${o.original_operation_id}`:''}`;
+export const venueCashierMarker=id=>`到店收銀 QR；交易：${id}`;
 export function createCommercePointService(points,fetcher=fetch) {
   async function page(identity,env,pageNumber,signal){
     const key=points.pointApiKey(env);if(!key||!uid(identity))throw Error('COMMERCE_MOTHER_UNAVAILABLE');
@@ -39,6 +40,33 @@ export function createCommercePointService(points,fetcher=fetch) {
       balance_before:after-o.points,balance_after:after,mother_receipt_id:String(id),event_content:commerceMarker(o),
       ...(o.kind==='refund'?{original_operation_id:o.original_operation_id}:{})};
   }
+  async function lookupVenueCashier({customerUserId,cashierId,mode,points:amount,ownerId,receiptId},env){
+    if(!uid(customerUserId)||!uuid(cashierId)||!['redeem','reward'].includes(mode)||!Number.isSafeInteger(amount)||amount<=0)return false;
+    const identity=await points.resolvePointUserId(env,customerUserId);
+    if(identity!==customerUserId)return false;
+    const signal=AbortSignal.timeout(12000);
+    const first=await page(identity,env,1,signal);
+    const newest=latest(first.list);
+    const pages=integer(first.pagination?.total_pages);
+    if(!newest||pages===null||pages<1)return false;
+    const marker=venueCashierMarker(cashierId);
+    if(!receiptId&&pages>20)return false;
+    const matching=row=>row.event_content===marker;
+    const matches=first.list.filter(matching);
+    // The shared cashier issues each server-generated ID at most once. This
+    // bounded read may confirm an entry, but absence never authorizes a retry.
+    for(let n=2;n<=Math.min(pages,20)&&(!receiptId||matches.length===0);n++){
+      matches.push(...(await page(identity,env,n,signal)).list.filter(matching));
+    }
+    if(matches.length!==1)return false;
+    const row=matches[0],id=integer(row.id),balance=integer(row.point_balance);
+    const delta=mode==='redeem'?-amount:amount;
+    return id!==null&&id>0&&(!receiptId||String(id)===receiptId)&&balance!==null&&balance>=0
+      &&Number.isSafeInteger(balance-delta)&&row.point_type==='gift_money'&&integer(row.get_point)===delta
+      &&(mode!=='redeem'||integer(newest.point_balance)>=0)
+      &&(row.LINE_user_id===undefined||row.LINE_user_id===identity)
+      &&(!ownerId||!row.shop_user_lineid||row.shop_user_lineid===ownerId);
+  }
   return {
     contract:{version:'commerce-ledger-v1',rawLedgerVerification:true,atMostOnceCallerRequired:true},
     async read(buyer,env){
@@ -47,7 +75,7 @@ export function createCommercePointService(points,fetcher=fetch) {
       if(!row&&integer(data.pagination?.total)!==0)throw Error('COMMERCE_MOTHER_INVALID_LEDGER');
       return {identity,balance:row?integer(row.point_balance):0};
     },
-    lookup,
+    lookup,lookupVenueCashier,
     async adjust(o,env){
       if(!uuid(o.id)||!uuid(o.order_id)||!uid(o.point_identity)||!Number.isSafeInteger(o.points)||!o.points
         ||!['debit','refund'].includes(o.kind)||(o.kind==='debit'&&o.points>=0)||(o.kind==='refund'&&(!uuid(o.original_operation_id)||o.points<=0)))throw Error('COMMERCE_OPERATION_INVALID');

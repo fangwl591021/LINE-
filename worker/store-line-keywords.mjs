@@ -116,10 +116,11 @@ export async function buildShopKeywordMessage(event,env,now){
   const db=env.ACTMASTER_DB;
   const rows=(await db.prepare('SELECT role FROM users WHERE line_id=? LIMIT 2').bind(event.source.userId).all()).results;
   if(rows?.length!==1||!canAccessOwnVendorPortal(rows[0].role))return null;
-  return card('廠商專區',['管理自己的店家訂單、交易與 SHOPLINE Payments 金流。'],[
+  return card('廠商專區',['管理訂單、交易、SHOPLINE Payments 與到店收銀 QR。'],[
    action('訂單維護',link(env,'chat-vendor-orders')),
    action('交易紀錄',link(env,'chat-vendor-transactions')),
-   action('個別金流設定',link(env,'chat-vendor-payment'))
+   action('個別金流設定',link(env,'chat-vendor-payment')),
+   action('到店收銀 QR',link(env,'chat-vendor-venue-qr'))
   ]);
  }
  if(kind==='full-application'||kind==='store-management'){

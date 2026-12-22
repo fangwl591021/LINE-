@@ -21,7 +21,7 @@ const deliveryAddress=c=>[c.postal_code,c.city,c.district,c.address].filter(Bool
 const deliverySummary=c=>`${esc(carrierText[c.carrier]||c.carrier)}：${esc(c.carrier==='POST'?deliveryAddress(c):c.store_info)}`;
 function buyerDetails(s){return s.buyer?`<p>購買人：${esc(s.buyer.name)}<br>手機：${esc(s.buyer.phone)}${s.buyer.email?`<br>Email：${esc(s.buyer.email)}`:''}</p>`:'';}
 function bank(s) {return `<p>收款店家：${esc(s.shop_name)}<br>${esc(s.bank.name)}（${esc(s.bank.code)}）<br>戶名：${esc(s.bank.holder)}<br>帳號：${esc(s.bank.account)}</p>`;}
-export async function mountCommerce(host,{base,mode,shop,products=[],selectedProductId='',orderId='',requestedAction='',vendorView='',isCurrent}) {
+export async function mountCommerce(host,{base,mode,shop,products=[],selectedProductId='',orderId='',requestedAction='',vendorView='',openVenueQr,isCurrent}) {
   products=products.filter(p=>p.shop_id===shop?.id&&p.purchase_mode==='online'&&p.status==='active'&&(!selectedProductId||p.id===selectedProductId));
   const token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken():'';
   if(!token)throw new Error('請從 LINE 登入後的店家商城開啟線上購物');
@@ -34,7 +34,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   if(mode!=='merchant'){host.querySelector('button').dataset.do='list';host.querySelector('button').textContent='返回店家列表';}
   const panel=host.querySelector('.commerce-panel');let busy=false,epoch=0,config,quoted,input,orders=[],page=0,sameRecipient=true,savedBuyerProfile=null,pointsEnabled=false,placedView=false,managedShops=[],selectedShop='';
   let shopline,cardMethods=['REMITTANCE'],orderSearch='',orderStatus='';
-  const vendorTabs=()=>`<header class="commerce-vendor-header"><h2>廠商專區</h2><p>${esc(shopline?.shop_name||'')}</p><nav class="shop-row commerce-vendor-tabs" aria-label="廠商專區">${[['orders','訂單維護'],['transactions','交易紀錄'],['payment','個別金流設定']].map(([key,label])=>`<button type="button" data-commerce="vendor-${key}" aria-pressed="${vendorView===key}">${label}</button>`).join('')}</nav></header>`;
+  const vendorTabs=()=>`<header class="commerce-vendor-header"><h2>廠商專區</h2><p>${esc(shopline?.shop_name||'')}</p><nav class="shop-row commerce-vendor-tabs" aria-label="廠商專區">${[['orders','訂單維護'],['transactions','交易紀錄'],['payment','個別金流設定']].map(([key,label])=>`<button type="button" data-commerce="vendor-${key}" aria-pressed="${vendorView===key}">${label}</button>`).join('')}${openVenueQr?'<button type="button" data-commerce="venue-qr" aria-haspopup="dialog">到店收銀 QR</button>':''}</nav></header>`;
   function paint(html){if(current())panel.innerHTML=`${vendorView?vendorTabs():''}${mode==='merchant'&&managedShops.length>1?`<label>管理店家<select data-commerce-shop>${managedShops.map(s=>`<option value="${esc(s.id)}" ${s.id===selectedShop?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}${vendorView?'':`<p class="shop-notice">各店自行收款。${pointsEnabled?'購物金依商品上限折抵，運費不折抵；':'本次未開放線上點數折抵；'}應付金額依所選方式直接付給店家。</p>`}<p class="commerce-error" role="alert"></p>${html}`;}
   function error(e){if(current()){const el=panel.querySelector('.commerce-error');if(el){el.textContent=e.message;el.scrollIntoView({block:'center'});}}}
   const steps=active=>{
@@ -243,6 +243,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     event.stopPropagation();const button=event.target.closest('[data-commerce]');if(!button)return;
     void run(async()=>{
       const command=button.dataset.commerce;
+      if(command==='venue-qr'){await openVenueQr?.(button);return;}
       if(command.startsWith('vendor-')){await changeVendorView(command.slice(7));return;}
       if(command==='transaction-prev'||command==='transaction-next'){
         await listTransactions(page+(command==='transaction-prev'?-1:1));return;

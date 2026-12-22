@@ -145,6 +145,13 @@
       const isCurrent=()=>version===epoch&&root.isConnected&&entry?.isConnected&&root.contains(entry)&&window.currentPage==='store-shop'&&owner===window.currentUserProfile?.userId&&role===window.userRole&&token===window.liff?.getAccessToken?.()&&canMerchantHome();
       if(isCurrent())module.openStorePointOperationPopup({standalone,isCurrent,mode});
     }
+    async function openVenueQrSettings(opener) {
+      if (!canMerchantHome() || !canTransact()) throw new Error('請使用具收銀權限的店家 LINE 帳號登入');
+      const version=epoch,owner=window.currentUserProfile?.userId,token=window.liff?.getAccessToken?.();
+      const isCurrent=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&owner===window.currentUserProfile?.userId&&token===window.liff?.getAccessToken?.()&&canMerchantHome()&&canTransact();
+      const module=await import('./store-venue-qr-settings.js?v=1');
+      if(isCurrent())module.openStoreVenueQrSettings({base,root,isCurrent,opener});
+    }
     root.classList.add('store-shop');
     root.innerHTML = (storefrontIsCurrent ? '' : `<nav class="shop-bar" aria-label="商城導覽"><button type="button" data-do="exit">返回首頁</button><button type="button" data-do="discover">找商品</button><button type="button" data-do="list">店家列表</button>${canManage()?'<button type="button" data-do="manage">商店設定</button>':''}</nav><h1>店家商城</h1>`) + `<p class="shop-notice" ${storefrontIsCurrent?'hidden':''}>店家可掃商品 QR 進入共用點數扣抵；須登入、確認顧客與折抵點數，才會送出交易。</p><p role="alert" aria-live="polite"></p><section class="shop-content"></section>`;
     const content=root.querySelector('.shop-content'), alert=root.querySelector('[role=alert]');
@@ -189,7 +196,7 @@
       pageKind('home');const version=++epoch;alert.textContent='';
       const owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();
       const current=()=>version===epoch&&root.isConnected&&content.isConnected&&root.contains(content)&&(standalone||window.currentPage==='store-shop')&&owner===window.currentUserProfile?.userId&&role===window.userRole&&token===window.liff?.getAccessToken?.();
-      const home=await import('./store-points-home.js?v=10');if(!current())return;
+      const home=await import('./store-points-home.js?v=11');if(!current())return;
       const allowed=canMerchantHome()&&!!home.merchantRole(role);
       merchantView=allowed&&(toggle?!merchantView:merchantView??true);
       if(!merchantView){await list();return;}
@@ -763,6 +770,7 @@
           case 'point-reward':await openPointOperations('reward');break;
           case 'point-redeem':await openPointOperations('redeem');break;
           case 'point-operation': await openPointOperations();break;
+          case 'venue-qr': await openVenueQrSettings(button);break;
           case 'exit': ++epoch; standalone?location.assign(new URL('index.html',location.href).href):window.goPage('home'); break;
           case 'list': exploreFilter='all';await list(); break;
           case 'search-category':await list('',content.querySelector('[name="q"]')?.value??listQuery,button.dataset.category);break;
@@ -874,7 +882,7 @@
                 selected={shop:p.shop,products:[{...p,status:'active'}]};
               }else selected=viewedShop?.id===button.dataset.id?{shop:viewedShop,products:viewedProducts}:await api(`?shop=${encodeURIComponent(button.dataset.id)}`);
             }
-            const module=await import('./store-commerce.js?v=13&orderDetail=1');
+            const module=await import('./store-commerce.js?v=14&orderDetail=1');
             const isCurrent=()=>version===epoch&&(storefrontIsCurrent?storefrontActive():window.currentPage==='store-shop');
             if(storefrontIsCurrent&&!isCurrent())break;
             if(version===epoch){
@@ -1151,18 +1159,22 @@
         const version=++epoch;
         const module=await import('./shop-product-checkout.js?v=2');
         if(version===epoch)await module.mountProductCheckout(content,productId,()=>version===epoch,qrToken);
+      }else if(!standalone&&section==='chat-vendor-venue-qr'){
+        pageKind('commerce');
+        content.innerHTML='<h2>廠商專區</h2><button type="button" data-do="venue-qr">到店收銀 QR</button>';
+        await openVenueQrSettings(content.querySelector('[data-do="venue-qr"]'));
       }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
         if(!['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用雙向完整版或總管帳號登入');
         pageKind('commerce');
-        const version=++epoch,module=await import('./store-commerce.js?v=13&orderDetail=1');
-        if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
+        const version=++epoch,module=await import('./store-commerce.js?v=14&orderDetail=1');
+        if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),openVenueQr:openVenueQrSettings,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
         const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');
         if(params.getAll('commerceOrder').length!==1||!isShopId(orderId))throw new Error('訂單連結不正確');
         pageKind('commerce');
         const version=++epoch,mode=section==='online-manage'?'merchant':'orders';
         const requestedAction=mode==='merchant'&&params.getAll('commerceAction').length===1?params.get('commerceAction'):'';
-        const module=await import('./store-commerce.js?v=13&orderDetail=1');
+        const module=await import('./store-commerce.js?v=14&orderDetail=1');
         if(version===epoch)await module.mountCommerce(content,{base,mode,orderId,requestedAction,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&section==='new-product'){
         await manage({openSingleProduct:true});

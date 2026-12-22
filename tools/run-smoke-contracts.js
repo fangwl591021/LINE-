@@ -87,6 +87,8 @@ const fullChecks = [
   'test/store-product-discovery.test.mjs',
   'test/store-commerce-points.test.mjs',
   'test/store-commerce-mother.test.mjs',
+  'test/store-venue-qr.test.mjs',
+  'test/store-venue-qr-entry.test.mjs',
   'test/activity-checkin.test.mjs',
   'test/activity-visibility.test.mjs',
   'test/activity-visibility-ui.test.mjs',

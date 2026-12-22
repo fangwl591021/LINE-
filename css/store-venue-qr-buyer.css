@@ -1,0 +1,211 @@
+.store-venue-qr-buyer {
+  box-sizing: border-box;
+  width: min(100% - 24px, 460px);
+  max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #c7ded4;
+  border-radius: 22px;
+  background: #fff;
+  color: #15382d;
+  box-shadow: 0 14px 36px #10281f36;
+  font-family: system-ui, "Noto Sans TC", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+.store-venue-qr-buyer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.store-venue-qr-buyer::backdrop {
+  background: #14292586;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #075a47;
+  color: #fff;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-header p {
+  margin: 0 0 1px;
+  color: #dcf3eb;
+  font-size: 14px;
+}
+
+.store-venue-qr-buyer h2,
+.store-venue-qr-buyer h3 {
+  margin: 0;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.store-venue-qr-buyer h2 {
+  font-size: 24px;
+}
+
+.store-venue-qr-buyer h3 {
+  font-size: 22px;
+}
+
+.store-venue-qr-buyer p {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.store-venue-qr-buyer button,
+.store-venue-qr-buyer input {
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid #a9cdc0;
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.store-venue-qr-buyer button {
+  padding: 9px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.store-venue-qr-buyer button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.store-venue-qr-buyer button:focus-visible,
+.store-venue-qr-buyer input:focus-visible {
+  outline: 3px solid #d08006;
+  outline-offset: 2px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-close {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #c0252d;
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-content {
+  min-height: 0;
+  padding: 20px 18px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-store p {
+  margin-top: 5px;
+  color: #4c655d;
+}
+
+.store-venue-qr-buyer [data-venue-amount] {
+  margin-top: 18px;
+}
+
+.store-venue-qr-buyer [data-venue-amount] label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 650;
+}
+
+.store-venue-qr-buyer [data-venue-amount] input {
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  font-size: 18px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-actions button {
+  flex: 1 1 125px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-primary {
+  border-color: #075a47;
+  background: #08735a;
+  color: #fff;
+}
+
+.store-venue-qr-buyer [data-venue-screen] > [data-venue-action="retry"] {
+  margin-top: 16px;
+}
+
+.store-venue-qr-buyer dl {
+  box-sizing: border-box;
+  margin: 14px 0 0;
+  padding: 12px;
+  border: 1px solid #cde3d9;
+  border-radius: 13px;
+  background: #f2f9f5;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-summary div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 3px 2px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-summary dd {
+  margin: 0;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-payable {
+  margin-top: 7px;
+  border-top: 1px solid #cfdfd8;
+  color: #075a47;
+  font-size: 20px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-receipt dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: 15px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-gift {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-gift strong {
+  color: #075a47;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.store-venue-qr-buyer .venue-qr-buyer-error {
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: #fff2ef;
+  color: #96271f;
+}

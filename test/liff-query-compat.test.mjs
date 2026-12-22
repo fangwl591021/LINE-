@@ -37,6 +37,13 @@ test('main keeps all short aliases and explicit canonical values', () => {
   for (const [key, value] of Object.entries({ activityId: 'ACT', ref: 'OUTER', net: 'NET', via: 'qr', claim: 'CLAIM', shareCardId: 'CARD' })) assert.equal(params.get(key), value, key);
 });
 
+test('venue QR keeps its route on first open and after external LINE login', () => {
+  const venueQr = 'ab'.repeat(16);
+  const afterLogin = parse('main','?'+new URLSearchParams({venueQr,code:'line-code',state:'opaque-oauth-nonce'}));
+  assert.deepEqual(Object.fromEntries(afterLogin),{venueQr,code:'line-code',state:'opaque-oauth-nonce'});
+  assert.equal(parse('main','?'+new URLSearchParams({'liff.state':'/?venueQr='+venueQr})).get('venueQr'),venueQr);
+});
+
 test('bridge retains redirect sanitization and trusted profile precedence', () => {
   const bridge = sources.bridge;
   const start = bridge.indexOf('function buildBusinessUrl');

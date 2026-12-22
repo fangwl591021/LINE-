@@ -1,0 +1,68 @@
+.store-shop .venue-qr-settings {
+  width: min(620px, calc(100% - 24px));
+  max-height: min(760px, calc(100% - 24px));
+  margin: auto;
+  border: 1px solid #c6ded5;
+  border-radius: 18px;
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+  color: #143b32;
+}
+.venue-qr-settings[open] { display: flex; flex-direction: column; }
+.venue-qr-settings::backdrop { background: rgb(9 36 30 / 62%); }
+.venue-qr-settings .venue-qr-header, .venue-qr-settings .venue-qr-receipts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.venue-qr-settings .venue-qr-header { padding: 12px 16px; background: #f4fbf8; border-bottom: 1px solid #c6ded5; }
+.venue-qr-settings .venue-qr-header h2 { margin: 0; font-size: 1.15rem; }
+.venue-qr-settings .venue-qr-scroll { overflow: auto; overscroll-behavior: contain; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); }
+.venue-qr-settings p, .venue-qr-settings h3 { margin: 0; }
+.venue-qr-settings [role="alert"] { color: #a33127; margin-bottom: 12px; }
+.venue-qr-settings [role="alert"]:empty, .venue-qr-settings [data-venue-location]:empty, .venue-qr-settings [hidden] { display: none !important; }
+.venue-qr-settings .venue-qr-shop { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.venue-qr-settings .venue-qr-shop strong { font-size: 1.125rem; }
+.venue-qr-settings .venue-qr-shop span { padding: 3px 8px; border-radius: 8px; color: #145b48; background: #e0f4eb; font-size: .85rem; }
+.venue-qr-settings .venue-qr-success { margin-top: 8px; color: #087653; }
+.venue-qr-settings fieldset { display: grid; min-inline-size: 0; gap: 12px; margin: 12px 0 0; border: 0; padding: 0; }
+.venue-qr-settings .venue-qr-coordinate-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.venue-qr-settings label { display: grid; gap: 4px; font-size: .9375rem; }
+.venue-qr-settings input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #b8d2c8; border-radius: 9px; background: #f4fbf8; color: #153d34; font-size: 16px; }
+.venue-qr-settings .venue-qr-check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.venue-qr-settings .venue-qr-check input { width: 20px; height: 20px; accent-color: #087654; }
+.venue-qr-settings .venue-qr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-shop .venue-qr-settings button, .venue-qr-settings .venue-qr-button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 12px;
+  border: 1px solid #b8d2c8;
+  border-radius: 9px;
+  background: #fff;
+  color: #135943;
+  font-size: .9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.store-shop .venue-qr-settings button.venue-qr-primary { background: #087654; border-color: #087654; color: #fff; }
+.venue-qr-settings :is(button,a,input):focus-visible { outline: 2px solid #208b6a; outline-offset: 2px; }
+.venue-qr-settings button:disabled, .venue-qr-settings fieldset:disabled { opacity: .65; }
+.venue-qr-settings .venue-qr-card, .venue-qr-settings [data-venue-receipts] { margin-top: 18px; padding-top: 15px; border-top: 1px solid #d7e8e1; }
+.venue-qr-settings [data-venue-preview] { display: grid; justify-items: start; gap: 7px; }
+.venue-qr-settings [data-venue-preview] img { display: block; width: min(100%, 210px); height: auto; }
+.venue-qr-settings .venue-qr-public-link { color: #175b49; overflow-wrap: anywhere; }
+.venue-qr-settings [data-venue-receipts] ul { display: grid; gap: 8px; list-style: none; margin: 12px 0 0; padding: 0; }
+.venue-qr-settings [data-venue-receipts] li { display: grid; justify-items: start; gap: 5px; padding: 10px; border: 1px solid #cce3da; border-radius: 9px; background: #f6fbf9; overflow-wrap: anywhere; }
+.venue-qr-settings [data-venue-receipts] li span, .venue-qr-settings [data-venue-receipts] time { color: #446b5e; font-size: .875rem; }
+.venue-qr-print { display: none; }
+@media print {
+  body:has(> .venue-qr-print) > :not(.venue-qr-print) { display: none !important; }
+  .venue-qr-print { display: grid; justify-items: center; margin: 16mm auto; gap: 3mm; background: #fff; color: #000; text-align: center; break-inside: avoid; }
+  .venue-qr-print :is(h1,p) { margin: 0; overflow-wrap: anywhere; }
+  .venue-qr-print img { display: block; width: 60mm; height: 60mm; }
+}

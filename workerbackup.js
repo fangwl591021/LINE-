@@ -7,7 +7,7 @@ import { findMemberReferrer } from './worker/member-number.mjs';
 import { normalizeResidenceRegion } from './worker/member-profile-region.mjs';
 import { createTenantReceivable, markPartnerV2OrderPaid, updatePartnerV2OrderStatus } from './worker/partner-bonus-v2.mjs';
 import { generateCardBusinessCopy } from './worker/card-business-copy.mjs';
-import { createCommercePointService } from './worker/store-commerce-mother.mjs';
+import { createCommercePointService, venueCashierMarker } from './worker/store-commerce-mother.mjs';
 import { CardLinks, cardLinksEnabled, cardLinksConfigResponse } from './worker/card-links.mjs';
 import { extractActivityDmDraft } from './worker/activity-dm-ai.mjs';
 import { createActivityBatches, activityWithBatches, joinActivityBatches, activityBatchRows } from './worker/activity-batches.mjs';
@@ -8674,6 +8674,51 @@ export function deliverRegistrationShoppingCredits(env) {
 }
 
 export const storeCommercePointService = createCommercePointService(PointModule);
+
+export function storeVenueQrPointCallbacks(env) {
+  const quoteBalance = async ({customerUserId}) => {
+    const wallet = await storeCommercePointService.read(customerUserId, env);
+    if (wallet.identity !== customerUserId) throw new Error('購物金帳戶身分已更新，請重新登入');
+    if (wallet.balance < 0) throw new Error('購物金餘額待核對，請洽櫃台');
+    return wallet.balance;
+  };
+  const lookup = operation => storeCommercePointService.lookupVenueCashier(operation, env);
+
+  return {
+    resolveCustomer: userId => PointModule.resolveStorePointCustomer(env, userId),
+    quoteBalance,
+    lookup,
+    async execute({payload, beforeWrite, venue}) {
+      const {customerUserId, transactionId: cashierId, mode, deductPoints, rewardPoints} = payload;
+      const points = mode === 'redeem' ? deductPoints : rewardPoints;
+      const balance = await quoteBalance({customerUserId});
+      if (mode === 'redeem' && balance < points) {
+        return {success:false,code:'insufficient_points',error:'購物金不足',data:{balanceBefore:balance,points}};
+      }
+      if (!PointModule.pointApiKey(env)) return {success:false,code:'wallet_unavailable',error:'暫時無法使用購物金'};
+      await beforeWrite(customerUserId);
+      const result = await PointModule.insertUserPoint({
+        LINE_user_id: customerUserId,
+        point_type: 'gift_money',
+        get_point: mode === 'redeem' ? -points : points,
+        event_name: mode === 'redeem' ? '到店消費折抵' : '到店贈點',
+        event_content: venueCashierMarker(cashierId),
+        shop_user_lineid: venue.ownerId,
+        child_shop_name: venue.shopName,
+        shop_remark: venue.requestId,
+        skipMotherMemberSetup: true,
+        requireConfirmedResult: true
+      }, env, {strictIdentity: () => PointModule.resolvePointUserId(env, customerUserId)}).catch(() => null);
+      const insertId = result?.data?.data?.insert_id;
+      if (insertId !== undefined && (!/^\d+$/.test(String(insertId)) || !Number.isSafeInteger(Number(insertId)) || Number(insertId) <= 0)) {
+        return {success:false,code:'wallet_unconfirmed',error:'購物金入帳待核對'};
+      }
+      const confirmed = await lookup({customerUserId, cashierId, mode, points, ownerId:venue.ownerId,
+        receiptId:insertId === undefined ? undefined : String(insertId)});
+      return confirmed ? {success:true} : {success:false,code:'wallet_unconfirmed',error:'購物金入帳待核對'};
+    }
+  };
+}
 
 // Reuse the existing protected administrator identities for contract-review notifications.
 export function getContractAdminNotificationIds() { return [...SecurityModule.hardAdminIds]; }

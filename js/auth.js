@@ -3211,6 +3211,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const initialUrlParams = window.LoginBootstrap?.initialParams || (typeof window.readActmasterInitialParams === 'function'
       ? window.readActmasterInitialParams()
       : new URLSearchParams(window.location.search));
+    const venueKeys = new Set(['venueQr','liff.state','liff.referrer','code','state','liffClientId','liffRedirectUri','friendship_status_changed']);
+    const venueCode = initialUrlParams.get('venueQr') || '';
+    const directVenueQr = /^[0-9a-f]{32}$/i.test(venueCode) && initialUrlParams.getAll('venueQr').length === 1 &&
+      [...initialUrlParams.keys()].every(key => venueKeys.has(key));
     const initialStoreInviteTarget = window.StoreInviteRoute?.readTarget(initialUrlParams) || '';
     const directStoreManage = window.prepareStoreManageEntry?.(initialUrlParams) === true;
     const directActivity = window.ActivityEntry?.readTarget(initialUrlParams);
@@ -3277,7 +3281,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       ? await window.getActmasterLiffProfile()
       : await liff.getProfile();
 
-    const isFriendReferralFeatureRoute = Boolean(initialStoreInviteTarget || directStoreManage || directActivity ||
+    const isFriendReferralFeatureRoute = Boolean(initialStoreInviteTarget || directStoreManage || directActivity || directVenueQr ||
       initialUrlParams.get('shareCardId') || initialUrlParams.get('claim') ||
       initialUrlParams.get('likeCardId') || initialUrlParams.get('peopleIslandCard') === '1');
     const friendReferral = await window.ensureFriendReferralBeforeGate?.(initialUrlParams, { isFeatureRoute: isFriendReferralFeatureRoute });
@@ -3311,15 +3315,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
       window.__fetchApiEnhanced = true;
     }
-    if (!initialStoreInviteTarget && !directActivity) window.installPendingMotherRegistrationReturnWatcher?.();
+    if (!initialStoreInviteTarget && !directActivity && !directVenueQr) window.installPendingMotherRegistrationReturnWatcher?.();
 
     const avatarImg = document.getElementById('avatar');
     if (avatarImg && window.currentUserProfile.pictureUrl) {
       avatarImg.src = window.currentUserProfile.pictureUrl;
       avatarImg.classList.remove('hidden');
     }
-    if (!initialStoreInviteTarget && !directStoreManage && !directActivity && typeof window.refreshHomeProfileCard === 'function') window.refreshHomeProfileCard();
-    if (!initialStoreInviteTarget && !directStoreManage && !directActivity) setTimeout(() => {
+    if (!initialStoreInviteTarget && !directStoreManage && !directActivity && !directVenueQr && typeof window.refreshHomeProfileCard === 'function') window.refreshHomeProfileCard();
+    if (!initialStoreInviteTarget && !directStoreManage && !directActivity && !directVenueQr) setTimeout(() => {
       const aggregateWalletReady = window.subsiteHomeFastData?.wallet?.status === 'ready';
       if (window.pointWalletStatus !== 'ready' && !aggregateWalletReady) {
         window.refreshPointBalanceBadge?.();
@@ -3443,7 +3447,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let usedCachedUser = false;
     let cachedUserInfo = null;
 
-    if (!storeInviteTarget && !directStoreManage && !directActivity && !shareCardId && !claimCardId) {
+    if (!storeInviteTarget && !directStoreManage && !directActivity && !directVenueQr && !shareCardId && !claimCardId) {
       try {
         const cached = JSON.parse(localStorage.getItem(authCacheKey) || 'null');
         const isFresh = cached && cached.info && cached.savedAt && (Date.now() - cached.savedAt < 6 * 60 * 60 * 1000);
@@ -3471,6 +3475,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.LoginBootstrap?.stage('member');
     const activityEntryCurrent = directActivity ? window.ActivityEntry.sessionGuard(activityEntryRequest) : null;
     const checkRes = await window.fetchAPI('checkUser', { userId: window.currentUserProfile.userId }, true);
+    if (directVenueQr) {
+      const venueUrl = new URL(window.location.href);
+      venueUrl.search = new URLSearchParams({venueQr:venueCode.toLowerCase()});
+      window.history.replaceState(window.history.state,'',venueUrl);
+      const returnHome = () => window.location.replace(new URL('.', window.location.href));
+      const showEntryMessage = (message, buttonLabel, action) => {
+        window.goPage('store-shop', true);
+        const root = document.getElementById('page-store-shop');
+        root.innerHTML = '<section class="store-chat-entry"><h2>到店收銀</h2><p role="status"></p><button type="button" data-venue-action></button> <button type="button" data-venue-close>返回首頁</button></section>';
+        root.querySelector('p').textContent = message;
+        const button = root.querySelector('[data-venue-action]');
+        button.textContent = buttonLabel;
+        button.onclick = action;
+        root.querySelector('[data-venue-close]').onclick = returnHome;
+      };
+      const confirmed = checkRes && !checkRes.error && checkRes.success !== false;
+      if (confirmed && checkRes.isRegistered === false) {
+        window.applyUnregisteredHomeSession?.({referrerId:'',networkId:'admin',skipHome:true});
+        showEntryMessage('完成點數通會員註冊後，即可繼續到店收銀。','會員註冊',() => {
+          window.goPage('register',true);
+          const back = document.createElement('button');
+          back.type = 'button';
+          back.className = 'w-full text-sm underline';
+          back.textContent = '返回到店收銀';
+          back.onclick = () => window.location.reload();
+          document.getElementById('btn-register')?.after(back);
+        });
+        return;
+      }
+      if (confirmed && checkRes.isRegistered === true && checkRes.info && typeof checkRes.info === 'object' && !Array.isArray(checkRes.info)) {
+        try {
+          window.applyRegisteredUserSession(checkRes.info,{skipHome:true});
+          const {openStoreVenueQrBuyer} = await import('./modules/store-venue-qr-buyer.js?v=1');
+          if (openStoreVenueQrBuyer(venueCode.toLowerCase(),{base:window.WORKER_URL,userId:window.currentUserProfile.userId,onClose:returnHome})) return;
+        } catch (_) { /* Keep the direct entry available for retry. */ }
+      }
+      showEntryMessage('暫時無法開啟到店收銀，請確認網路後重試。','重新載入',() => window.location.reload());
+      return;
+    }
     if (urlParams.get('peopleIsland') === '1') {
       const island = await import('./modules/people-island-card.js?v=6');
       if (await island.routePeopleIslandSetup({ params: urlParams, checkRes, refId, netId })) return;
