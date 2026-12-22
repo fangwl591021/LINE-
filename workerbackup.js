@@ -3869,12 +3869,12 @@ const LineOAMyVideoKeywordModule = {
   async loadActor(env, userId) {
     const id = this.text(userId);
     if (!id) return { role: 'user', user: null };
-    if (SecurityModule.isHardAdmin(id)) return { role: 'admin', user: null };
+    if (SecurityModule.isHardAdmin(id)) return { role: 'admin', user: null, canonicalUserId: id };
     if (!D1ReadModule.hasD1(env)) return { role: 'user', user: null };
     const identity = await D1ReadModule.findUserByIdentity(env, id).catch(() => null);
     const user = identity && identity.user;
     const role = user ? SecurityModule.sanitizeRole(id, user.role, user) : 'user';
-    return { role, user };
+    return { role, user, canonicalUserId: this.text(identity?.canonicalId, id) };
   },
 
   canUse(actor) {
@@ -15880,6 +15880,46 @@ const CardVersionResolverModule = {
     return saved.data || null;
   },
 
+  async createVideoSkeleton(baseRow, userId, displayName, env) {
+    const base = baseRow || {};
+    const config = this.parseConfig(baseRow);
+    const template = config.contactLinksV2 ? CardLinks.project(config, D1ReadModule.cardRow(base), true) : config;
+    const rowId = `CARD_VIDEO_${crypto.randomUUID()}`;
+    const data = {
+      row_id: rowId,
+      line_id: userId,
+      creator_id: userId,
+      owner_user_id: userId,
+      profile_user_id: userId,
+      source_type: 'video_profile',
+      visibility: 'private',
+      pool_eligible: 0,
+      ai_review_status: 'pending',
+      network_id: this.text(base.network_id, 'admin'),
+      name: this.text(base.name, this.text(displayName, '影音名片')),
+      image_url: CARD_VIDEO_PREVIEW_URL,
+      custom_config: JSON.stringify({
+        cardVersion: 'video', cardType: 'video', cardVariant: 'video_card', videoCard: true,
+        videoStorageKind: 'dedicated_video_card', layoutStyle: 'landscape', imgRatioLandscape: '20:13',
+        imgUrl: CARD_VIDEO_PREVIEW_URL, thumbnailUrl: CARD_VIDEO_PREVIEW_URL, previewUrl: CARD_VIDEO_PREVIEW_URL,
+        title: this.text(template.title), desc: this.text(template.desc),
+        descAlign: this.text(template.descAlign, 'start'), descColor: this.text(template.descColor, '#666666'),
+        buttons: Array.isArray(template.buttons) ? template.buttons : []
+      })
+    };
+    for (const field of ['english_name', 'company_name', 'title', 'department', 'tax_id', 'mobile', 'office_phone', 'extension', 'fax', 'email', 'website', 'socials', 'address', 'services', 'notes', 'tags']) {
+      data[field] = this.text(base[field]);
+    }
+    const columns = Object.keys(data);
+    // A retried or concurrent open must return the existing card without clearing its media.
+    return D1ReadModule.first(env, `
+      INSERT INTO card_contacts (${columns.join(',')},updated_at)
+      SELECT ${columns.map(() => '?').join(',')},CURRENT_TIMESTAMP
+      WHERE NOT EXISTS (SELECT 1 FROM card_contacts WHERE source_type='video_profile' AND profile_user_id=?)
+      RETURNING *
+    `, [...Object.values(data), userId]);
+  },
+
   async resolve(payload = {}, env, options = {}) {
     const userId = this.text(payload.authenticatedUserId || payload.userId || payload.lineUserId || payload.lineId);
     const version = this.normalizeVersion(payload.cardVersion || payload.version || payload.layout || payload.layoutStyle);
@@ -15897,7 +15937,12 @@ const CardVersionResolverModule = {
     const staticBase = staticRows[0];
     const base = version === 'video' ? videoRows[0] : staticBase;
     if (options.createIfMissing || payload.createIfMissing === true || payload.createIfMissing === 'true') {
-      const created = base ? await this.createVersionFromBase(base, userId, version, env) : null;
+      if (version === 'video' && options.allowVideoCreate === true) {
+        const inserted = await this.createVideoSkeleton(staticBase, userId, options.videoOwnerName, env);
+        const saved = inserted || (await this.loadRowsForUser(userId, env)).find(row => this.isVideoRow(row));
+        if (saved) return { success: true, data: { rowId: this.text(saved.row_id), version, versionMatched: true, created: !!inserted, card: D1ReadModule.cardRow(saved) } };
+      }
+      const created = version !== 'video' && base ? await this.createVersionFromBase(base, userId, version, env) : null;
       if (created) return { success: true, data: { rowId: created.rowId, version, versionMatched: true, created: true, card: created } };
     }
     if (base) {
@@ -17247,9 +17292,18 @@ async function dispatchAction(action, payload, request, env) {
     }
     case 'resolveMyCardVersion': {
       try {
-        return await CardVersionResolverModule.resolve(payload || {}, env, {
-          createIfMissing: payload && (payload.createIfMissing === true || payload.createIfMissing === 'true')
-        });
+        const createIfMissing = payload.createIfMissing === true || payload.createIfMissing === 'true';
+        const version = CardVersionResolverModule.normalizeVersion(payload.cardVersion || payload.version || payload.layout || payload.layoutStyle);
+        if (createIfMissing && version === 'video') {
+          const videoActor = actor?.token && await LineOAMyVideoKeywordModule.loadActor(env, actor.userId);
+          if (!videoActor?.canonicalUserId || !LineOAMyVideoKeywordModule.canUse(videoActor)) {
+            return { success: false, error: '請使用有影音名片權限的 LINE 帳號登入。' };
+          }
+          return await CardVersionResolverModule.resolve({ ...payload, authenticatedUserId: videoActor.canonicalUserId }, env, {
+            createIfMissing, allowVideoCreate: true, videoOwnerName: videoActor.user?.name
+          });
+        }
+        return await CardVersionResolverModule.resolve(payload || {}, env, { createIfMissing });
       } catch (e) {
         console.error("resolveMyCardVersion failed", e);
         return { success: false, error: e && e.message ? e.message : 'resolveMyCardVersion failed' };
