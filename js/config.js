@@ -38,10 +38,12 @@ function readActmasterInitialParams() {
       const queryText = (queryStart >= 0 && (valueStart < 0 || queryStart < valueStart)
         ? stateText.slice(queryStart + 1)
         : stateText).split('#')[0];
-      const stateParams = new URLSearchParams(queryText);
-      stateParams.forEach((value, key) => {
-        if (!params.has(key)) params.set(key, value);
-      });
+      // LINE may return an opaque OAuth state. Only nested routes contain named values.
+      if (queryText.includes('=')) {
+        new URLSearchParams(queryText).forEach((value, key) => {
+          if (!params.has(key)) params.set(key, value);
+        });
+      }
     } catch (e) {
       console.warn('Unable to parse LIFF state:', e);
     }

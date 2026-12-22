@@ -1,4 +1,5 @@
 import legacyWorker, { runAutomatedUploaderMatch, deliverRegistrationShoppingCredits, storeInviteProfileView, scoreMemberDirectoryBatch, storeCommercePointService, getContractAdminNotificationIds, getContractAdminNotificationNames, verifiedFriendReferralNetwork, CARD_VIDEO_UPLOAD_PATH, CARD_VIDEO_PREVIEW_PATH, handleCardVideoRequest } from './workerbackup.js';
+import { storeVenueQrPointCallbacks } from './workerbackup.js';
 import { CustomerTagAnalysisModule } from './worker/customer-tag-analysis.mjs';
 import { CardFateTagAnalysisModule } from './worker/card-fate-tag-analysis.mjs';
 import { CardUploaderMatchModule } from './worker/card-uploader-match.mjs';
@@ -7,8 +8,10 @@ import { createCardImageJob, saveCardImageResult } from './worker/a-kaffit-card-
 import { findOwnedCollectionImageCard, readCollectionCardImage } from './worker/collection-card-image.mjs';
 import { recognizeAkaffitBusinessCard } from './worker/a-kaffit-card-recognize.mjs';
 import { MatchInterestModule } from './worker/match-interest.mjs';
-import { handleStoreShop } from './worker/store-shop.mjs';
+import { handleStoreShop, readJson, ShopError } from './worker/store-shop.mjs';
 import { handleBrandedStorePage } from './worker/store-branded-page.mjs';
+import { BRAND_STORE_HOST } from './js/modules/store-public-link.mjs';
+import { handleStoreVenueQr, isStoreVenueQrCode } from './worker/store-venue-qr.mjs';
 import { handleBrandedInviteLink, saveShortFriendInvite } from './worker/invite-short-links.mjs';
 import { handleStoreCommerce } from './worker/store-commerce.mjs';
 import { deliverStoreOrderLineNotices } from './worker/store-order-line-notices.mjs';
@@ -438,6 +441,41 @@ async function handleCollectionCardImage(request, env, url) {
   }
 }
 
+function brandedVenueQr(request, env, url) {
+  if (url.hostname !== BRAND_STORE_HOST || !url.pathname.startsWith('/q/')) return null;
+  const headers = {'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow'};
+  if (!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
+  const code = url.pathname.slice(3);
+  if (!isStoreVenueQrCode(code)) return new Response(null,{status:404,headers});
+  const liffId = String(env.POINT_LIFF_ID || env.LIFF_ID || '1660923784-vViMTZ1y').trim();
+  if (!/^\d+-[A-Za-z0-9]+$/.test(liffId)) return new Response(null,{status:503,headers});
+  const target = new URL(`https://liff.line.me/${liffId}`);
+  target.searchParams.set('venueQr',code.toLowerCase());
+  return new Response(null,{status:302,headers:{...headers,Location:target.href}});
+}
+
+async function storeVenueQrApi(request, env) {
+  const headers = {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
+    'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, Authorization',
+    'Access-Control-Allow-Methods':'POST, OPTIONS'};
+  const reply = (body,status=200) => new Response(JSON.stringify(body),{status,headers});
+  if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
+  if (request.method !== 'POST') return reply({success:false,error:'請使用店家收銀頁面開啟'},405);
+  if (!/^Bearer \S{1,4096}$/.test(request.headers.get('Authorization') || '')) {
+    return reply({success:false,code:'auth_required',error:'請先使用 LINE 登入'},401);
+  }
+  try {
+    const body = await readJson(request,4096);
+    const userId = await lineUserId(request,{},env,{useCache:false});
+    if (!/^U[0-9a-f]{20,64}$/i.test(userId)) return reply({success:false,code:'auth_required',error:'請重新使用 LINE 登入'},401);
+    return reply(await handleStoreVenueQr({...body,authenticatedUserId:userId,authenticatedNetworkId:''},env,storeVenueQrPointCallbacks(env)));
+  } catch (error) {
+    if (error instanceof ShopError) return reply({success:false,code:'invalid_request',error:'操作資料不正確'},error.status);
+    console.error('Store venue QR request failed');
+    return reply({success:false,error:'到店收銀暫時無法連線，請稍後重試',code:'temporarily_unavailable'},503);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
@@ -447,10 +485,13 @@ export default {
     if (requestUrl.pathname === '/v1/collection-card-image') {
       return handleCollectionCardImage(request, env, requestUrl);
     }
+    const venueQrRedirect = brandedVenueQr(request,env,requestUrl);
+    if (venueQrRedirect) return venueQrRedirect;
     const shortInviteResponse = await handleBrandedInviteLink(request, env, userId => verifiedFriendReferralNetwork(env, userId));
     if (shortInviteResponse) return shortInviteResponse;
     const brandedShopResponse = await handleBrandedStorePage(request, env);
     if (brandedShopResponse) return brandedShopResponse;
+    if (requestUrl.pathname === '/v1/store-venue-qr') return storeVenueQrApi(request,env);
     if (new URL(request.url).pathname === '/v1/friend-referral/issue') {
       if (request.method === 'OPTIONS') return akaffitCardImagePreflight();
       if (request.method !== 'POST') return json({ success: false }, 405);

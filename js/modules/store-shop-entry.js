@@ -10,7 +10,7 @@
         document.head.appendChild(css);
       }
       const script = document.createElement('script');
-      script.src = 'js/modules/store-shop.js?v=78&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1';
+      script.src = 'js/modules/store-shop.js?v=78&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1&venueQr=1';
       const timer = setTimeout(() => finish(new Error('商城載入逾時，請重試')), 15000);
       function finish(error) {
         clearTimeout(timer); script.onload = script.onerror = null;
@@ -32,7 +32,7 @@
   };
   // Static preparation only: the existing auth flow remains the sole route owner.
   const applicationSections = new Set(['chat-apply','chat-application-status','chat-full-application']);
-  const vendorSections = new Set(['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment']);
+  const vendorSections = new Set(['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment','chat-vendor-venue-qr']);
   const chatSections = new Set([...applicationSections,...vendorSections,'chat-store','chat-products']);
   const applicationIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   window.isStoreChatSection = section => chatSections.has(section);

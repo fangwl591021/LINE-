@@ -56,7 +56,7 @@ test('廠商專區 sends private entry links to a verified full store account or
   assert.equal(message.altText,'廠商專區');
   assert.deepEqual(actions(message).map(({label,uri})=>[label,new URL(uri).search]),[
    ['訂單維護','?shopSection=chat-vendor-orders'],['交易紀錄','?shopSection=chat-vendor-transactions'],
-   ['個別金流設定','?shopSection=chat-vendor-payment'],
+   ['個別金流設定','?shopSection=chat-vendor-payment'],['到店收銀 QR','?shopSection=chat-vendor-venue-qr'],
   ]);
  }
 });

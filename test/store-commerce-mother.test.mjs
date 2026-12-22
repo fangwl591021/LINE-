@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCommercePointService,commerceMarker} from '../worker/store-commerce-mother.mjs';
+import {createCommercePointService,commerceMarker,venueCashierMarker} from '../worker/store-commerce-mother.mjs';
 import {readFileSync} from 'node:fs';
 const buyer='U'+'a'.repeat(32),identity='U'+'b'.repeat(32),merchant='U'+'c'.repeat(32);
 function fixture(){
@@ -68,4 +68,22 @@ test('refund ledger marker links its original debit, with no fabricated refund A
   assert.equal(r.original_operation_id,f.op.id);assert.equal(r.balance_before,90);assert.equal(r.balance_after,100);
   assert.equal(f.state.inserts[0].event_content,commerceMarker(o));
   await assert.rejects(f.service.adjust({...o,original_operation_id:''},{test:true}),/COMMERCE_OPERATION_INVALID/);
+});
+
+test('venue QR confirms the exact payee, holder, amount and mother receipt without reissuing a point write',async()=>{
+  const f=fixture();
+  const cashierId=crypto.randomUUID();
+  const operation={customerUserId:identity,cashierId,mode:'redeem',points:125,ownerId:merchant,receiptId:'123'};
+  const row={...f.row(),get_point:'-125',point_balance:'500',event_content:venueCashierMarker(cashierId),shop_user_lineid:merchant};
+  f.state.rows=[row];
+  assert.equal(await f.service.lookupVenueCashier(operation,{}),true);
+  for(const mismatch of [{id:'124'},{get_point:'125'},{shop_user_lineid:buyer},{point_balance:'-1'},{event_content:row.event_content+'x'}]){
+    f.state.rows=[{...row,...mismatch}];
+    assert.equal(await f.service.lookupVenueCashier(operation,{}),false);
+  }
+  f.state.rows=[{...row,get_point:'125'}];
+  assert.equal(await f.service.lookupVenueCashier({...operation,mode:'reward'},{}),true);
+  f.state.queryHook=()=>Response.json({success:true,data:{list:[row],pagination:{total:2,total_pages:2}}});
+  assert.equal(await f.service.lookupVenueCashier({...operation,receiptId:undefined},{}),false);
+  assert.equal(f.state.inserts.length,0);
 });
