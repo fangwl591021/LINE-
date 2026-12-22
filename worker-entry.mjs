@@ -1,4 +1,4 @@
-import legacyWorker, { runAutomatedUploaderMatch, deliverRegistrationShoppingCredits, storeInviteProfileView, scoreMemberDirectoryBatch, storeCommercePointService, getContractAdminNotificationIds, getContractAdminNotificationNames, verifiedFriendReferralNetwork } from './workerbackup.js';
+import legacyWorker, { runAutomatedUploaderMatch, deliverRegistrationShoppingCredits, storeInviteProfileView, scoreMemberDirectoryBatch, storeCommercePointService, getContractAdminNotificationIds, getContractAdminNotificationNames, verifiedFriendReferralNetwork, CARD_VIDEO_UPLOAD_PATH, CARD_VIDEO_PREVIEW_PATH, handleCardVideoRequest } from './workerbackup.js';
 import { CustomerTagAnalysisModule } from './worker/customer-tag-analysis.mjs';
 import { CardFateTagAnalysisModule } from './worker/card-fate-tag-analysis.mjs';
 import { CardUploaderMatchModule } from './worker/card-uploader-match.mjs';
@@ -441,6 +441,9 @@ async function handleCollectionCardImage(request, env, url) {
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === CARD_VIDEO_UPLOAD_PATH || requestUrl.pathname === CARD_VIDEO_PREVIEW_PATH) {
+      return handleCardVideoRequest(request, env, requestUrl.pathname, () => lineUserId(request, {}, env, { useCache: false }));
+    }
     if (requestUrl.pathname === '/v1/collection-card-image') {
       return handleCollectionCardImage(request, env, requestUrl);
     }

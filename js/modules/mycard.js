@@ -420,6 +420,7 @@
       if (!allowed) toggle.checked = false;
     }
     if (input) input.disabled = !allowed || !editingVideo;
+    $('#my-ecard-image-settings')?.classList.toggle('hidden', editingVideo);
   }
 
   function applyVideoConfigToFields(cfg) {
@@ -1012,30 +1013,34 @@
     }, 300);
   }
 
-  function applyMyVideoCardMedia(videoUrl, thumbnailUrl) {
-    var cleanVideoUrl = String(videoUrl || '').trim();
-    var cleanThumbnailUrl = String(thumbnailUrl || '').trim();
-    if (!cleanVideoUrl) {
-      if (window.showToast) window.showToast('沒有可套用的影片網址', true);
-      return false;
-    }
+  function getMyVideoUploadContext() {
+    if (!isMyCardVideoEditingMode() || !canUseMyCardVideoFlow() || videoCardTextSession) return null;
+    return wysiwygState.cfg || currentCardData;
+  }
 
-    focusMyECardSection();
+  function applyMyVideoCardMedia(videoUrl) {
+    var cleanVideoUrl = String(videoUrl || '').trim();
+    if (!cleanVideoUrl || !getMyVideoUploadContext()) return false;
+    var thumbnailUrl = window.getVideoCardTransparentPreview();
 
     var videoInput = $('#my-v1-video-url');
     var videoToggle = $('#my-v1-video-enabled');
     var imgInput = $('#my-v1-img-url');
-    var layout = getLayout();
 
     if (videoInput) videoInput.value = cleanVideoUrl;
     if (videoToggle) videoToggle.checked = true;
-    if (cleanThumbnailUrl) {
-      myEcardImgs[layout] = cleanThumbnailUrl;
-      if (imgInput) imgInput.value = cleanThumbnailUrl;
+    myEcardImgs.landscape = thumbnailUrl;
+    if (imgInput) imgInput.value = thumbnailUrl;
+    if (wysiwygState.cfg) {
+      Object.assign(wysiwygState.cfg, {
+        cardType: 'video', cardVersion: 'video', layoutStyle: 'landscape', videoUrl: cleanVideoUrl,
+        imgUrl: thumbnailUrl, thumbnailUrl: thumbnailUrl, previewUrl: thumbnailUrl
+      });
+      closeMyCardWysiwygEditor();
+      renderMyCardWysiwyg();
     }
 
     updatePreview();
-    if (window.showToast) window.showToast('已套用到影音名片區，請按儲存');
     return true;
   }
 
@@ -1074,13 +1079,13 @@
 
   async function applyMyVideoDraftToWysiwyg(cfg) {
     var jobId = getMyVideoDraftId();
-    if (!jobId || myVideoDraftApplied || !cfg) return cfg;
+    if (!jobId || myVideoDraftApplied || !cfg || cfg.videoUrl) return cfg;
     myVideoDraftApplied = true;
     if (typeof window.fetchAPI !== 'function') return cfg;
     try {
       var draft = await loadMyVideoDraftForDirectEdit();
       var videoUrl = String(draft.videoUrl || '').trim();
-      var thumbnailUrl = String(draft.thumbnailUrl || '').trim();
+      var thumbnailUrl = window.getVideoCardTransparentPreview();
       if (!videoUrl) throw new Error('影片草稿缺少影片網址');
       cfg.cardType = 'video';
       cfg.videoUrl = videoUrl;
@@ -1093,7 +1098,7 @@
         if (imgInput) imgInput.value = thumbnailUrl;
       }
       applyVideoConfigToFields(cfg);
-      if (window.showToast) window.showToast('已套入影片與縮圖，請編輯下半部內容後儲存。');
+      if (window.showToast) window.showToast('已載入影片，請編輯內容後儲存。');
     } catch (e) {
       console.warn('[mycard] video draft apply failed:', e);
       if (window.showToast) window.showToast('影片草稿讀取失敗：' + (e.message || '請重新輸入我的影片'), true);
@@ -1432,7 +1437,7 @@
     var videoUrl = getVideoUrlInput() || cfg.videoUrl || '';
     var videoEnabled = isMyCardVideoEditingMode() && isVideoModeEnabled() && !!videoUrl;
     var mediaHtml = videoEnabled
-      ? '<video class="w-full bg-slate-100 object-cover" style="aspect-ratio:' + ratio + ';" src="' + escapeHTML(videoUrl) + '" poster="' + escapeHTML(imgUrl) + '" controls playsinline muted></video>'
+      ? '<video class="w-full object-contain" style="aspect-ratio:' + ratio + ';" src="' + escapeHTML(videoUrl) + '" poster="' + escapeHTML(window.getVideoCardTransparentPreview()) + '" controls playsinline muted></video>'
       : '<div class="w-full bg-slate-100 bg-cover bg-center" style="aspect-ratio:' + ratio + ';background-image:url(&quot;' + escapeHTML(imgUrl) + '&quot;);"></div>';
     var buttonHtml = myEcardButtons.map(function(button) {
       return '<div class="block py-3 rounded-xl text-white text-center text-[14px] font-black mb-2.5 shadow-sm" style="background:' + escapeHTML(button.c || '#06C755') + '">' + escapeHTML(button.l || '按鈕') + '</div>';
@@ -1531,7 +1536,7 @@
       cfg.imgRatioSquare = '1:1';
     } else {
       var landscapeUrl = targetVersion === 'video'
-        ? (cfg.thumbnailUrl || cfg.previewUrl || cfg.imgUrl || myEcardImgs.landscape || '')
+        ? window.getVideoCardTransparentPreview()
         : (myEcardImgs.landscape || cfg.imgUrl || '');
       cfg.imgUrl = landscapeUrl;
       cfg.imgRatioLandscape = String(myEcardRatios.landscape || cfg.imgRatioLandscape || '20:13').replace('/', ':');
@@ -1553,6 +1558,10 @@
   async function saveMyECardConfig(evt) {
     syncButtonEditorDrafts();
     if (evt && evt.preventDefault) evt.preventDefault();
+    if ($('#my-v1-video-url')?.dataset.videoUploading === '1') {
+      window.showToast?.('影片上傳中，完成後即可儲存。', true);
+      return false;
+    }
     if ($('#my-v1-img-url')?.disabled) {
       window.showToast?.('封面圖片上傳中，完成後即可儲存。', true);
       return false;
@@ -1590,6 +1599,10 @@
       cfg.buttons = normalizeMyCardButtonsForSave(myEcardButtons);
       myEcardButtons = cfg.buttons.slice();
       syncVideoConfig(cfg);
+      if (targetVersion === 'video' && !cfg.videoUrl) {
+        window.showToast?.('請先上傳 MP4 影片', true);
+        return false;
+      }
       if (targetVersion !== 'video') {
         if (cfg.cardType === 'video') cfg.cardType = 'v1';
         delete cfg.cardVariant;
@@ -1725,6 +1738,7 @@
 
   function renderWysiwygLayoutSelector(cfg, inModal) {
     var current = currentWysiwygVersion(cfg);
+    if (current === 'video') return '';
     var options = [
       { value: 'landscape', label: '標準' },
       { value: 'portrait', label: '滿版' },
@@ -1855,6 +1869,10 @@
       await refreshCardLinksMode();
       if(!editorCurrent())return;
       currentCardData = resolvedCard || await resolveCurrentUserCard(true);
+      if (!currentCardData && isMyCardVideoEditingMode() && canUseMyCardVideoFlow()) {
+        var newVideoCard = await resolveMyCardVersion('video', true);
+        if (editorCurrent() && isEditableOwnCard(newVideoCard, 'video')) setActiveMyCard(newVideoCard);
+      }
       if(!editorCurrent())return;
       if (!currentCardData) {
         var preview = document.getElementById('my-card-wysiwyg-preview');
@@ -2108,10 +2126,13 @@
     var imgUrl = webImgUrl || shareImgUrl;
     var buttons = Array.isArray(cfg.buttons) ? cfg.buttons : [];
     var displayDesc = cfg.desc || fallbackMyCardDescription(currentCardData);
-    var isVideoHero = cfg.cardType === 'video' && cfg.videoUrl;
+    var isVideoEditor = activeVersion === 'video';
+    var hasVideo = !!cfg.videoUrl && (cfg.cardType === 'video' || isVideoEditor);
     var fallbackImg = 'https://placehold.co/800x520?text=Cover';
-    var heroMediaHtml = isVideoHero
-      ? '<video class="w-full object-cover bg-slate-100" style="aspect-ratio:' + escapeAttr(ratio) + ';" src="' + escapeAttr(cfg.videoUrl) + '" poster="' + escapeAttr(imgUrl || fallbackImg) + '" controls playsinline muted></video>'
+    var heroMediaHtml = isVideoEditor || hasVideo
+      ? (hasVideo
+        ? '<video class="block w-full object-cover" style="aspect-ratio:' + escapeAttr(ratio) + ';" src="' + escapeAttr(cfg.videoUrl) + '" poster="' + escapeAttr(window.getVideoCardTransparentPreview?.() || shareImgUrl) + '" controls playsinline preload="metadata"></video>'
+        : '<div class="min-h-28 grid place-items-center text-slate-500 text-sm">請上傳 MP4 影片</div>')
       : '<img src="' + escapeAttr(imgUrl || fallbackImg) + '" data-cover-fallback="' + escapeAttr(webImgUrl && shareImgUrl ? shareImgUrl : fallbackImg) + '" class="w-full bg-slate-100" style="' + (wysiwygState.recordMode ? 'display:block;width:100%;height:auto;object-fit:contain;' : 'object-fit:cover;aspect-ratio:' + escapeAttr(ratio) + ';') + '" onerror="this.onerror=null;this.src=this.dataset.coverFallback;">';
     var buttonHtml = buttons.map(function(button, index) {
       return '<button type="button" onclick="window.editMyCardWysiwygButton(' + index + ')" class="my-wysiwyg-target w-full py-3 rounded-xl text-white text-center text-[15px] font-black mb-2.5 shadow-sm active:scale-95" style="background:' + escapeAttr(safeCssColor(button.c, '#06C755')) + '">' +
@@ -2129,11 +2150,13 @@
           '</button>' +
           '<button type="button" data-my-card-wysiwyg-share onclick="window.shareMyCard(this, { currentEditor: true })" class="bg-red-500 text-white text-[12px] font-black px-4 py-1.5 rounded-full shadow-sm active:scale-95 transition-transform">分享</button>' +
         '</div>' +
-        '<div class="relative bg-slate-100">' +
-          '<button type="button" onclick="window.editMyCardWysiwygField(\'image\')" class="my-wysiwyg-target block w-full text-left active:opacity-90 rounded-none border-0">' +
+        '<div class="relative">' +
+          (isVideoEditor ? heroMediaHtml +
+            '<button type="button" onclick="window.editMyCardWysiwygField(\'image\')" class="block mx-auto my-3 px-4 py-2 min-h-11 rounded-xl bg-emerald-700 text-white text-sm font-bold">上傳 MP4 影片</button>' :
+          hasVideo ? heroMediaHtml : '<button type="button" onclick="window.editMyCardWysiwygField(\'image\')" class="my-wysiwyg-target block w-full text-left active:opacity-90 rounded-none border-0">' +
             '<span class="my-wysiwyg-edit-icon" style="top:12px;right:12px;"><span class="material-symbols-outlined">image</span></span>' +
             heroMediaHtml +
-          '</button>' +
+          '</button>') +
         '</div>' +
         '<div class="px-6 py-5 text-center">' +
           '<button type="button" onclick="window.editMyCardWysiwygField(\'title\')" class="my-wysiwyg-target block w-full text-[24px] font-black text-slate-900 rounded-xl px-2 py-1">' +
@@ -2285,6 +2308,13 @@
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     if (type === 'image') {
+      if (currentWysiwygVersion(cfg) === 'video') {
+        if (title) title.textContent = '上傳影音名片影片';
+        panel.innerHTML =
+          '<p class="text-sm text-slate-600 mb-4">支援 100 MB 以內的 MP4。系統會自動套用透明縮圖。</p>' +
+          '<button type="button" onclick="window.openMyCardWysiwygVideoUpload()" class="w-full min-h-11 rounded-xl bg-blue-600 text-white font-bold">選擇 MP4 檔案</button>';
+        return;
+      }
       if (title) title.textContent = '更換封面圖片';
       panel.innerHTML =
         '<div class="space-y-3">' +
@@ -2505,6 +2535,14 @@
     }
     closeMyCardWysiwygEditor();
     input.click();
+  }
+
+  function openMyCardWysiwygVideoUpload() {
+    if (!getMyVideoUploadContext()) {
+      window.showToast?.('此帳號沒有影音名片上傳權限', true);
+      return;
+    }
+    document.getElementById('file-my-v1-video')?.click();
   }
 
   async function saveCardRecordWysiwyg() {
@@ -2941,6 +2979,8 @@
   window.removeMyCardWysiwygButton = removeMyCardWysiwygButton;
   window.copyMyCardUrlVariant = copyMyCardUrlVariant;
   window.openMyCardWysiwygImageUpload = openMyCardWysiwygImageUpload;
+  window.openMyCardWysiwygVideoUpload = openMyCardWysiwygVideoUpload;
+  window.getMyVideoUploadContext = getMyVideoUploadContext;
   window.getMyCardUploadAspectRatio = getMyCardUploadAspectRatio;
   window.saveMyCardWysiwyg = saveMyCardWysiwyg;
   window.changeMyLayout = handleLayoutChange;

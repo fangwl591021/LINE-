@@ -4,7 +4,7 @@ import { normalizeLineContact } from '../js/modules/member-chat-line-contact.js'
 import { notificationPreference, saveNotificationPreference, deliverChatNotifications } from './member-chat-notifications.mjs';
 import { CHAT_INDUSTRIES, CHAT_INDUSTRY_FILTER, memberIndustryLabel } from './member-chat-industry.mjs';
 import { peerCard, ownCoupons, chatCoupon, SENDABLE_COUPON } from './member-chat-extras.mjs';
-import { DIRECTORY_MATCH_KEY, directoryScoresSql, registerDirectoryMatching, directoryMatchState, runDirectoryMatchJobs } from './member-chat-matching.mjs';
+import { DIRECTORY_MATCH_KEY, directoryMemberKeysSql, directoryScoresSql, registerDirectoryMatching, directoryMatchState, runDirectoryMatchJobs } from './member-chat-matching.mjs';
 import {isMemberNumber} from './member-number.mjs';
 import { hydrateMemberAvatars } from './member-chat-avatar.mjs';
 import { readDirectoryPresence, readIslandPresence, recordDirectoryPresence, recordIslandPresence } from './member-chat-presence.mjs';
@@ -164,16 +164,24 @@ const currentOwnCard = (card = 'c', user = 'u') => `${card}.row_id=(SELECT c2.ro
 const namedContactSql = `EXISTS(SELECT 1 FROM users u JOIN card_contacts c ON ${CARD_JOIN}
   WHERE CAST(u.row_id AS TEXT)=?2 AND ${ownCard('c')} AND ${REGISTERED} AND ${CURRENT_MEMBER}
   AND ${currentOwnCard()} AND ${validMemberNameSql(directoryName())})`;
-function directorySql({includeViewer=false}={}) {
-  return `SELECT c.row_id AS handle,u.row_id AS peer,u.line_id AS avatar_line_id,u.member_number,${directoryName()} AS name,c.company_name,c.title,COALESCE(c.updated_at,'') AS latest FROM card_contacts c JOIN users u ON ${CARD_JOIN}
-    WHERE ${ownCard('c')} AND ${REGISTERED} AND ${CURRENT_MEMBER} ${includeViewer?'':'AND CAST(u.row_id AS TEXT)<>?1'}
+function directorySql({includeViewer=false,useOriginalCardLookup=includeViewer}={}) {
+  // Select the latest card before applying search and contact filters. Preserve
+  // the original lookup for invite ranking and requests for specific handles.
+  const rankedCards = useOriginalCardLookup ? '' : `WITH member_keys AS MATERIALIZED (${directoryMemberKeysSql()}), ranked_cards AS MATERIALIZED (
+      SELECT c.row_id AS handle,k.peer,ROW_NUMBER() OVER(PARTITION BY k.peer ORDER BY c.updated_at DESC,c.row_id DESC) AS rn
+      FROM card_contacts c JOIN member_keys k ON k.owner=${cardOwner('c')} WHERE ${ownCard('c')}
+    )`;
+  const cards = useOriginalCardLookup ? `card_contacts c JOIN users u ON ${CARD_JOIN}`
+    : 'ranked_cards r JOIN card_contacts c ON c.row_id=r.handle JOIN users u ON u.row_id=r.peer';
+  return `${rankedCards} SELECT c.row_id AS handle,u.row_id AS peer,u.line_id AS avatar_line_id,u.member_number,${directoryName()} AS name,c.company_name,c.title,COALESCE(c.updated_at,'') AS latest FROM ${cards}
+    WHERE ${useOriginalCardLookup ? ownCard('c') : 'r.rn=1'} AND ${REGISTERED} AND ${CURRENT_MEMBER} ${includeViewer?'':'AND CAST(u.row_id AS TEXT)<>?1'}
     AND ?2 IS NOT NULL AND ?5 IS NOT NULL AND ?6 IS NOT NULL
     AND ${validMemberNameSql(directoryName())}
     AND COALESCE((SELECT accepting FROM member_chat_preferences WHERE member_id=CAST(u.row_id AS TEXT)),1)=1
     AND NOT EXISTS(SELECT 1 FROM member_chat_blocks b WHERE (b.member_id=?1 AND b.blocked_id=CAST(u.row_id AS TEXT)) OR (b.member_id=CAST(u.row_id AS TEXT) AND b.blocked_id=?1))
     AND (${['c.name', 'c.english_name', 'u.name', 'c.company_name', 'c.title'].map(field => `instr(replace(lower(COALESCE(${field},'')),' ',''),?3)>0`).join(' OR ')})
     AND ${CHAT_INDUSTRY_FILTER}
-    AND ${currentOwnCard()}
+    ${useOriginalCardLookup ? `AND ${currentOwnCard()}` : ''}
     `;
 }
 const directoryArgs = (actor, after = '', q = '', industry = '') => [actor.memberId, after, q.toLowerCase().replace(/ /g, ''), industry, JSON.stringify(actor.ids), actor.user.line_id];
@@ -340,7 +348,7 @@ async function collectionRecommendationExclusions(db, actor, body) {
 }
 async function marketPeer(db, actor, value, recommendation = false) {
   const handle = marketHandle(value);
-  const row = await statement(db, `SELECT p.peer FROM (${publicDirectorySql()}) p WHERE p.public_handle=?7
+  const row = await statement(db, `SELECT p.peer FROM (${publicDirectorySql({useOriginalCardLookup:true})}) p WHERE p.public_handle=?7
     ${recommendation ? `AND ${excludeMarketReferral('p.peer')}` : ''} LIMIT 1`, ...directoryArgs(actor),handle).first();
   if (!row) fail('MEMBER_UNAVAILABLE', '此名片目前未公開或未開放聯絡', 404);
   return { handle, peer:text(row.peer) };
@@ -370,7 +378,7 @@ async function memberPresence(db, actor, params, env, directory = false) {
   let handles;
   try { handles = JSON.parse(raw); } catch { fail('INVALID_QUERY', '請重新選擇公開會員'); }
   if (!Array.isArray(handles) || !handles.length || handles.length > 100 || handles.some(handle => typeof handle !== 'string' || !handle || handle.length > 180 || /[/\\\u0000-\u001f\u007f]/.test(handle)) || new Set(handles).size !== handles.length) fail('INVALID_QUERY', '請選擇1至100位公開會員');
-  const source = directory ? `SELECT d.handle,d.peer FROM (${directorySql()}) d
+  const source = directory ? `SELECT d.handle,d.peer FROM (${directorySql({useOriginalCardLookup:true})}) d
     JOIN card_contacts c ON c.row_id=d.handle WHERE ${uniqueCardMember('c')}
       AND (SELECT count(*) FROM users WHERE line_id=d.avatar_line_id)=1
       AND (SELECT count(*) FROM user_identity_links l WHERE l.status='active'
@@ -390,7 +398,7 @@ async function directoryPeer(db, actor, encodedHandle) {
   const state = await contactState(db, actor.memberId, peer.memberId);
   if (state.blocked || !state.accepting) fail('CONTACT_CLOSED', '對方目前未開放聯絡', 403);
   // Recheck the same current directory entry; a stored/guessed older card ID grants no extra visibility.
-  const visible = await statement(db, `${directorySql()} AND c.row_id=?7 LIMIT 1`, ...directoryArgs(actor), handle).first();
+  const visible = await statement(db, `${directorySql({useOriginalCardLookup:true})} AND c.row_id=?7 LIMIT 1`, ...directoryArgs(actor), handle).first();
   if (!visible) fail('MEMBER_UNAVAILABLE', '會員名單已變更，請重新搜尋', 403);
   return peer.memberId;
 }
@@ -430,7 +438,7 @@ async function listMembers(db, actor, params, env, fetcher) {
   const order = random ? 'RANDOM()' : sort === 'match' ? 'COALESCE(score,-1) DESC,latest DESC,CAST(handle AS TEXT)' : sort === 'latest' ? 'latest DESC,CAST(handle AS TEXT)' : 'CAST(handle AS TEXT)';
   const afterSql = random ? '1=1' : !sort ? 'CAST(handle AS TEXT)>?2' : `(?2='' OR ${sort === 'match' ? 'COALESCE(score,-1)<?7 OR (COALESCE(score,-1)=?7 AND ' : ''}(latest<?8 OR (latest=?8 AND CAST(handle AS TEXT)>?9))${sort === 'match' ? ')' : ''})`;
   let result;
-  const query = async withScores => rows(db, `${directoryScoresSql(directorySql(), cardMemberJoin, withScores)}
+  const query = async withScores => rows(db, `${directoryScoresSql(directorySql(), withScores)}
     SELECT *,SUM(CASE WHEN score IS NULL AND (TRIM(COALESCE(company_name,''))<>'' OR TRIM(COALESCE(title,''))<>'') THEN 1 ELSE 0 END) OVER() AS pending FROM scored
     WHERE ${afterSql} ORDER BY ${order} LIMIT ${random ? PAGE : PAGE + 1}`, ...directoryArgs(actor, after, q, industry), ...(sort && !random ? anchor : []));
   try { result = await query(true); }
@@ -671,7 +679,7 @@ export async function processMemberDirectoryMatches(env, score) {
   return runDirectoryMatchJobs(env, {
     resolve, score,
     self: (db, actor) => statement(db, `SELECT c.company_name,c.title FROM card_contacts c WHERE ${ownCard('c')} AND ${cardOwner('c')} IN (SELECT value FROM json_each(?)) ORDER BY c.updated_at DESC,c.row_id DESC LIMIT 1`, JSON.stringify(actor.ids)).first(),
-    candidates: (db, actor, limit) => rows(db, `${directoryScoresSql(directorySql(), cardMemberJoin)} SELECT * FROM scored WHERE score IS NULL
+    candidates: (db, actor, limit) => rows(db, `${directoryScoresSql(directorySql())} SELECT * FROM scored WHERE score IS NULL
       AND (TRIM(COALESCE(company_name,''))<>'' OR TRIM(COALESCE(title,''))<>'') ORDER BY latest DESC,CAST(handle AS TEXT) LIMIT ?7`, ...directoryArgs(actor), limit)
   });
 }

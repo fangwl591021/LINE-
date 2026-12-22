@@ -24,9 +24,10 @@ ok(worker.includes("mode: 'wysiwyg-card'"), 'my-card reply exposes WYSIWYG edit 
 
 ok(worker.includes('const LineOAMyVideoKeywordModule = {'), 'video-card keyword module exists');
 ok(worker.includes("replace(/\\s+/g, '') === '影音名片'"), 'video-card keyword uses normalized exact match');
-ok(worker.includes("sourceType: 'video_profile'"), 'video-card save uses video_profile source type');
+ok(worker.includes("sourceType: version === 'video' ? 'video_profile' : 'self_profile'"), 'the card-version resolver creates a separate video_profile row');
 ok(worker.includes("videoStorageKind: 'dedicated_video_card'"), 'video-card config is marked as dedicated video card');
 ok(worker.includes('videoQuickReplyItems'), 'video-card reply includes quick replies');
+ok(worker.includes('this.buildUploadMessage(this.buildVideoEditUrl('), 'new and remade video cards open the managed upload editor');
 
 ok(worker.includes('const LineOACardCoolKeywordModule = {'), 'AI card folder keyword module exists');
 ok(worker.includes("=== '名片酷'") && worker.includes("=== 'ai名片夾'"), 'AI card folder accepts legacy and current keyword labels');

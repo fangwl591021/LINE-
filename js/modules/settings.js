@@ -17,7 +17,7 @@
   }
 
   var urls = [
-    'js/modules/settings-core.js?v=20260816-cardquota2',
+    'js/modules/settings-core.js?v=20260816-cardquota2&video=2',
     'js/modules/settings-card-quota.js?v=20260816-cardquota2',
     'js/modules/settings-card-quota-runtime.js?v=20260816-cardquota2'
   ];

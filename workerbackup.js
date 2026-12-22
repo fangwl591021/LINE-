@@ -912,6 +912,113 @@ const StorageModule = {
   }
 };
 
+export const CARD_VIDEO_UPLOAD_PATH = '/v1/card-videos';
+export const CARD_VIDEO_PREVIEW_PATH = `${CARD_VIDEO_UPLOAD_PATH}/transparent-preview.png`;
+const CARD_VIDEO_PREVIEW_URL = `https://line-engine.fangwl591021.workers.dev${CARD_VIDEO_PREVIEW_PATH}`;
+const CARD_VIDEO_MAX_BYTES = 100_000_000;
+// 200 × 130 RGBA PNG, with alpha zero for every pixel.
+const transparentCardVideoPreview = 'iVBORw0KGgoAAAANSUhEUgAAAMgAAACCCAYAAAADm4eUAAAAfElEQVR42u3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAXwOW0QABIr07nAAAAABJRU5ErkJggg==';
+
+async function openCardVideoStream(body, fileSize) {
+  const reader = body.getReader();
+  const header = new Uint8Array(12);
+  const chunks = [];
+  let filled = 0;
+  while (filled < header.length) {
+    const { value, done } = await reader.read();
+    if (done) return null;
+    chunks.push(value);
+    const bytes = value.subarray(0, header.length - filled);
+    header.set(bytes, filled);
+    filled += bytes.length;
+  }
+  const boxSize = new DataView(header.buffer).getUint32(0);
+  const box = String.fromCharCode(...header.subarray(4, 8));
+  const brand = String.fromCharCode(...header.subarray(8, 12));
+  if (box !== 'ftyp' || boxSize < 16 || boxSize > fileSize || !/^(isom|iso[2-9]|mp4[12]|avc1|M4V |MSNV|dash|hvc1|hev1)$/.test(brand)) {
+    await reader.cancel().catch(() => {});
+    return null;
+  }
+  return new ReadableStream({
+    async pull(controller) {
+      if (chunks.length) {
+        controller.enqueue(chunks.shift());
+        return;
+      }
+      const { value, done } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) { return reader.cancel(reason); }
+  });
+}
+
+export async function handleCardVideoRequest(request, env, pathname, verifyLineUser) {
+  if (pathname === CARD_VIDEO_PREVIEW_PATH) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+    }
+    const png = Uint8Array.from(atob(transparentCardVideoPreview), char => char.charCodeAt(0));
+    return new Response(request.method === 'GET' ? png : null, { headers: {
+      'Content-Type': 'image/png',
+      'Content-Length': String(png.byteLength),
+      'Cache-Control': 'public, max-age=86400',
+      'Access-Control-Allow-Origin': '*'
+    } });
+  }
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Card-Video-Size'
+    } });
+  }
+  if (request.method !== 'POST') return Utils.jsonResponse({ success: false }, 405);
+
+  try {
+    const userId = await verifyLineUser();
+    if (!userId || !LineOAMyVideoKeywordModule.canUse(await LineOAMyVideoKeywordModule.loadActor(env, userId))) {
+      return Utils.jsonResponse({ success: false, error: '請使用有影音名片權限的 LINE 帳號登入。' }, 403);
+    }
+    if (!env.IMG_BUCKET) return Utils.jsonResponse({ success: false, error: '影音儲存服務暫時無法使用。' }, 503);
+    const contentLength = request.headers.get('content-length');
+    const declaredLength = request.headers.get('x-card-video-size');
+    const fileSize = Number(contentLength || declaredLength);
+    if (!Number.isSafeInteger(fileSize) || fileSize < 16 || (contentLength && declaredLength && Number(declaredLength) !== fileSize)) {
+      return Utils.jsonResponse({ success: false, error: '無法確認影片檔案大小，請重新選擇 MP4。' }, 400);
+    }
+    if (fileSize > CARD_VIDEO_MAX_BYTES) return Utils.jsonResponse({ success: false, error: '影片檔案需在 100 MB 以內。' }, 413);
+    if (!request.body || request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'video/mp4') {
+      return Utils.jsonResponse({ success: false, error: '請選擇 MP4 影片檔。' }, 415);
+    }
+    const stream = await openCardVideoStream(request.body, fileSize);
+    if (!stream) return Utils.jsonResponse({ success: false, error: '無法辨識 MP4 影片檔。' }, 415);
+
+    const key = `card-media/video/${crypto.randomUUID()}.mp4`;
+    const { readable, writable } = new FixedLengthStream(fileSize);
+    const abort = new AbortController();
+    try {
+      await Promise.all([
+        stream.pipeTo(writable, { signal: abort.signal }),
+        env.IMG_BUCKET.put(key, readable, { httpMetadata: {
+          contentType: 'video/mp4',
+          cacheControl: 'public, max-age=31536000, immutable'
+        } })
+      ]);
+    } catch (error) {
+      abort.abort();
+      throw error;
+    }
+    return Utils.jsonResponse({ success: true, data: {
+      url: `${StorageModule.publicBaseUrl(env)}/${key}`,
+      key,
+      previewUrl: CARD_VIDEO_PREVIEW_URL
+    } }, 201);
+  } catch {
+    return Utils.jsonResponse({ success: false, error: '影片上傳失敗，請再試一次。' }, 502);
+  }
+}
+
 // ==================== 模組 3: AI 服務 (AI Module) ====================
 // ==================== LINE OA Tools Module ====================
 const LineOAModule = {
@@ -3696,8 +3803,6 @@ const LineOAStoreSearchKeywordModule = {
 const LineOAMyVideoKeywordModule = {
   statePrefix: 'lineoa:myvideo:',
   draftPrefix: 'lineoa:myvideo:draft:',
-  ttlSeconds: 1800,
-  draftTtlSeconds: 86400,
 
   text(value, fallback = '') {
     return String(value ?? '').trim() || fallback;
@@ -3735,26 +3840,13 @@ const LineOAMyVideoKeywordModule = {
     return text === '取消' || text === '取消影片' || text === '停止';
   },
 
-  isText(event) {
-    return event?.type === 'message' && event?.message?.type === 'text';
-  },
-
-  isImage(event) {
-    return event?.type === 'message' && event?.message?.type === 'image' && !!event?.message?.id;
-  },
-
-  normalizeVideoUrl(value) {
-    const raw = this.text(value);
-    if (!raw) return '';
-    const matched = raw.match(/https:\/\/[^\s]+/i);
-    const url = matched ? matched[0] : raw;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:') return '';
-      return parsed.toString();
-    } catch (e) {
-      return '';
-    }
+  isLegacyUploadEvent(event, state) {
+    if (event?.type !== 'message') return false;
+    const message = event.message;
+    if (state?.step === 'await_thumbnail') return message?.type === 'image';
+    if (state?.step !== 'await_video_url') return false;
+    return message?.type === 'video' ||
+      (message?.type === 'text' && /^https:\/\/[^\s]+\.mp4(?:[?#][^\s]*)?$/i.test(this.text(message.text)));
   },
 
   async loadState(env, userId) {
@@ -3769,12 +3861,6 @@ const LineOAMyVideoKeywordModule = {
     }
   },
 
-  async saveState(env, userId, state) {
-    if (!env.ACTMASTER_KV || !userId) return false;
-    await env.ACTMASTER_KV.put(this.stateKey(userId), JSON.stringify(state), { expirationTtl: this.ttlSeconds });
-    return true;
-  },
-
   async clearState(env, userId) {
     if (!env.ACTMASTER_KV || !userId) return;
     await env.ACTMASTER_KV.delete(this.stateKey(userId)).catch(() => {});
@@ -3783,24 +3869,16 @@ const LineOAMyVideoKeywordModule = {
   async loadActor(env, userId) {
     const id = this.text(userId);
     if (!id) return { role: 'user', user: null };
-    if (SecurityModule.isHardAdmin(id)) return { role: 'admin', user: null };
+    if (SecurityModule.isHardAdmin(id)) return { role: 'admin', user: null, canonicalUserId: id };
     if (!D1ReadModule.hasD1(env)) return { role: 'user', user: null };
     const identity = await D1ReadModule.findUserByIdentity(env, id).catch(() => null);
     const user = identity && identity.user;
     const role = user ? SecurityModule.sanitizeRole(id, user.role, user) : 'user';
-    return { role, user };
+    return { role, user, canonicalUserId: this.text(identity?.canonicalId, id) };
   },
 
   canUse(actor) {
     return actor && (actor.role === 'admin' || actor.role === 'store');
-  },
-
-  async saveDraft(env, draft) {
-    if (!env.ACTMASTER_KV) throw new Error('Missing ACTMASTER_KV');
-    const jobId = draft.jobId || (crypto.randomUUID ? crypto.randomUUID() : `VID_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
-    const payload = { ...draft, jobId, status: 'ready', updatedAt: new Date().toISOString() };
-    await env.ACTMASTER_KV.put(this.draftKey(jobId), JSON.stringify(payload), { expirationTtl: this.draftTtlSeconds });
-    return payload;
   },
 
   async loadDraft(env, jobId) {
@@ -3843,96 +3921,9 @@ const LineOAMyVideoKeywordModule = {
     return rowId.startsWith('CARD_VIDEO_') || config.videoStorageKind === 'dedicated_video_card';
   },
 
-  isVideoCardLike(row) {
-    const rowId = this.text(row && row.row_id);
-    const config = this.parseCardConfig(row);
-    return rowId.startsWith('CARD_VIDEO_')
-      || config.cardVariant === 'video_card'
-      || config.videoCard === true
-      || config.cardType === 'video'
-      || config.videoStorageKind === 'dedicated_video_card';
-  },
-
-  async findTargetCard(env, userId) {
-    const rows = LineOAChatModule.filterLineOaMyCardCandidates(await LineOAChatModule.findMySelfCards(env, userId));
-    return rows.find(row => !this.isVideoCardLike(row)) || rows[0] || null;
-  },
-
   async findDedicatedVideoCard(env, userId) {
     const rows = await LineOAChatModule.findMyVideoCards(env, userId);
     return (Array.isArray(rows) ? rows : []).find(row => this.isDedicatedVideoCard(row)) || null;
-  },
-
-  buildVideoCardConfig(baseRow, videoUrl, thumbnailUrl) {
-    const baseConfig = this.parseCardConfig(baseRow);
-    return {
-      ...baseConfig,
-      cardType: 'video',
-      cardVariant: 'video_card',
-      videoCard: true,
-      videoStorageKind: 'dedicated_video_card',
-      templateVersion: 'my-video-card-v1',
-      sourceType: 'video_profile',
-      visibility: 'private',
-      isPrivate: true,
-      layoutStyle: 'landscape',
-      imgUrl: thumbnailUrl,
-      imgUrlLandscape: thumbnailUrl,
-      videoUrl,
-      thumbnailUrl,
-      previewUrl: thumbnailUrl,
-      buttons: Array.isArray(baseConfig.buttons) && baseConfig.buttons.length
-        ? baseConfig.buttons
-        : (baseRow ? LineOAChatModule.autoCardButtons(D1ReadModule.cardRow(baseRow)) : [])
-    };
-  },
-
-  async ensureVideoCard(env, userId, state) {
-    if (!D1ReadModule.hasD1(env)) return null;
-    const id = this.text(userId);
-    const videoUrl = this.text(state && state.videoUrl);
-    const thumbnailUrl = this.text(state && state.thumbnailUrl);
-    const existingVideo = await this.findDedicatedVideoCard(env, id);
-    const baseRow = await this.findTargetCard(env, id);
-    const baseCard = baseRow ? D1ReadModule.cardRow(baseRow) : null;
-    const rowId = this.text(existingVideo && existingVideo.row_id) || `CARD_VIDEO_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const config = this.buildVideoCardConfig(baseRow, videoUrl, thumbnailUrl);
-    const payload = {
-      rowId,
-      lineId: id,
-      creatorId: id,
-      ownerUserId: id,
-      profileUserId: id,
-      sourceType: 'video_profile',
-      visibility: 'private',
-      poolEligible: 0,
-      aiReviewStatus: 'pending',
-      networkId: this.text(baseCard && baseCard.networkId, 'admin'),
-      name: this.text(baseCard && baseCard.name, '影音名片'),
-      englishName: this.text(baseCard && baseCard.englishName),
-      companyName: this.text(baseCard && baseCard.companyName),
-      title: this.text(baseCard && baseCard.title),
-      department: this.text(baseCard && baseCard.department),
-      mobile: this.text(baseCard && baseCard.mobile),
-      officePhone: this.text(baseCard && baseCard.officePhone),
-      email: this.text(baseCard && baseCard.email),
-      website: this.text(baseCard && baseCard.website),
-      socials: this.text(baseCard && baseCard.socials),
-      address: this.text(baseCard && baseCard.address),
-      services: this.text(baseCard && baseCard.services),
-      notes: this.text(baseCard && baseCard.notes, 'LINE OA 影音名片建立'),
-      imageUrl: thumbnailUrl,
-      customConfig: JSON.stringify(config),
-      tags: this.text(baseCard && baseCard.tags, '#影音名片')
-    };
-    const saved = await D1WriteModule.upsertCard({
-      ...payload,
-      authenticatedUserId: id,
-      userId: id,
-      authenticatedRole: 'admin'
-    }, env);
-    if (!saved || saved.success === false) throw new Error(saved?.error || 'video card save failed');
-    return { rowId, baseRowId: this.text(baseRow && baseRow.row_id), card: saved.data || null, created: !existingVideo };
   },
 
   buildVideoEditUrl(userId, env, rowId = '') {
@@ -3970,212 +3961,59 @@ const LineOAMyVideoKeywordModule = {
     return message;
   },
 
-  buildWysiwygUrl(userId, env, draft) {
-    const liffId = this.text(env.POINT_LIFF_ID || env.LIFF_ID || '1660923784-vViMTZ1y');
-    const params = new URLSearchParams({
-      mode: 'wysiwyg-card',
-      videoCard: '1',
-      videoDraft: this.text(draft.jobId)
-    });
-    if (userId) params.set('lineUserId', userId);
-    if (draft.rowId) params.set('rowId', draft.rowId);
-    return `https://liff.line.me/${encodeURIComponent(liffId)}?${params.toString()}`;
-  },
-
-  buildStartMessage() {
-    return {
-      type: 'text',
-      text: '\u5f71\u7247\u540d\u7247\u8a2d\u5b9a\u958b\u59cb\u3002\n\u8acb\u5148\u8f38\u5165\u5f71\u7247\u7db2\u5740\u3002\n\n\u6ce8\u610f\uff1aLINE Flex \u5f71\u7247\u5efa\u8b70\u4f7f\u7528\u53ef\u76f4\u63a5\u64ad\u653e\u7684 HTTPS MP4 \u7db2\u5740\u3002'
-    };
-  },
-
-  buildThumbnailPrompt() {
-    return {
-      type: 'text',
-      text: '\u5df2\u6536\u5230\u5f71\u7247\u7db2\u5740\u3002\n\u8acb\u4e0a\u50b3\u7e2e\u5716\u76f8\u7247\uff0c\u7e2e\u5716\u6703\u653e\u5728\u5f71\u7247\u4e0a\u534a\u90e8\u3002',
-      quickReply: {
-        items: [{
-          type: 'action',
-          action: { type: 'camera', label: '\u62cd\u7167' }
-        }, {
-          type: 'action',
-          action: { type: 'cameraRoll', label: '\u9078\u7167\u7247' }
-        }]
-      }
-    };
-  },
-
-  buildEditMessage(editUrl) {
+  buildUploadMessage(editUrl) {
     return {
       type: 'template',
-      altText: '\u5f71\u7247\u540d\u7247\u8349\u7a3f\u5b8c\u6210',
+      altText: '上傳影音名片',
       template: {
         type: 'buttons',
-        title: '\u5f71\u7247\u540d\u7247\u8349\u7a3f\u5b8c\u6210',
-        text: '\u5f71\u7247\u8207\u7e2e\u5716\u5df2\u5957\u5165\uff0c\u8acb\u7de8\u8f2f\u4e0b\u534a\u90e8\u5167\u5bb9\u3002',
-        actions: [{
-          type: 'uri',
-          label: '\u7de8\u8f2f\u5f71\u7247\u540d\u7247',
-          uri: editUrl
-        }]
+        title: '影音名片',
+        text: '開啟編輯器上傳 MP4，縮圖會自動套用。',
+        actions: [{ type: 'uri', label: '開啟上傳', uri: editUrl }]
       }
     };
   },
 
-  buildEditFallbackMessage(editUrl) {
-    return {
-      type: 'text',
-      text: '\u5f71\u7247\u540d\u7247\u8349\u7a3f\u5b8c\u6210\uff0c\u8acb\u9ede\u958b\u7de8\u8f2f\uff1a\n' + editUrl
-    };
-  },
-
-  buildThumbnailReceivedMessage() {
-    return {
-      type: 'text',
-      text: '\u5df2\u6536\u5230\u7e2e\u5716\uff0c\u6b63\u5728\u5efa\u7acb\u5f71\u7247\u540d\u7247\u8349\u7a3f\u3002\u5b8c\u6210\u5f8c\u6703\u63a8\u9001\u7de8\u8f2f\u9023\u7d50\u3002'
-    };
-  },
-
-  buildThumbnailErrorMessage() {
-    return {
-      type: 'text',
-      text: '\u7e2e\u5716\u8655\u7406\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u8f38\u5165\u300c\u6211\u7684\u5f71\u7247\u300d\u518d\u8a66\u4e00\u6b21\u3002'
-    };
-  },
-
-  async processThumbnailAndPush(userId, messageId, state, env) {
-    try {
-      const imageDataUri = await LineOACardCoolKeywordModule.fetchLineImageDataUri(env, messageId);
-      const thumbnailUrl = await StorageModule.upload(imageDataUri, env);
-      if (!thumbnailUrl) throw new Error('thumbnail upload failed');
-      const videoCard = await this.ensureVideoCard(env, userId, {
-        videoUrl: this.text(state.videoUrl),
-        thumbnailUrl
-      });
-      const draft = await this.saveDraft(env, {
-        userId,
-        rowId: this.text(videoCard && videoCard.rowId),
-        videoUrl: this.text(state.videoUrl),
-        thumbnailUrl,
-        card: videoCard && videoCard.card ? videoCard.card : null,
-        createdAt: new Date().toISOString()
-      });
-      await this.clearState(env, userId);
-      const editUrl = this.buildWysiwygUrl(userId, env, draft);
-      const result = await LineOACardCoolKeywordModule.pushLine(userId, [this.buildEditMessage(editUrl)], env);
-      if (!result.success) {
-        console.error('My video edit push failed', result);
-        await LineOACardCoolKeywordModule.pushLine(userId, [this.buildEditFallbackMessage(editUrl)], env);
-      }
-    } catch (e) {
-      console.error('My video thumbnail async processing failed', e);
-      await LineOACardCoolKeywordModule.pushLine(userId, [this.buildThumbnailErrorMessage()], env);
-    }
-  },
-
-  async reply(events, env, ctx) {
+  async reply(events, env) {
     for (const event of Array.isArray(events) ? events : []) {
       const replyToken = this.text(event.replyToken);
       const userId = this.eventUserId(event);
       if (!replyToken || !userId) continue;
 
-      if (this.isKeyword(event) || this.isRemakeKeyword(event)) {
-        const actor = await this.loadActor(env, userId);
-        if (!this.canUse(actor)) {
-          const result = await LineOAChatModule.replyLine({
-            replyToken,
-            messages: [{ type: 'text', text: '影片名片目前僅開放付費租戶、店長與管理員使用。' }]
-          }, env);
-          if (!result.success) console.error('My video permission reply failed', result);
-          return true;
-        }
-        if (this.isKeyword(event)) {
-          const existingVideo = await this.findDedicatedVideoCard(env, userId);
-          if (existingVideo) {
-            let message = await this.buildExistingVideoCardFlex(existingVideo, userId, env);
-            if (message) message = await LineOAChatModule.attachSocialLikeCountToFlexMessage(message, existingVideo, env);
-            if (message) {
-              const result = await LineOAChatModule.replyLine({ replyToken, messages: [message] }, env);
-              if (!result.success) console.error('Existing my video reply failed', result);
-              return true;
-            }
-          }
-        }
-        await this.clearState(env, userId);
-        await this.saveState(env, userId, { step: 'await_video_url', createdAt: new Date().toISOString() });
-        const result = await LineOAChatModule.replyLine({ replyToken, messages: [this.buildStartMessage()] }, env);
-        if (!result.success) console.error('My video start reply failed', result);
-        return true;
-      }
-
-      const state = await this.loadState(env, userId);
-      if (!state || !state.step) continue;
-
-      if (this.isCancel(event)) {
-        await this.clearState(env, userId);
-        const result = await LineOAChatModule.replyLine({ replyToken, messages: [{ type: 'text', text: '已取消影片名片設定。' }] }, env);
-        if (!result.success) console.error('My video cancel reply failed', result);
-        return true;
-      }
-
-      if (state.step === 'await_video_url') {
-        if (!this.isText(event)) continue;
-        const videoUrl = this.normalizeVideoUrl(event.message.text);
-        if (!videoUrl) {
-          const result = await LineOAChatModule.replyLine({
-            replyToken,
-            messages: [{ type: 'text', text: '影片網址格式不正確。請輸入 HTTPS 影片網址，例如 https://example.com/video.mp4。' }]
-          }, env);
-          if (!result.success) console.error('My video invalid url reply failed', result);
-          return true;
-        }
-        await this.saveState(env, userId, { ...state, step: 'await_thumbnail', videoUrl, updatedAt: new Date().toISOString() });
-        const result = await LineOAChatModule.replyLine({ replyToken, messages: [this.buildThumbnailPrompt()] }, env);
-        if (!result.success) console.error('My video thumbnail prompt failed', result);
-        return true;
-      }
-
-      if (state.step === 'await_thumbnail') {
-        if (!this.isImage(event)) continue;
-        const result = await LineOAChatModule.replyLine({ replyToken, messages: [this.buildThumbnailReceivedMessage()] }, env);
-        if (!result.success) console.error('My video thumbnail received reply failed', result);
-        const job = this.processThumbnailAndPush(userId, event.message.id, state, env);
-        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
-        else await job;
-        return true;
-        try {
-          const imageDataUri = await LineOACardCoolKeywordModule.fetchLineImageDataUri(env, event.message.id);
-          const thumbnailUrl = await StorageModule.upload(imageDataUri, env);
-          if (!thumbnailUrl) throw new Error('縮圖上傳失敗');
-          const targetCard = await this.findTargetCard(env, userId);
-          const draft = await this.saveDraft(env, {
-            userId,
-            rowId: this.text(targetCard && targetCard.row_id),
-            videoUrl: this.text(state.videoUrl),
-            thumbnailUrl,
-            createdAt: new Date().toISOString()
-          });
+      const keyword = this.isKeyword(event);
+      const remake = this.isRemakeKeyword(event);
+      if (!keyword && !remake) {
+        const state = await this.loadState(env, userId);
+        if (!state?.step) continue;
+        if (this.isCancel(event)) {
           await this.clearState(env, userId);
-          const editUrl = this.buildWysiwygUrl(userId, env, draft);
-          const result = await LineOAChatModule.replyLine({ replyToken, messages: [this.buildEditMessage(editUrl)] }, env);
-          if (!result.success) {
-            console.error('My video edit reply failed', result);
-            await LineOACardCoolKeywordModule.pushLine(userId, [this.buildEditFallbackMessage(editUrl)], env);
-          }
-          return true;
-        } catch (e) {
-          console.error('My video thumbnail processing failed', e);
-          const result = await LineOAChatModule.replyLine({
-            replyToken,
-            messages: [{ type: 'text', text: '縮圖處理失敗，請重新上傳清楚的圖片。' }]
-          }, env);
-          if (!result.success) {
-            console.error('My video error reply failed', result);
-            await LineOACardCoolKeywordModule.pushLine(userId, [{ type: 'text', text: '\u7e2e\u5716\u8655\u7406\u5931\u6557\uff0c\u8acb\u91cd\u65b0\u8f38\u5165\u300c\u6211\u7684\u5f71\u7247\u300d\u518d\u8a66\u4e00\u6b21\u3002' }], env);
-          }
+          const result = await LineOAChatModule.replyLine({ replyToken, messages: [{ type: 'text', text: '已取消影片名片設定。' }] }, env);
+          if (!result.success) console.error('My video cancel reply failed', result);
           return true;
         }
+        if (!this.isLegacyUploadEvent(event, state)) continue;
       }
+
+      await this.clearState(env, userId);
+      if (!this.canUse(await this.loadActor(env, userId))) {
+        const result = await LineOAChatModule.replyLine({
+          replyToken,
+          messages: [{ type: 'text', text: '影片名片目前僅開放付費租戶、店長與管理員使用。' }]
+        }, env);
+        if (!result.success) console.error('My video permission reply failed', result);
+        return true;
+      }
+
+      const existingVideo = await this.findDedicatedVideoCard(env, userId);
+      let message = null;
+      if (keyword && existingVideo) {
+        message = await this.buildExistingVideoCardFlex(existingVideo, userId, env);
+        if (message) message = await LineOAChatModule.attachSocialLikeCountToFlexMessage(message, existingVideo, env);
+      }
+      if (!message) message = this.buildUploadMessage(this.buildVideoEditUrl(userId, env, this.text(existingVideo?.row_id)));
+      const result = await LineOAChatModule.replyLine({ replyToken, messages: [message] }, env);
+      if (!result.success) console.error('My video reply failed', result);
+      return true;
     }
     return false;
   }
@@ -8888,7 +8726,15 @@ const MessagingModule = {
 
     let hero = { type: "image", url: imgUrl, size: "full", aspectRatio: aspectRatio, aspectMode: imageAspectMode, action: { type: "uri", uri: badgeUrl } };
     if (config.cardType === 'video' && config.videoUrl) {
-      hero = { type: "video", url: config.videoUrl, previewUrl: imgUrl, aspectRatio: aspectRatio, altContent: { type: "image", size: "full", aspectRatio: aspectRatio, aspectMode: imageAspectMode, url: imgUrl, action: { type: "uri", uri: badgeUrl } } };
+      const fallbackImage = [config.thumbnailUrl, config.previewUrl, imgUrl].find(url =>
+        typeof url === 'string' && /^https:\/\//i.test(url) && url !== CARD_VIDEO_PREVIEW_URL
+      );
+      const altContent = fallbackImage
+        ? { type: 'image', size: 'full', aspectRatio, aspectMode: imageAspectMode, url: fallbackImage, action: { type: 'uri', uri: badgeUrl } }
+        : { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
+          { type: 'button', style: 'primary', action: { type: 'uri', label: '觀看影片', uri: badgeUrl } }
+        ] };
+      hero = { type: 'video', url: config.videoUrl, previewUrl: CARD_VIDEO_PREVIEW_URL, aspectRatio, altContent };
     }
 
     const titleText = (config.title || card['姓名'] || ' ').trim() || ' ';
@@ -16034,6 +15880,46 @@ const CardVersionResolverModule = {
     return saved.data || null;
   },
 
+  async createVideoSkeleton(baseRow, userId, displayName, env) {
+    const base = baseRow || {};
+    const config = this.parseConfig(baseRow);
+    const template = config.contactLinksV2 ? CardLinks.project(config, D1ReadModule.cardRow(base), true) : config;
+    const rowId = `CARD_VIDEO_${crypto.randomUUID()}`;
+    const data = {
+      row_id: rowId,
+      line_id: userId,
+      creator_id: userId,
+      owner_user_id: userId,
+      profile_user_id: userId,
+      source_type: 'video_profile',
+      visibility: 'private',
+      pool_eligible: 0,
+      ai_review_status: 'pending',
+      network_id: this.text(base.network_id, 'admin'),
+      name: this.text(base.name, this.text(displayName, '影音名片')),
+      image_url: CARD_VIDEO_PREVIEW_URL,
+      custom_config: JSON.stringify({
+        cardVersion: 'video', cardType: 'video', cardVariant: 'video_card', videoCard: true,
+        videoStorageKind: 'dedicated_video_card', layoutStyle: 'landscape', imgRatioLandscape: '20:13',
+        imgUrl: CARD_VIDEO_PREVIEW_URL, thumbnailUrl: CARD_VIDEO_PREVIEW_URL, previewUrl: CARD_VIDEO_PREVIEW_URL,
+        title: this.text(template.title), desc: this.text(template.desc),
+        descAlign: this.text(template.descAlign, 'start'), descColor: this.text(template.descColor, '#666666'),
+        buttons: Array.isArray(template.buttons) ? template.buttons : []
+      })
+    };
+    for (const field of ['english_name', 'company_name', 'title', 'department', 'tax_id', 'mobile', 'office_phone', 'extension', 'fax', 'email', 'website', 'socials', 'address', 'services', 'notes', 'tags']) {
+      data[field] = this.text(base[field]);
+    }
+    const columns = Object.keys(data);
+    // A retried or concurrent open must return the existing card without clearing its media.
+    return D1ReadModule.first(env, `
+      INSERT INTO card_contacts (${columns.join(',')},updated_at)
+      SELECT ${columns.map(() => '?').join(',')},CURRENT_TIMESTAMP
+      WHERE NOT EXISTS (SELECT 1 FROM card_contacts WHERE source_type='video_profile' AND profile_user_id=?)
+      RETURNING *
+    `, [...Object.values(data), userId]);
+  },
+
   async resolve(payload = {}, env, options = {}) {
     const userId = this.text(payload.authenticatedUserId || payload.userId || payload.lineUserId || payload.lineId);
     const version = this.normalizeVersion(payload.cardVersion || payload.version || payload.layout || payload.layoutStyle);
@@ -16051,7 +15937,12 @@ const CardVersionResolverModule = {
     const staticBase = staticRows[0];
     const base = version === 'video' ? videoRows[0] : staticBase;
     if (options.createIfMissing || payload.createIfMissing === true || payload.createIfMissing === 'true') {
-      const created = base ? await this.createVersionFromBase(base, userId, version, env) : null;
+      if (version === 'video' && options.allowVideoCreate === true) {
+        const inserted = await this.createVideoSkeleton(staticBase, userId, options.videoOwnerName, env);
+        const saved = inserted || (await this.loadRowsForUser(userId, env)).find(row => this.isVideoRow(row));
+        if (saved) return { success: true, data: { rowId: this.text(saved.row_id), version, versionMatched: true, created: !!inserted, card: D1ReadModule.cardRow(saved) } };
+      }
+      const created = version !== 'video' && base ? await this.createVersionFromBase(base, userId, version, env) : null;
       if (created) return { success: true, data: { rowId: created.rowId, version, versionMatched: true, created: true, card: created } };
     }
     if (base) {
@@ -17401,9 +17292,18 @@ async function dispatchAction(action, payload, request, env) {
     }
     case 'resolveMyCardVersion': {
       try {
-        return await CardVersionResolverModule.resolve(payload || {}, env, {
-          createIfMissing: payload && (payload.createIfMissing === true || payload.createIfMissing === 'true')
-        });
+        const createIfMissing = payload.createIfMissing === true || payload.createIfMissing === 'true';
+        const version = CardVersionResolverModule.normalizeVersion(payload.cardVersion || payload.version || payload.layout || payload.layoutStyle);
+        if (createIfMissing && version === 'video') {
+          const videoActor = actor?.token && await LineOAMyVideoKeywordModule.loadActor(env, actor.userId);
+          if (!videoActor?.canonicalUserId || !LineOAMyVideoKeywordModule.canUse(videoActor)) {
+            return { success: false, error: '請使用有影音名片權限的 LINE 帳號登入。' };
+          }
+          return await CardVersionResolverModule.resolve({ ...payload, authenticatedUserId: videoActor.canonicalUserId }, env, {
+            createIfMissing, allowVideoCreate: true, videoOwnerName: videoActor.user?.name
+          });
+        }
+        return await CardVersionResolverModule.resolve(payload || {}, env, { createIfMissing });
       } catch (e) {
         console.error("resolveMyCardVersion failed", e);
         return { success: false, error: e && e.message ? e.message : 'resolveMyCardVersion failed' };
