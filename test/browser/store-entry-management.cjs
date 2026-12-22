@@ -43,7 +43,7 @@ const {chromium}=require('playwright');
    const page=await browser.newPage({viewport:{width,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);
    await page.route('**/*',localOnly);
    await page.goto(origin);await page.evaluate(role=>window.userRole=role,role);await page.locator('#partner').click();await page.locator('[data-form=search]').waitFor();assert.equal(await page.locator('[data-form=product-search]').count(),0);
-   await page.locator('[data-do=manage]').first().click();await page.locator('[data-form=store]').waitFor();assert.equal(await page.locator('[data-form=store] [name=name]').inputValue(),'本人合成公司');await page.waitForFunction(()=>document.querySelector('.shop-brand-mark img')?.naturalWidth>0);
+   await page.locator('[data-do=manage]').first().click();await page.locator('[data-form=store]').waitFor();assert.equal(await page.locator('[data-form=store] [name=name]').inputValue(),'本人合成公司');await page.locator('.shop-toolbar-point').waitFor();assert.equal(await page.locator('.shop-toolbar img').count(),0);
    assert.equal(await page.locator('.shop-bar [data-do=manage]').getAttribute('aria-current'),'page');
    await page.locator('.shop-bar [data-do=discover]').click();await page.locator('[data-form=product-search]').waitFor();assert.equal(await page.locator('.shop-bar [data-do=discover]').getAttribute('aria-current'),'page');assert.equal(await page.locator('.shop-bar [data-do=manage]').getAttribute('aria-current'),'false');
    assert.equal(await page.locator('[data-discovered-product]').count(),2);

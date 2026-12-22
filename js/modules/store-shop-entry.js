@@ -10,7 +10,7 @@
         document.head.appendChild(css);
       }
       const script = document.createElement('script');
-      script.src = 'js/modules/store-shop.js?v=78&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1&venueQr=1';
+      script.src = 'js/modules/store-shop.js?v=78&org=1&publish=2&game=2&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&buyerOrders=1&orderFlex=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1&venueQr=1&compactShell=1';
       const timer = setTimeout(() => finish(new Error('商城載入逾時，請重試')), 15000);
       function finish(error) {
         clearTimeout(timer); script.onload = script.onerror = null;
@@ -57,7 +57,7 @@
     const merchant = ['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase());
     if (vendorSections.has(section)) {
       if (registered && merchant) {
-        await window.openStoreShop('', '', '', section, '', {onBack:backToChat,backLabel:'返回聊天室'});
+        await window.openStoreShop('', '', '', section, '', {onBack:backToChat,backLabel:'返回聊天室',backInToolbar:true});
       } else {
         window.goPage('store-shop', true);
         const root=document.getElementById('page-store-shop');
@@ -70,7 +70,7 @@
     const compact = section==='chat-full-application';
     if (registered && merchant && !application) {
       await window.openStoreShop('', '', '', section==='chat-products'?'new-product':'manage', '',
-        {onBack:backToChat,backLabel:'返回聊天室'});
+        {onBack:backToChat,backLabel:'返回聊天室',backInToolbar:true});
       return;
     }
     window.goPage('store-shop', true);
@@ -166,16 +166,17 @@
     let returned = false, storeReady = false, returnButton;
     function addReturn() {
       if (typeof options.onBack !== 'function') return;
+      const toolbarBack = options.backInToolbar && root.querySelector('.shop-toolbar .shop-home-return');
       const back = document.createElement('button');
-      back.type = 'button'; back.textContent = options.backLabel || '← 返回棋盤'; back.className = 'shop-link';
-      back.style.cssText = 'position:sticky;top:0;z-index:30;min-height:44px;margin:8px;padding:10px 16px;background:#fff;color:#047857;border:1px solid #047857;border-radius:12px;font-weight:700';
+      back.type = 'button'; back.textContent = options.backLabel || '← 返回棋盤'; back.className = 'shop-link shop-source-return';
+      if (!toolbarBack) back.style.cssText = 'position:sticky;top:0;z-index:30;min-height:44px;margin:8px;padding:10px 16px;background:#fff;color:#047857;border:1px solid #047857;border-radius:12px;font-weight:700';
       back.onclick = () => {
         if (returned) return;
         returned = true;
         if (options.storeReadyLabel) options.onBack(storeReady);
         else options.onBack();
       };
-      root.prepend(back);
+      (toolbarBack || root).prepend(back);
       returnButton = back;
     }
     addReturn();

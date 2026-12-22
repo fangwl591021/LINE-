@@ -139,7 +139,7 @@ const rootAction=(page,action)=>page.locator('.shop-content [data-do="'+action+'
 async function assertRoleHeader(page,mode){
   const state=await page.evaluate(()=>{
     const root=document.querySelector('#page-store-shop'),tools=root.querySelector('.shop-shell-tools');
-    const controls=[...root.querySelectorAll('.shop-home-return button,.shop-brand-entry,.points-view-switch,.shop-shell-tools button')].filter(n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(n).visibility!=='hidden';}).map(n=>{const r=n.getBoundingClientRect();return {name:n.getAttribute('aria-label')||n.dataset.do,left:r.left,right:r.right,top:r.top,bottom:r.bottom};});
+    const controls=[...root.querySelectorAll('.shop-home-return button,.shop-toolbar-point,.points-view-switch,.shop-shell-tools button')].filter(n=>{const r=n.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(n).visibility!=='hidden';}).map(n=>{const r=n.getBoundingClientRect();return {name:n.getAttribute('aria-label')||n.dataset.do,left:r.left,right:r.right,top:r.top,bottom:r.bottom};});
     const overlaps=[];for(let i=0;i<controls.length;i++)for(let j=i+1;j<controls.length;j++){
       const a=controls[i],b=controls[j];if(Math.min(a.right,b.right)>Math.max(a.left,b.left)+.5&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+.5)overlaps.push({first:a,second:b});
     }
@@ -147,7 +147,7 @@ async function assertRoleHeader(page,mode){
   });
   assert.equal(state.toolsPresent,true,'merchant identity keeps a shell-tools element for both views');
   assert.equal(state.toolsDisplay,mode==='merchant'?'flex':'none','merchant tools are visible only in the merchant view');
-  assert.deepEqual(state.overlaps,[],'header actions, brand and return have separate click areas');
+  assert.deepEqual(state.overlaps,[],'toolbar actions and returns have separate click areas');
 }
 
 async function run(){
