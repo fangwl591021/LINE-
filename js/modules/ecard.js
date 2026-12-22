@@ -4,6 +4,7 @@ window.currentEcardImgs = { landscape: '', portrait: '', square: '' };
 window.currentEcardRatios = { landscape: '20:13', portrait: '400:600', square: '1:1' };
 window.__ecardAutoSyncBound = window.__ecardAutoSyncBound || false;
 window.currentEcardLinksV2 = false;
+let ecardPortraitWebImage = null;
 
 const ECardAutoDefaults = {
   lineUrl: 'https://lin.ee/y7h8BUF',
@@ -350,12 +351,19 @@ window.buildECardConfigFromFields = function() {
   const layoutVal = document.querySelector('input[name="ecard-layout"]:checked')?.value || 'landscape';
   window.syncECardButtonsFromFields({ render: false });
   window.currentEcardButtons = normalizeECardButtonsForSave(window.currentEcardButtons);
+  const storedConfig = parseStoredECardConfig(window.currentCard);
+  const portraitUrl = window.currentEcardImgs.portrait;
+  const portraitWebImage = ecardPortraitWebImage && ecardPortraitWebImage.card === window.currentCard
+    ? getMatchingPortraitWebImage(ecardPortraitWebImage.image, portraitUrl)
+    : null;
   return {
-    ...(window.currentEcardLinksV2 ? window.CardLinks.project(parseStoredECardConfig(window.currentCard), window.currentCard, true) : parseStoredECardConfig(window.currentCard)),
+    ...(window.currentEcardLinksV2 ? window.CardLinks.project(storedConfig, window.currentCard, true) : storedConfig),
     ...(window.currentEcardLinksV2 ? { _cardLinksEditing:'v2' } : {}),
     layoutStyle: layoutVal,
     imgUrl: window.currentEcardImgs.landscape,
-    imgUrlPortrait: window.currentEcardImgs.portrait,
+    imgUrlPortrait: portraitUrl,
+    // The server merges saved fields, so send null to clear an old pair.
+    ...(portraitWebImage || storedConfig.portraitWebImage ? { portraitWebImage } : {}),
     imgUrlSquare: window.currentEcardImgs.square,
     imgRatioLandscape: '20:13',
     imgRatioPortrait: window.currentEcardRatios.portrait.replace('/', ':'),
@@ -405,6 +413,18 @@ function toAbsoluteECardUrl(url) {
 function cleanECardFlexImageUrl(url) {
   const value = toAbsoluteECardUrl(url);
   return /^https:\/\//i.test(value) ? value : '';
+}
+
+function getMatchingPortraitWebImage(image, portraitUrl) {
+  const shareUrl = String(portraitUrl || '').trim();
+  const url = typeof image?.url === 'string' ? image.url.trim() : '';
+  if (!shareUrl || image?.shareUrl !== shareUrl || url === shareUrl || !/^https:\/\//i.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.username || parsed.password ? null : { shareUrl, url };
+  } catch {
+    return null;
+  }
 }
 
 function cleanECardFlexHttpsUri(uri) {
@@ -698,6 +718,7 @@ let ecardInitSequence = 0;
 window.initECardSettings = async function(card) {
   if (!card) return;
   const sequence = ++ecardInitSequence;
+  ecardPortraitWebImage = null;
   const enabled = !!(window.CardLinksRuntime && await window.CardLinksRuntime.refresh());
   if (sequence !== ecardInitSequence || (window.currentCard && String(window.currentCard.rowId || '') !== String(card.rowId || ''))) return;
   window.currentEcardLinksV2 = enabled;
@@ -712,6 +733,8 @@ window.initECardSettings = async function(card) {
     portrait: cleanECardFlexImageUrl(cfg.imgUrlPortrait || ''),
     square: cleanECardFlexImageUrl(cfg.imgUrlSquare || '')
   };
+  const portraitWebImage = getMatchingPortraitWebImage(cfg.portraitWebImage, window.currentEcardImgs.portrait);
+  if (portraitWebImage) ecardPortraitWebImage = { card, image: portraitWebImage };
   
   window.currentEcardRatios = {
     landscape: cfg.imgRatioLandscape || '20:13',
@@ -725,14 +748,7 @@ window.initECardSettings = async function(card) {
   if (layoutRadio) layoutRadio.checked = true;
 
   // 3. 封面圖片 (優先取 JSON，若無則抓取傳統「名片圖檔」欄位作為備援)
-  const imgInput = document.getElementById('v1-img-url');
-  if (imgInput) {
-    imgInput.value = window.currentEcardImgs[layoutVal];
-    imgInput.oninput = function() {
-       window.currentEcardImgs[layoutVal] = this.value;
-       window.updateECardPreview();
-    };
-  }
+  bindOtherECardImageInput(layoutVal);
 
   // 4. 影片設定
   window.currentEcardVideoUrl = String(cfg.videoUrl || cfg.video_url || cfg.heroVideoUrl || '').trim();
@@ -818,16 +834,23 @@ window.addV1Button = function() {
  */
 window.changeOtherLayout = function() {
   const layoutStyle = document.querySelector('input[name="ecard-layout"]:checked')?.value || 'landscape';
+  bindOtherECardImageInput(layoutStyle);
+  window.updateECardPreview();
+};
+
+function bindOtherECardImageInput(layoutStyle) {
   const imgInput = document.getElementById('v1-img-url');
   if (imgInput) {
     imgInput.value = window.currentEcardImgs[layoutStyle] || '';
     imgInput.oninput = function() {
-       window.currentEcardImgs[layoutStyle] = this.value;
-       window.updateECardPreview();
+      window.currentEcardImgs[layoutStyle] = this.value;
+      if (layoutStyle === 'portrait' && ecardPortraitWebImage?.image.shareUrl !== this.value.trim()) {
+        ecardPortraitWebImage = null;
+      }
+      window.updateECardPreview();
     };
   }
-  window.updateECardPreview();
-};
+}
 
 function ecardLayoutFromImageRatio(ratio, fallback) {
     const text = String(ratio || '').trim();
@@ -844,16 +867,23 @@ function selectOtherECardLayout(layout) {
     if (target) target.checked = true;
 }
 
-window.setOtherUploadImage = function(url, ratio) {
-    const currentLayout = document.querySelector('input[name="ecard-layout"]:checked')?.value || 'landscape';
-    const layoutStyle = ratio ? ecardLayoutFromImageRatio(ratio, currentLayout) : currentLayout;
-    const cleanUrl = cleanECardFlexImageUrl(url);
-    selectOtherECardLayout(layoutStyle);
-    window.currentEcardImgs[layoutStyle] = cleanUrl || url;
-    if (ratio) window.currentEcardRatios[layoutStyle] = ratio.replace(':', '/');
-    const imgInput = document.getElementById('v1-img-url');
-    if (imgInput) imgInput.value = window.currentEcardImgs[layoutStyle];
-    window.updateECardPreview();
+window.getOtherECardUploadLayout = function(ratio) {
+  const currentLayout = document.querySelector('input[name="ecard-layout"]:checked')?.value || 'landscape';
+  return ecardLayoutFromImageRatio(ratio, currentLayout);
+};
+
+window.setOtherUploadImage = function(url, ratio, webUrl) {
+  const layoutStyle = window.getOtherECardUploadLayout(ratio);
+  const cleanUrl = cleanECardFlexImageUrl(url);
+  selectOtherECardLayout(layoutStyle);
+  window.currentEcardImgs[layoutStyle] = cleanUrl || url;
+  if (layoutStyle === 'portrait') {
+    const image = getMatchingPortraitWebImage({ shareUrl: cleanUrl, url: webUrl }, cleanUrl);
+    ecardPortraitWebImage = image ? { card: window.currentCard, image } : null;
+  }
+  if (ratio) window.currentEcardRatios[layoutStyle] = ratio.replace(':', '/');
+  bindOtherECardImageInput(layoutStyle);
+  window.updateECardPreview();
 };
 
 /**

@@ -90,15 +90,33 @@ function cropperCanvasOptions(scope, fallbackSize) {
   return { ...common, maxWidth: size, maxHeight: size };
 }
 
-function cardCoverSelectionOptions(cropper) {
-  const { width, height } = cropper.getData();
+function cardCoverSelectionOptions({ width, height }, maxWidth, maxHeight) {
   const longest = Math.max(width, height);
   if (!(width > 0 && height > 0 && Number.isFinite(longest))) return null;
-  const scale = Math.min(1, 1024 / longest);
+  const scale = Math.min(1, maxWidth / width, maxHeight / height);
   // In Cropper.js 1.5.13, maxWidth/maxHeight first downscale the full source.
   // Explicit output dimensions preserve the pixels inside the selected region.
   return { width: width * scale, height: height * scale, imageSmoothingEnabled: true, imageSmoothingQuality: 'high' };
 }
+
+function encodeDetailedCardCover(canvas) {
+  for (const quality of [0.94, 0.90, 0.86]) {
+    const jpeg = canvas.toDataURL('image/jpeg', quality);
+    if (jpeg.startsWith('data:image/jpeg;base64,') && jpeg.length <= 1333300) return jpeg;
+  }
+  return '';
+}
+
+window.getCardPortraitWebUrl = function(config) {
+  const image = config?.portraitWebImage;
+  if (!image?.shareUrl || image.shareUrl !== config.imgUrlPortrait || typeof image.url !== 'string') return '';
+  try {
+    const parsed = new URL(image.url);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : '';
+  } catch {
+    return '';
+  }
+};
 
 window.zoomCropper = function(delta, scope) {
   const instance = getCropperByScope(scope);
@@ -933,6 +951,7 @@ window.confirmCustomImageCrop = async function() {
   const targetInputId = window.currentUploadTargetId;
   const targetInput = document.getElementById(targetInputId);
   if (!targetInput) return window.showToast('找不到圖片欄位，請重新開啟。', true);
+  if (targetInput.disabled) return;
   const btn = document.getElementById('btn-confirm-crop');
   btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[18px] align-middle">refresh</span> 處理中...';
   btn.disabled = true;
@@ -940,7 +959,13 @@ window.confirmCustomImageCrop = async function() {
   const selectedRatio = normalizeCropperRatio(cropperOutputRatioState.default);
   const isCardCover = targetInputId === 'my-v1-img-url' || targetInputId === 'v1-img-url';
   const keepCoverDetail = isCardCover && (selectedRatio === '400:600' || selectedRatio === 'free');
-  const options = keepCoverDetail ? cardCoverSelectionOptions(cropperInstance) : cropperCanvasOptions('default', 800);
+  const selection = keepCoverDetail ? cropperInstance.getData() : null;
+  const portraitCover = keepCoverDetail && (targetInputId === 'my-v1-img-url'
+    ? normalizeCropperRatio(window.getMyCardUploadAspectRatio?.() ?? selectedRatio) === '400:600'
+    : window.getOtherECardUploadLayout?.(selection.width / selection.height) === 'portrait');
+  const options = keepCoverDetail
+    ? cardCoverSelectionOptions(selection, portraitCover ? 800 : 1024, portraitCover ? 1200 : 1024)
+    : cropperCanvasOptions('default', 800);
   const canvas = options && cropperInstance.getCroppedCanvas(options);
   if (!canvas?.width || !canvas.height) {
     btn.disabled = false;
@@ -950,17 +975,25 @@ window.confirmCustomImageCrop = async function() {
   const imgRatio = selectedRatio !== 'free'
     ? selectedRatio
     : Math.round(canvas.width) + ':' + Math.round(canvas.height);
-  let quality = keepCoverDetail ? 0.94 : 0.8;
-  const preferredLength = keepCoverDetail ? 1333300 : 660000;
-  const qualityFloor = keepCoverDetail ? 0.86 : 0.3;
-  let base64Image = canvas.toDataURL('image/jpeg', quality);
-
-  while (base64Image.length > preferredLength && quality > qualityFloor) {
-    quality = keepCoverDetail ? Math.max(qualityFloor, quality - 0.04) : quality - 0.15;
+  // Flex image dimensions must fit inside 1024 × 1024.
+  const lineCanvas = portraitCover && canvas.height > 1024
+    ? cropperInstance.getCroppedCanvas(cardCoverSelectionOptions(selection, 800, 1024))
+    : canvas;
+  const hasWebCover = lineCanvas !== canvas;
+  const webCover = hasWebCover ? encodeDetailedCardCover(canvas) : '';
+  let base64Image = '';
+  if (keepCoverDetail) {
+    base64Image = encodeDetailedCardCover(lineCanvas);
+  } else {
+    let quality = 0.8;
     base64Image = canvas.toDataURL('image/jpeg', quality);
+    while (base64Image.length > 660000 && quality > 0.3) {
+      quality -= 0.15;
+      base64Image = canvas.toDataURL('image/jpeg', quality);
+    }
   }
 
-  if (keepCoverDetail && (!base64Image.startsWith('data:image/jpeg;base64,') || base64Image.length > preferredLength)) {
+  if (keepCoverDetail && (!base64Image || (hasWebCover && !webCover))) {
     btn.disabled = false;
     btn.textContent = '確認裁切';
     return window.showToast('封面圖片太大，請調整裁切範圍或換一張圖片。', true);
@@ -979,15 +1012,27 @@ window.confirmCustomImageCrop = async function() {
   window.showToast('圖片上傳中...');
 
   try {
-    const res = await window.fetchAPI('uploadImageToR2', { base64Image }, true);
-    if (res && res.url) {
+    const actorId = window.currentUserProfile?.userId;
+    const activeCard = window.currentCard;
+    const activeUserCard = window.currentUserCard;
+    const [res, webRes] = await Promise.all([
+      window.fetchAPI('uploadImageToR2', { base64Image }, true),
+      hasWebCover ? window.fetchAPI('uploadImageToR2', { base64Image: webCover }, true) : null
+    ]);
+    if (isCardCover && (window.currentUserProfile?.userId !== actorId || window.currentCard !== activeCard ||
+      (targetInputId === 'my-v1-img-url' && window.currentUserCard !== activeUserCard) ||
+      !targetInput.isConnected || targetInput.value !== '圖片上傳中...')) {
+      if (targetInput.value === '圖片上傳中...') targetInput.value = '';
+      return;
+    }
+    if (res?.url && (!hasWebCover || webRes?.url)) {
       targetInput.value = res.url;
       window.showToast('圖片已成功上傳');
 
       if (targetInputId === 'my-v1-img-url') {
-        if (typeof window.setMyUploadImage === 'function') window.setMyUploadImage(res.url, imgRatio);
+        if (typeof window.setMyUploadImage === 'function') window.setMyUploadImage(res.url, imgRatio, webRes?.url);
       } else if (targetInputId === 'v1-img-url') {
-        if (typeof window.setOtherUploadImage === 'function') window.setOtherUploadImage(res.url, imgRatio);
+        if (typeof window.setOtherUploadImage === 'function') window.setOtherUploadImage(res.url, imgRatio, webRes?.url);
       } else if (targetInputId === 'input-store-banner') {
         const preview = document.getElementById('setting-preview-banner');
         if (preview) preview.src = res.url;
@@ -995,10 +1040,10 @@ window.confirmCustomImageCrop = async function() {
         if (typeof window.setHomeProfileAvatar === 'function') window.setHomeProfileAvatar(res.url);
       }
     } else {
-      throw new Error(res.error || '上傳失敗');
+      throw new Error(res?.error || webRes?.error || '上傳失敗');
     }
   } catch (err) {
-    targetInput.value = originalVal;
+    if (targetInput.value === '圖片上傳中...') targetInput.value = originalVal;
     window.showToast(err.message, true);
   } finally {
     targetInput.disabled = false;
