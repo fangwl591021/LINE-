@@ -103,6 +103,8 @@ browserTest('actual member review POP precedes file preparation and API; retry r
 browserTest('mobile DM picker can return from the background and run recognition exactly once',async t=>{
   const browser=await playwright.chromium.launch({headless:true,channel:'chrome'});t.after(()=>browser.close());
   const page=await indexPage(browser);
+  // Keep the fixed DM dates in the future while exercising the editable event.
+  await page.clock.setFixedTime(new Date('2026-12-14T00:00:00Z'));
   const requests=[];
   let multiple=false,startOnly=false;
   const published=[];
