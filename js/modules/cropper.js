@@ -90,6 +90,16 @@ function cropperCanvasOptions(scope, fallbackSize) {
   return { ...common, maxWidth: size, maxHeight: size };
 }
 
+function cardCoverSelectionOptions(cropper) {
+  const { width, height } = cropper.getData();
+  const longest = Math.max(width, height);
+  if (!(width > 0 && height > 0 && Number.isFinite(longest))) return null;
+  const scale = Math.min(1, 1024 / longest);
+  // In Cropper.js 1.5.13, maxWidth/maxHeight first downscale the full source.
+  // Explicit output dimensions preserve the pixels inside the selected region.
+  return { width: width * scale, height: height * scale, imageSmoothingEnabled: true, imageSmoothingQuality: 'high' };
+}
+
 window.zoomCropper = function(delta, scope) {
   const instance = getCropperByScope(scope);
   if (!instance) return;
@@ -920,35 +930,48 @@ window.uploadCustomImageToR2 = function(inputEl, targetInputId, forcedRatio = nu
 
 window.confirmCustomImageCrop = async function() {
   if (!cropperInstance) return;
+  const targetInputId = window.currentUploadTargetId;
+  const targetInput = document.getElementById(targetInputId);
+  if (!targetInput) return window.showToast('找不到圖片欄位，請重新開啟。', true);
   const btn = document.getElementById('btn-confirm-crop');
   btn.innerHTML = '<span class="material-symbols-outlined animate-spin text-[18px] align-middle">refresh</span> 處理中...';
   btn.disabled = true;
 
-  let size = 800;
-  let quality = 0.8;
-
-  const canvas = cropperInstance.getCroppedCanvas(cropperCanvasOptions('default', size));
-
   const selectedRatio = normalizeCropperRatio(cropperOutputRatioState.default);
+  const isCardCover = targetInputId === 'my-v1-img-url' || targetInputId === 'v1-img-url';
+  const keepCoverDetail = isCardCover && (selectedRatio === '400:600' || selectedRatio === 'free');
+  const options = keepCoverDetail ? cardCoverSelectionOptions(cropperInstance) : cropperCanvasOptions('default', 800);
+  const canvas = options && cropperInstance.getCroppedCanvas(options);
+  if (!canvas?.width || !canvas.height) {
+    btn.disabled = false;
+    btn.textContent = '確認裁切';
+    return window.showToast('請選好裁切範圍後再試。', true);
+  }
   const imgRatio = selectedRatio !== 'free'
     ? selectedRatio
     : Math.round(canvas.width) + ':' + Math.round(canvas.height);
+  let quality = keepCoverDetail ? 0.94 : 0.8;
+  const preferredLength = keepCoverDetail ? 1333300 : 660000;
+  const qualityFloor = keepCoverDetail ? 0.86 : 0.3;
   let base64Image = canvas.toDataURL('image/jpeg', quality);
 
-  while (base64Image.length > 660000 && quality > 0.3) {
-    quality -= 0.15;
-    base64Image = cropperInstance.getCroppedCanvas(cropperCanvasOptions('default', size)).toDataURL('image/jpeg', quality);
+  while (base64Image.length > preferredLength && quality > qualityFloor) {
+    quality = keepCoverDetail ? Math.max(qualityFloor, quality - 0.04) : quality - 0.15;
+    base64Image = canvas.toDataURL('image/jpeg', quality);
   }
 
-  if (base64Image.length > 800000) {
+  if (keepCoverDetail && (!base64Image.startsWith('data:image/jpeg;base64,') || base64Image.length > preferredLength)) {
+    btn.disabled = false;
+    btn.textContent = '確認裁切';
+    return window.showToast('封面圖片太大，請調整裁切範圍或換一張圖片。', true);
+  }
+  if (!keepCoverDetail && base64Image.length > 800000) {
     window.cancelCrop();
     return window.showToast('圖片檔案過大無法壓縮，請選擇其他圖片', true);
   }
 
   window.cancelCrop();
 
-  const targetInputId = window.currentUploadTargetId;
-  const targetInput = document.getElementById(targetInputId);
   const originalVal = targetInput.value;
   targetInput.value = '圖片上傳中...';
   targetInput.disabled = true;
