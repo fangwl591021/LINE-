@@ -27,6 +27,7 @@
   var myEcardButtons = [];
   var myEcardStateLoaded = false;
   var myEcardImgs = { landscape: '', portrait: '', square: '' };
+  var myEcardPortraitWebImage = null;
   var myEcardRatios = { landscape: '20:13', portrait: '400:600', square: '1:1' };
   var wysiwygState = { cfg: null, field: '', buttonIndex: -1, recordMode: false };
   // A text-only campaign session reuses the video canvas and field editor, but
@@ -812,6 +813,7 @@
       portrait: cfg.imgUrlPortrait || '',
       square: cfg.imgUrlSquare || ''
     };
+    myEcardPortraitWebImage = cfg.portraitWebImage || null;
     myEcardRatios = {
       landscape: cfg.imgRatioLandscape || '20:13',
       portrait: cfg.imgRatioPortrait || '400:600',
@@ -841,6 +843,7 @@
       portrait: cfg.imgUrlPortrait || '',
       square: cfg.imgUrlSquare || ''
     };
+    myEcardPortraitWebImage = cfg.portraitWebImage || null;
     myEcardRatios = {
       landscape: cfg.imgRatioLandscape || '20:13',
       portrait: cfg.imgRatioPortrait || '400:600',
@@ -1466,7 +1469,15 @@
     }
   }
 
-  function setMyUploadImage(url, ratio) {
+  function syncMyPortraitWebImage(cfg) {
+    if (window.getCardPortraitWebUrl?.({ imgUrlPortrait: cfg.imgUrlPortrait, portraitWebImage: myEcardPortraitWebImage })) {
+      cfg.portraitWebImage = myEcardPortraitWebImage;
+    } else if (cfg.portraitWebImage && !window.getCardPortraitWebUrl?.(cfg)) {
+      cfg.portraitWebImage = null;
+    }
+  }
+
+  function setMyUploadImage(url, ratio, webUrl) {
     var _wysiwygModal = document.getElementById('my-card-wysiwyg-modal');
     var wysiwygOpen = !!(wysiwygState && wysiwygState.cfg && _wysiwygModal && !_wysiwygModal.classList.contains('hidden'));
     var layout = wysiwygOpen
@@ -1477,14 +1488,17 @@
 
     selectMyECardLayout(layout);
     myEcardImgs[layout] = cleanUrl;
+    if (layout === 'portrait') myEcardPortraitWebImage = webUrl ? { shareUrl: cleanUrl, url: webUrl } : null;
     if (ratio) myEcardRatios[layout] = String(ratio).replace(':', '/');
 
     var imgInput = $('#my-v1-img-url');
     if (imgInput) imgInput.value = cleanUrl;
     if (wysiwygOpen) {
       wysiwygState.cfg.layoutStyle = layout;
-      if (layout === 'portrait') wysiwygState.cfg.imgUrlPortrait = cleanUrl;
-      else if (layout === 'square') wysiwygState.cfg.imgUrlSquare = cleanUrl;
+      if (layout === 'portrait') {
+        wysiwygState.cfg.imgUrlPortrait = cleanUrl;
+        syncMyPortraitWebImage(wysiwygState.cfg);
+      } else if (layout === 'square') wysiwygState.cfg.imgUrlSquare = cleanUrl;
       else {
         wysiwygState.cfg.imgUrl = cleanUrl;
         if (currentWysiwygVersion(wysiwygState.cfg) === 'video') {
@@ -1511,6 +1525,7 @@
     if (targetVersion === 'poster') {
       cfg.imgUrlPortrait = myEcardImgs.portrait || cfg.imgUrlPortrait || '';
       cfg.imgRatioPortrait = String(myEcardRatios.portrait || cfg.imgRatioPortrait || '400:600').replace('/', ':');
+      syncMyPortraitWebImage(cfg);
     } else if (targetVersion === 'square') {
       cfg.imgUrlSquare = myEcardImgs.square || cfg.imgUrlSquare || '';
       cfg.imgRatioSquare = '1:1';
@@ -1538,6 +1553,10 @@
   async function saveMyECardConfig(evt) {
     syncButtonEditorDrafts();
     if (evt && evt.preventDefault) evt.preventDefault();
+    if ($('#my-v1-img-url')?.disabled) {
+      window.showToast?.('封面圖片上傳中，完成後即可儲存。', true);
+      return false;
+    }
     var btn = $('#btn-save-my-ecard');
     if (btn && btn.dataset.myEcardSaving === '1') return;
     var originalHtml = btn ? btn.innerHTML : '';
@@ -2084,14 +2103,16 @@
     var activeVersion = currentWysiwygVersion(cfg);
     var layout = activeVersion === 'video' ? 'landscape' : (cfg.layoutStyle || getLayout());
     var ratio = wysiwygLayoutRatio(layout, cfg);
-    var imgUrl = currentWysiwygImage(cfg);
+    var shareImgUrl = currentWysiwygImage(cfg);
+    var webImgUrl = layout === 'portrait' ? window.getCardPortraitWebUrl?.(cfg) : '';
+    var imgUrl = webImgUrl || shareImgUrl;
     var buttons = Array.isArray(cfg.buttons) ? cfg.buttons : [];
     var displayDesc = cfg.desc || fallbackMyCardDescription(currentCardData);
     var isVideoHero = cfg.cardType === 'video' && cfg.videoUrl;
     var fallbackImg = 'https://placehold.co/800x520?text=Cover';
     var heroMediaHtml = isVideoHero
       ? '<video class="w-full object-cover bg-slate-100" style="aspect-ratio:' + escapeAttr(ratio) + ';" src="' + escapeAttr(cfg.videoUrl) + '" poster="' + escapeAttr(imgUrl || fallbackImg) + '" controls playsinline muted></video>'
-      : '<img src="' + escapeAttr(imgUrl || fallbackImg) + '" class="w-full bg-slate-100" style="' + (wysiwygState.recordMode ? 'display:block;width:100%;height:auto;object-fit:contain;' : 'object-fit:cover;aspect-ratio:' + escapeAttr(ratio) + ';') + '" onerror="this.src=\'' + fallbackImg + '\';">';
+      : '<img src="' + escapeAttr(imgUrl || fallbackImg) + '" data-cover-fallback="' + escapeAttr(webImgUrl && shareImgUrl ? shareImgUrl : fallbackImg) + '" class="w-full bg-slate-100" style="' + (wysiwygState.recordMode ? 'display:block;width:100%;height:auto;object-fit:contain;' : 'object-fit:cover;aspect-ratio:' + escapeAttr(ratio) + ';') + '" onerror="this.onerror=null;this.src=this.dataset.coverFallback;">';
     var buttonHtml = buttons.map(function(button, index) {
       return '<button type="button" onclick="window.editMyCardWysiwygButton(' + index + ')" class="my-wysiwyg-target w-full py-3 rounded-xl text-white text-center text-[15px] font-black mb-2.5 shadow-sm active:scale-95" style="background:' + escapeAttr(safeCssColor(button.c, '#06C755')) + '">' +
         '<span class="my-wysiwyg-edit-icon"><span class="material-symbols-outlined">link</span></span>' +
@@ -2382,8 +2403,10 @@
         cfg.imgUrl = url;
         cfg.thumbnailUrl = url;
         cfg.previewUrl = url;
-      } else if (layout === 'portrait') cfg.imgUrlPortrait = url;
-      else if (layout === 'square') cfg.imgUrlSquare = url;
+      } else if (layout === 'portrait') {
+        cfg.imgUrlPortrait = url;
+        syncMyPortraitWebImage(cfg);
+      } else if (layout === 'square') cfg.imgUrlSquare = url;
       else cfg.imgUrl = url;
       myEcardImgs[layout] = url;
       var oldInput = document.getElementById('my-v1-img-url');
@@ -2485,6 +2508,10 @@
   }
 
   async function saveCardRecordWysiwyg() {
+    if ($('#my-v1-img-url')?.disabled) {
+      window.showToast?.('封面圖片上傳中，完成後即可儲存。', true);
+      return false;
+    }
     const card = currentCardData;
     const panel = window.getCollectedCardOverlayHost?.();
     const isCurrent = () => !panel || (window.getCollectedCardOverlayHost?.() === panel && window.currentCard === card);
