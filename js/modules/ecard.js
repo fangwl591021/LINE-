@@ -256,6 +256,20 @@ window.buildRecognizedCardButtons = buildRecognizedCardButtons;
 
 window.currentEcardVideoEnabled = window.currentEcardVideoEnabled || false;
 window.currentEcardVideoUrl = window.currentEcardVideoUrl || '';
+let ecardVideoEditCard = null;
+
+function readECardVideoUrl(config) {
+  return String(config.videoUrl || config.video_url || config.heroVideoUrl || '').trim();
+}
+
+function isECardVideoRecord(card, config = parseStoredECardConfig(card)) {
+  return !!readECardVideoUrl(config) || config.cardType === 'video' || config.cardVersion === 'video' ||
+    config.videoCard === true || String(card?.rowId || '').startsWith('CARD_VIDEO_');
+}
+
+function getECardTransparentVideoPreview() {
+  return cleanECardFlexImageUrl(window.getVideoCardTransparentPreview?.());
+}
 
 function getECardRoleText() {
   const profile = window.currentUserProfile || {};
@@ -325,6 +339,8 @@ window.openECardVideoFlow = function(evt) {
     if (window.showToast) window.showToast('影音名片僅 admin 或租戶店長可使用。', true);
     return;
   }
+  if (!window.currentCard || !isECardVideoRecord(window.currentCard)) return;
+  ecardVideoEditCard = window.currentCard;
   window.currentEcardVideoEnabled = true;
   window.updateECardVideoButtonState();
   const input = document.getElementById('v1-video-url');
@@ -333,8 +349,13 @@ window.openECardVideoFlow = function(evt) {
 };
 
 window.setECardVideoUrl = function(value) {
-  window.currentEcardVideoUrl = String(value || '').trim();
-  window.currentEcardVideoEnabled = !!window.currentEcardVideoUrl || window.currentEcardVideoEnabled;
+  if (!canUseECardVideoFlow() || !window.currentCard || ecardVideoEditCard !== window.currentCard ||
+      !window.currentEcardVideoEnabled) return;
+  const url = cleanECardFlexHttpsUri(value);
+  if (!url) return;
+  window.currentEcardVideoUrl = url;
+  const input = document.getElementById('v1-video-url');
+  if (input) input.value = url;
   if (typeof window.updateECardPreview === 'function') window.updateECardPreview();
 };
 window.syncECardButtonsFromFields = function(options = {}) {
@@ -348,10 +369,17 @@ window.syncECardButtonsFromFields = function(options = {}) {
 };
 
 window.buildECardConfigFromFields = function() {
+  if (document.getElementById('v1-video-url')?.dataset?.videoUploading === '1') {
+    throw new Error('影片上傳中，請等上傳完成後再試。');
+  }
   const layoutVal = document.querySelector('input[name="ecard-layout"]:checked')?.value || 'landscape';
   window.syncECardButtonsFromFields({ render: false });
   window.currentEcardButtons = normalizeECardButtonsForSave(window.currentEcardButtons);
   const storedConfig = parseStoredECardConfig(window.currentCard);
+  const editingVideo = !!window.currentCard && ecardVideoEditCard === window.currentCard &&
+    window.currentEcardVideoEnabled && canUseECardVideoFlow();
+  const videoUrl = editingVideo ? window.currentEcardVideoUrl : readECardVideoUrl(storedConfig);
+  const videoPreview = editingVideo && videoUrl ? getECardTransparentVideoPreview() : '';
   const portraitUrl = window.currentEcardImgs.portrait;
   const portraitWebImage = ecardPortraitWebImage && ecardPortraitWebImage.card === window.currentCard
     ? getMatchingPortraitWebImage(ecardPortraitWebImage.image, portraitUrl)
@@ -360,7 +388,8 @@ window.buildECardConfigFromFields = function() {
     ...(window.currentEcardLinksV2 ? window.CardLinks.project(storedConfig, window.currentCard, true) : storedConfig),
     ...(window.currentEcardLinksV2 ? { _cardLinksEditing:'v2' } : {}),
     layoutStyle: layoutVal,
-    imgUrl: window.currentEcardImgs.landscape,
+    imgUrl: videoPreview || window.currentEcardImgs.landscape,
+    ...(videoPreview ? { thumbnailUrl: videoPreview, previewUrl: videoPreview } : {}),
     imgUrlPortrait: portraitUrl,
     // The server merges saved fields, so send null to clear an old pair.
     ...(portraitWebImage || storedConfig.portraitWebImage ? { portraitWebImage } : {}),
@@ -371,8 +400,8 @@ window.buildECardConfigFromFields = function() {
     desc: document.getElementById('edit-服務項目')?.value || '',
     descAlign: window.currentDescAlign || 'start',
     descColor: document.getElementById('edit-desc-color')?.value || '#666666',
-    cardType: (window.currentEcardVideoEnabled && (document.getElementById('v1-video-url')?.value || window.currentEcardVideoUrl)) ? 'video' : 'v1',
-    videoUrl: (window.currentEcardVideoEnabled && canUseECardVideoFlow()) ? String(document.getElementById('v1-video-url')?.value || window.currentEcardVideoUrl || '').trim() : '',
+    cardType: videoUrl || isECardVideoRecord(window.currentCard, storedConfig) ? 'video' : 'v1',
+    videoUrl,
     buttons: window.currentEcardButtons
   };
 };
@@ -525,6 +554,7 @@ function buildECardShareHeader(badgeUrl, likeCount) {
 }
 
 function buildLocalECardFlexMessageLegacy(card, config, shareUrl) {
+  if (readECardVideoUrl(config)) return buildLocalECardFlexMessage(card, config, shareUrl);
   const layoutStyle = String(config.layoutStyle || config.layout || 'landscape').trim();
   const rawImgUrl = (
     layoutStyle === 'portrait' ? (config.imgUrlPortrait || config.imgUrl || card['名片圖檔']) :
@@ -590,13 +620,26 @@ function buildLocalECardFlexMessageLegacy(card, config, shareUrl) {
   }));
 }
 
+function buildECardVideoWatchUrl(cardUrl, videoUrl) {
+  try {
+    const url = new URL(cardUrl);
+    if (!url.searchParams.has('shareCardId') && !url.searchParams.has('webCardId')) return videoUrl;
+    url.searchParams.set('web', '1');
+    url.searchParams.delete('share');
+    url.searchParams.delete('send');
+    return url.toString();
+  } catch {
+    return videoUrl;
+  }
+}
+
 function buildLocalECardFlexMessage(card, config, shareUrl) {
   const savedConfig = parseStoredECardConfig(card);
   config = Object.assign({}, savedConfig, config || {});
   const linksV2 = window.CardLinksRuntime?.enabled() === true;
   if (linksV2) config = window.CardLinks.project(config, card, true);
   const rawLayoutStyle = String(config.layoutStyle || config.layout || 'landscape').trim();
-  const cleanVideoUrl = cleanECardFlexHttpsUri(config.videoUrl || config.video_url || config.heroVideoUrl || '');
+  const cleanVideoUrl = cleanECardFlexHttpsUri(readECardVideoUrl(config));
   const isVideoCard = !!cleanVideoUrl || config.cardType === 'video' || config.cardVersion === 'video' || config.videoCard === true;
   const layoutStyle = isVideoCard ? 'landscape' : rawLayoutStyle;
   const cardImageUrl = readECardCardValue(card, ['imageUrl', 'image_url', 'cardImage', 'card_image', '\u540d\u7247\u5716\u6a94']);
@@ -641,15 +684,18 @@ function buildLocalECardFlexMessage(card, config, shareUrl) {
     hero: cleanVideoUrl ? {
       type: 'video',
       url: cleanVideoUrl,
-      previewUrl: imgUrl,
+      previewUrl: getECardTransparentVideoPreview() || imgUrl,
       aspectRatio,
       altContent: {
-        type: 'image',
-        url: imgUrl,
-        size: 'full',
-        aspectRatio,
-        aspectMode: imageAspectMode,
-        action: badgeUrl ? { type: 'uri', uri: badgeUrl } : undefined
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '12px',
+        contents: [{
+          type: 'button',
+          style: 'primary',
+          height: 'sm',
+          action: { type: 'uri', label: '觀看影片', uri: buildECardVideoWatchUrl(badgeUrl, cleanVideoUrl) }
+        }]
       }
     } : {
       type: 'image',
@@ -751,8 +797,9 @@ window.initECardSettings = async function(card) {
   bindOtherECardImageInput(layoutVal);
 
   // 4. 影片設定
-  window.currentEcardVideoUrl = String(cfg.videoUrl || cfg.video_url || cfg.heroVideoUrl || '').trim();
-  window.currentEcardVideoEnabled = !!(window.currentEcardVideoUrl || cfg.cardType === 'video');
+  window.currentEcardVideoUrl = readECardVideoUrl(cfg);
+  window.currentEcardVideoEnabled = isECardVideoRecord(card, cfg);
+  ecardVideoEditCard = window.currentEcardVideoEnabled ? (window.currentCard || card) : null;
   const videoInput = document.getElementById('v1-video-url');
   if (videoInput) videoInput.value = window.currentEcardVideoUrl;
   if (typeof window.updateECardVideoButtonState === 'function') window.updateECardVideoButtonState();
@@ -912,6 +959,14 @@ window.updateECardPreview = function() {
   if (layoutStyle === 'portrait') ratio = window.currentEcardRatios.portrait.replace(':', '/') || '400/600';
   if (layoutStyle === 'square') ratio = '1/1';
   if (layoutStyle === 'landscape') ratio = '20/13';
+  const videoUrl = window.currentCard && ecardVideoEditCard === window.currentCard && window.currentEcardVideoEnabled
+    ? cleanECardFlexHttpsUri(window.currentEcardVideoUrl)
+    : '';
+  const poster = videoUrl ? getECardTransparentVideoPreview() || imgUrl : '';
+  const videoRatio = String(window.currentEcardRatios.landscape || '20:13').replace(':', '/');
+  const media = videoUrl
+    ? `<video class="block w-full object-contain" style="aspect-ratio:${escapeHTML(videoRatio)}" src="${escapeHTML(videoUrl)}" poster="${escapeHTML(poster)}" controls playsinline preload="metadata"></video>`
+    : `<div class="w-full bg-slate-100 bg-cover bg-center" style="aspect-ratio: ${ratio}; background-image:url('${imgUrl}');"></div>`;
 
   const btnsHtml = window.currentEcardButtons.map(b => 
     `<div class="block py-3 rounded-xl text-white text-center text-[14px] font-black mb-2.5 shadow-sm" style="background:${b.c||'#06C755'}">${escapeHTML(b.l||'按鈕')}</div>`
@@ -927,7 +982,7 @@ window.updateECardPreview = function() {
         <div class="bg-[#EF4444] text-white text-[12px] font-bold px-4 py-1.5 rounded-full shadow-sm">分享</div>
       </div>
       <div class="relative w-full">
-        <div class="w-full bg-slate-100 bg-cover bg-center" style="aspect-ratio: ${ratio}; background-image:url('${imgUrl}');"></div>
+        ${media}
       </div>
       <div class="p-6 text-center">
         <div class="font-black text-[22px] text-slate-800 mb-2">${escapeHTML(name)}</div>

@@ -1148,34 +1148,43 @@ window.confirmActiveCrop = function() {
     alert('系統找不到對應的預覽區塊 (' + modeId + ')，請重新整理');
   }
 };
+window.getVideoCardTransparentPreview = function() {
+  return 'https://line-engine.fangwl591021.workers.dev/v1/card-videos/transparent-preview.png';
+};
+
 window.uploadVideoToR2 = async function(inputEl, targetInputId) {
   const file = inputEl && inputEl.files ? inputEl.files[0] : null;
   if (!file) return;
   inputEl.value = '';
 
-  const maxBytes = 200 * 1024 * 1024;
+  const maxBytes = 100_000_000;
   const isMp4 = file.type === 'video/mp4' || /\.mp4$/i.test(file.name || '');
   if (!isMp4) return window.showToast && window.showToast('目前僅支援 MP4 影片檔', true);
-  if (file.size > maxBytes) return window.showToast && window.showToast('影片檔案需小於 200MB', true);
+  if (!file.size || file.size > maxBytes) return window.showToast?.('請選擇 100 MB 以內的 MP4 影片', true);
 
   const targetInput = document.getElementById(targetInputId);
-  if (!targetInput) return window.showToast && window.showToast('找不到影片網址欄位', true);
-  const originalVal = targetInput.value;
+  if (!targetInput || targetInput.disabled || targetInput.dataset.videoUploading === '1') return;
+  const ownCard = targetInputId === 'my-v1-video-url';
+  const getContext = () => ownCard ? window.getMyVideoUploadContext?.() : window.currentCard;
+  const context = getContext();
+  const token = window.liff?.getAccessToken?.();
+  if (!context || !token) return window.showToast?.('請從 LINE 開啟有權編輯的影音名片', true);
   const workerUrl = (window.Config && window.Config.WORKER_URL) || window.WORKER_URL || '';
   if (!workerUrl) return window.showToast && window.showToast('找不到 Worker 上傳端點', true);
 
-  targetInput.value = '影片上傳中...';
-  targetInput.disabled = true;
+  const isCurrent = () => getContext() === context && window.liff?.getAccessToken?.() === token;
+  targetInput.dataset.videoUploading = '1';
   window.showToast && window.showToast('影片上傳中，請勿關閉視窗...');
 
   try {
-    const uploadUrl = workerUrl.replace(/\/$/, '') + '/api/upload-media?type=video&filename=' + encodeURIComponent(file.name || 'video.mp4');
+    const uploadUrl = workerUrl.replace(/\/$/, '') + '/v1/card-videos';
     const res = await fetch(uploadUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'video/mp4' },
+      headers: { 'Content-Type': 'video/mp4', 'X-Card-Video-Size': String(file.size), Authorization: 'Bearer ' + token },
       body: file
     });
     const data = await res.json().catch(() => null);
+    if (!isCurrent()) return;
     if (!res.ok || !data || data.success === false) {
       throw new Error((data && data.error) || '影片上傳失敗');
     }
@@ -1184,16 +1193,13 @@ window.uploadVideoToR2 = async function(inputEl, targetInputId) {
     targetInput.value = result.url;
     if (targetInputId === 'v1-video-url' && typeof window.setECardVideoUrl === 'function') {
       window.setECardVideoUrl(result.url);
-    } else if (targetInputId === 'my-v1-video-url') {
-      const toggle = document.getElementById('my-v1-video-enabled');
-      if (toggle) toggle.checked = true;
-      if (typeof window.updateMyECardPreview === 'function') window.updateMyECardPreview();
+    } else if (ownCard) {
+      window.applyMyVideoCardMedia?.(result.url);
     }
-    window.showToast && window.showToast('影片已上傳完成');
+    window.showToast?.('影片已上傳，請按「儲存」更新影音名片');
   } catch (err) {
-    targetInput.value = originalVal;
-    window.showToast && window.showToast(err && err.message ? err.message : '影片上傳失敗', true);
+    if (isCurrent()) window.showToast?.(err?.message || '影片上傳失敗', true);
   } finally {
-    targetInput.disabled = false;
+    delete targetInput.dataset.videoUploading;
   }
 };

@@ -833,7 +833,7 @@
                 </div>
               </div>
 
-              <div class="pt-2 border-t border-slate-200">
+              <div id="my-ecard-image-settings" class="pt-2 border-t border-slate-200">
                 <p class="font-bold text-sm text-slate-700 flex items-center gap-1 mb-2"><span class="material-symbols-outlined text-[18px]">image</span> 封面圖片</p>
                 <div class="flex gap-2 items-center">
                   <input id="my-v1-img-url" class="custom-input !py-2.5 !px-3 font-mono text-[13px] !bg-white" placeholder="https://" oninput="window.updateMyECardPreview()">
@@ -851,11 +851,11 @@
                   </label>
                 </div>
                 <div class="flex gap-2 items-center">
-                  <input id="my-v1-video-url" class="custom-input !py-2.5 !px-3 font-mono text-[13px] !bg-white" placeholder="影片網址，例如 https://...mp4" oninput="window.updateMyECardPreview()">
+                  <input id="my-v1-video-url" type="hidden">
                   <button type="button" onclick="document.getElementById('file-my-v1-video').click()" class="shrink-0 bg-slate-900 text-white px-3 py-2.5 rounded-xl text-sm font-bold cursor-pointer active:scale-95 transition-transform shadow-sm">上傳 MP4</button>
                   <input type="file" id="file-my-v1-video" accept="video/mp4,.mp4" class="hidden" onchange="window.uploadVideoToR2(this, 'my-v1-video-url')">
                 </div>
-                <p class="mt-2 text-[11px] text-slate-400 font-bold">開啟後分享名片會使用 LINE Flex video hero，封面圖片會作為縮圖；上傳檔案限 MP4、200MB 內。</p>
+                <p class="mt-2 text-sm text-slate-600">支援 100 MB 以內的 MP4，系統自動套用透明縮圖。</p>
               </div>
             </div>
 
@@ -1909,13 +1909,13 @@
             </div>
 
             <div id="ecard-video-card-settings" class="hidden pt-2 border-t border-slate-100">
-              <p class="font-bold text-sm text-slate-700 flex items-center gap-1 mb-2"><span class="material-symbols-outlined text-[18px]">smart_display</span> 影片網址</p>
+              <p class="font-bold text-sm text-slate-700 flex items-center gap-1 mb-2"><span class="material-symbols-outlined text-[18px]">smart_display</span> 上傳影片</p>
               <div class="flex gap-2 items-center">
-                <input id="v1-video-url" class="custom-input !py-2.5 !px-3 font-mono text-[13px]" placeholder="影片網址，例如 https://...mp4" oninput="window.setECardVideoUrl(this.value)">
+                <input id="v1-video-url" type="hidden">
                 <button type="button" onclick="document.getElementById('file-v1-video').click()" class="shrink-0 bg-slate-900 text-white px-3 py-2.5 rounded-xl text-sm font-bold cursor-pointer active:scale-95 transition-transform shadow-sm">上傳 MP4</button>
                 <input type="file" id="file-v1-video" accept="video/mp4,.mp4" class="hidden" onchange="window.uploadVideoToR2(this, 'v1-video-url')">
               </div>
-              <p class="mt-2 text-[11px] text-slate-400 font-bold">啟用後傳送至 LINE 會使用影片版 Flex 名片；上傳檔案限 MP4、200MB 內。</p>
+              <p class="mt-2 text-sm text-slate-600">支援 100 MB 以內的 MP4，系統自動套用透明縮圖。</p>
             </div>
           </div>
 
@@ -3068,7 +3068,7 @@
 <script src="js/core.js?v=7.39&match=3&entrySpeed=1&dualAdmin=1&collection=1"></script>
 <script src="js/navigation.js?v=8.04&memberNumber=1&profileFold=2&lineContact=1&region=1"></script>
 <script src="js/modules/card-vision-crop.js?v=1.0"></script>
-<script src="js/modules/cropper.js?v=7.20&collection=2&cover=4"></script>
+<script src="js/modules/cropper.js?v=7.20&collection=2&cover=4&video=2"></script>
 <script type="module" src="js/modules/a-kaffit-card-scanner-adapter.js?v=4.4&upload=1"></script>
 <script src="js/modules/cards.js?v=8.06&match=4&allianceCollection=2"></script>
 <script src="js/modules/collection-match-auto.js?v=3"></script>
@@ -3082,8 +3082,8 @@
 <script src="js/modules/partner-contracts-entry.js?v=11510-3&signed=1&contract=11511r2&review=2&adminGrant=1"></script>
 <script src="js/shared/card-links.js?v=4"></script>
 <script src="js/modules/card-links-runtime.js?v=1"></script>
-<script src="js/modules/ecard.js?v=7.59&cover=4"></script>
-<script src="js/modules/mycard.js?v=8.99&island=2&ideas=1&collection=1&cover=4"></script>
+<script src="js/modules/ecard.js?v=7.59&cover=4&video=2"></script>
+<script src="js/modules/mycard.js?v=8.99&island=2&ideas=1&collection=1&cover=4&video=2"></script>
 <script src="js/modules/matchmake.js?v=7.14"></script>
 <script src="js/modules/business-intent.js?v=1.7&collection=1"></script>
 <script src="js/modules/cardmaster.js?v=1.6"></script>
@@ -3108,7 +3108,7 @@
 <script src="js/modules/business-networking-lab.js?v=1.9"></script>
 <script src="js/modules/customers.js?v=1.2"></script>
 <script src="js/modules/inbox.js?v=1.22&cardlinks=1&cooperation=1"></script>
-<script src="js/modules/settings.js?v=7.10"></script>
+<script src="js/modules/settings.js?v=7.10&video=2"></script>
 <script src="js/modules/platform-shop.js?v=1.0"></script>
 <script src="js/modules/partner-directory.js?v=1.0"></script>
 <script src="js/modules/exchange-zone.js?v=1.31&return=1"></script>
@@ -3136,7 +3136,7 @@
     </div>
   </dialog>
   <script src="js/modules/home-registration-guide.js?v=1"></script>
-  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=3&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1&applicationEmail=1&marketCard=3&lineContact=1&collection=1&region=1&inviteLanding=1&lineHome=1&cover=4"></script>
+  <script src="js/auth.js?v=11.09&manage=1&chat=1&activity=1&cardlinks=1&birthday=3&island=6&credit=3&adminRoute=1&invitePrompt=0&dealerBottom=1&memberNumber=1&oaUpload=1&registerGuide=1&chat888=1&buyerOrders=1&applicationEmail=1&marketCard=3&lineContact=1&collection=1&region=1&inviteLanding=1&lineHome=1&cover=4&video=2"></script>
 
     <script src="js/modules/card-page-banner-shortcuts.js?v=1.4&order=2"></script>
 </body>
