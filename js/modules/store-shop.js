@@ -157,13 +157,20 @@
     const content=root.querySelector('.shop-content'), alert=root.querySelector('[role=alert]');
     const initialProductCurrent=()=>!initialProductSession||(root.isConnected&&content.isConnected&&root.contains(content)&&window.currentPage==='store-shop'&&initialProductSession.owner===window.currentUserProfile?.userId&&initialProductSession.role===window.userRole&&initialProductSession.token===window.liff?.getAccessToken?.());
     root.classList.add('shop-lifestyle','shop-points-theme');
-    for(const [id,file,version]of [['store-reference-shell-css','store-reference-shell',4],['store-explore-view-css','store-explore-view',2],['store-merchant-workbench-css','store-merchant-workbench',1]]){
+    root.classList.toggle('shop-compact-shell',!storefrontIsCurrent);
+    for(const [id,file,version]of [['store-reference-shell-css','store-reference-shell',5],['store-explore-view-css','store-explore-view',2],['store-merchant-workbench-css','store-merchant-workbench',1]]){
       if(!document.getElementById(id)){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href='css/'+file+'.css?v='+version;document.head.appendChild(link);}
     }
     if(!storefrontIsCurrent){
       root.querySelector('h1').textContent='生活好店';
-      root.insertAdjacentHTML('afterbegin','<nav class="shop-home-return" aria-label="返回主首頁"><button type="button" data-do="exit"><span aria-hidden="true">‹</span>回主首頁</button></nav><header class="shop-brand"><button type="button" class="shop-brand-entry" data-do="point-operation" aria-label="點數通：開啟會員點數操作" aria-haspopup="dialog"><span aria-hidden="true" class="shop-brand-mark"><img src="assets/points-logo-transparent-20260916.png" width="1254" height="1254" alt="" decoding="async"></span><strong>點數通<small>讓點數流動，讓美好持續發生</small></strong></button><button data-do="points-view" class="points-view-switch" hidden></button></header>');
-      if(canMerchantHome())root.querySelector('.shop-brand').insertAdjacentHTML('beforeend',`<div class="shop-shell-tools"><button type="button" data-do="merchant-inbox" aria-label="開啟收件匣">${shellIcon('bell')}</button><button type="button" data-do="${canManage()?'manage':'registration'}" aria-label="${canManage()?'店家設定':'個人設定'}">${shellIcon('settings')}</button></div>`);
+      root.insertAdjacentHTML('afterbegin',`<header class="shop-toolbar">
+        <nav class="shop-home-return" aria-label="商城返回"><button type="button" data-do="exit"><span aria-hidden="true">‹</span>回主首頁</button></nav>
+        <div class="shop-toolbar-actions">
+          <button type="button" class="shop-toolbar-point" data-do="point-operation" aria-label="開啟會員點數操作" aria-haspopup="dialog">${shellIcon('scan')}</button>
+          <button type="button" data-do="points-view" class="points-view-switch" hidden></button>
+          ${canMerchantHome()?`<div class="shop-shell-tools"><button type="button" data-do="merchant-inbox" aria-label="開啟收件匣">${shellIcon('bell')}</button><button type="button" data-do="${canManage()?'manage':'registration'}" aria-label="${canManage()?'店家設定':'個人設定'}">${shellIcon('settings')}</button></div>`:''}
+        </div>
+      </header>`);
       root.querySelector('.shop-notice').classList.add('shop-safety-note');
       root.insertAdjacentHTML('beforeend',`<nav class="shop-bottom-nav" aria-label="商城主要導覽"><button data-do="points-home"><span aria-hidden="true">⌂</span>首頁</button><button data-do="find"><span aria-hidden="true">⌕</span>可用店家</button><button data-do="wallet" class="shop-bottom-qr"><span aria-hidden="true">▦</span>點數 QR</button><button data-do="spending-history"><span aria-hidden="true">▤</span>點數紀錄</button><button data-do="mine"><span aria-hidden="true">♙</span>我的</button></nav>`);
     }
@@ -203,7 +210,7 @@
       root.dataset.pointsRole=merchantView?'merchant':'consumer';
       root.classList.add('shop-reference-mode');setReferenceNavigation('merchant');
       const switcher=root.querySelector('.points-view-switch');switcher.hidden=!allowed;switcher.dataset.do='points-view';switcher.textContent=merchantView?'探索好店':'商家版';
-      const brand=root.querySelector('.shop-brand-entry');brand.dataset.do=allowed?'point-operation':'wallet';brand.setAttribute('aria-label',allowed?'點數通：開啟會員點數操作':'點數通：我的點數 QR');
+      const pointButton=root.querySelector('.shop-toolbar-point');pointButton.dataset.do=allowed?'point-operation':'wallet';pointButton.setAttribute('aria-label',allowed?'開啟會員點數操作':'我的點數 QR');
       content.innerHTML=home.renderPointsHome({merchant:true,rewardOnly:rewardOnly(),redeemOnly:redeemOnly(),standalone,canManage:canManage(),role:window.userRole,canMembers:typeof window.initCustomersPage==='function',canTutorial:typeof window.openTutorialCenter==='function',merchantLoading:canManage()});
       if(!canManage())return;
       let profile=null,stats={},profileLoaded=false;
@@ -361,7 +368,7 @@
       pageKind('directory');
       root.dataset.pointsRole='consumer';setReferenceNavigation('explore');
       const switcher=root.querySelector('.points-view-switch');switcher.hidden=!canMerchantHome();switcher.dataset.do='merchant-home';switcher.textContent='店家專區';
-      const brand=root.querySelector('.shop-brand-entry');brand.dataset.do='wallet';brand.setAttribute('aria-label','點數通：我的點數 QR');
+      const pointButton=root.querySelector('.shop-toolbar-point');pointButton.dataset.do='wallet';pointButton.setAttribute('aria-label','我的點數 QR');
       root.querySelector('.shop-notice').hidden=true;
       const version=++epoch; alert.textContent=''; content.innerHTML='<p role="status">載入店家中…</p>';
       const owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();

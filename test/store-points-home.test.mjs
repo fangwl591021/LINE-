@@ -44,23 +44,21 @@ test('reward plan preserves gift-only controls and cannot expose retail manageme
  assert.match(html,/不開放店家資訊、商品上架、扣點或網購收款/);
 });
 
-test('shared brand uses supplied logo without replacing it on role changes; image stays contained',()=>{
- const css=readFileSync(new URL('../css/store-shop.css',import.meta.url),'utf8');
- const logo=readFileSync(new URL('../assets/points-logo-transparent-20260916.png',import.meta.url));
- assert.equal(logo.subarray(1,4).toString(),'PNG');
- assert.match(mall,/class="shop-brand-mark"><img src="assets\/points-logo-transparent-20260916\.png" width="1254" height="1254" alt=""/);
- assert.doesNotMatch(mall,/querySelector\('\.shop-brand-mark'\)\.innerHTML=/);
- assert.match(mall,/brand\.dataset\.do=allowed\?'point-operation':'wallet'/);
- assert.match(css,/\.shop-points-theme \.shop-brand-mark img\{[^}]*object-fit:contain/);
+test('shared storefront toolbar replaces the repeated logo and preserves the point action',()=>{
+ const css=readFileSync(new URL('../css/store-reference-shell.css',import.meta.url),'utf8');
+ assert.doesNotMatch(mall,/points-logo-transparent|shop-brand-mark|讓點數流動，讓美好持續發生/);
+ assert.match(mall,/class="shop-toolbar-point" data-do="point-operation" aria-label="開啟會員點數操作"/);
+ assert.match(mall,/pointButton\.dataset\.do=allowed\?'point-operation':'wallet'/);
+ assert.match(css,/\.shop-toolbar button\{[^}]*min-height:44px/);
  for(const file of ['store-shop.html','js/modules/store-shop-entry.js']){
   const source=readFileSync(new URL('../'+file,import.meta.url),'utf8');
-  assert.match(source,/store-shop\.css\?v=35/);assert.match(source,/store-shop\.js\?v=78/);
+  assert.match(source,/store-shop\.css\?v=35/);assert.match(source,/store-shop\.js\?v=78[^"']*&compactShell=1/);
  }
 });
-test('shared storefront places an accessible main-home return before the brand for every role',()=>{
- const css=readFileSync(new URL('../css/store-shop.css',import.meta.url),'utf8');
- assert.match(mall,/<nav class="shop-home-return" aria-label="返回主首頁"><button type="button" data-do="exit"><span aria-hidden="true">‹<\/span>回主首頁<\/button><\/nav><header class="shop-brand">/);
- assert.match(css,/\.shop-points-theme \.shop-home-return\s*\{/);
+test('shared storefront places main-home and optional chat returns in the toolbar',()=>{
+ const entry=readFileSync(new URL('../js/modules/store-shop-entry.js',import.meta.url),'utf8');
+ assert.match(mall,/<header class="shop-toolbar">\s*<nav class="shop-home-return" aria-label="商城返回"><button type="button" data-do="exit"><span aria-hidden="true">‹<\/span>回主首頁<\/button>/);
+ assert.match(entry,/options\.backInToolbar && root\.querySelector\('\.shop-toolbar \.shop-home-return'\)/);
 });
 
 test('main-home return uses the existing exit route and invalidates pending views without browser history',()=>{

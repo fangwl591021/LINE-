@@ -53,8 +53,8 @@ async function measure(f,view,scenario){
   const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:scenario.insets});
   await settle(page);
   const selectors=view==='home'?['#app','#main','#page-home','#home-discovery-header','#home-profile-card','#home-mall-banner','#home-shop-categories','#home-primary-shortcuts','.home-teaching-row','#home-ai-services','#home-feature-section','#home-recent-activity','#home-discovery-bottom']:
-    view==='explore'?['#main','#page-store-shop','.store-shop','.shop-brand','.shop-content','.shop-explore-view','.shop-explore-wallet','.shop-explore-grid','.shop-bottom-nav']:
-    ['#main','#page-store-shop','.store-shop','.shop-brand','.shop-content','.merchant-workbench','.mw-primary-actions','.mw-secondary-actions','.mw-tools','.mw-footer-actions','.shop-bottom-nav'];
+    view==='explore'?['#main','#page-store-shop','.store-shop','.shop-toolbar','.shop-content','.shop-explore-view','.shop-explore-wallet','.shop-explore-grid','.shop-bottom-nav']:
+    ['#main','#page-store-shop','.store-shop','.shop-toolbar','.shop-content','.merchant-workbench','.mw-primary-actions','.mw-secondary-actions','.mw-tools','.mw-footer-actions','.shop-bottom-nav'];
   const result=await page.evaluate(({selectors,view,insets})=>{
     const root=view==='home'?document.getElementById('app'):document.getElementById('page-store-shop'),style=n=>getComputedStyle(n),visible=n=>{const r=n.getBoundingClientRect(),s=style(n);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.clip!=='rect(0px, 0px, 0px, 0px)'&&s.clipPath!=='inset(50%)';},rect=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
     const width=document.documentElement.clientWidth;
