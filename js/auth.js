@@ -791,6 +791,7 @@ async function renderElectronicCard(content, loadCard, refId, netId, isCurrent =
       layout === 'square' ? (cfg.imgRatioSquare || '1:1') :
       (cfg.imgRatioLandscape || '20:13')
     ).replace(':', '/');
+    const videoRatio = (window.getVideoCardAspectRatio?.(cfg) || ratio).replace(':', '/');
     const imgUrl = isVideoCard
       ? (cfg.thumbnailUrl || cfg.previewUrl || cfg.imgUrl || cfg.imgUrlLandscape || card['名片圖檔'] || cfg.imgUrlSquare || '')
       : (layout === 'portrait'
@@ -801,7 +802,7 @@ async function renderElectronicCard(content, loadCard, refId, netId, isCurrent =
     const webCoverUrl = layout === 'portrait' ? window.getCardPortraitWebUrl?.(cfg) : '';
     const defaultCoverUrl = 'https://placehold.co/800x520?text=Card';
     const mediaHtml = isVideoCard && videoUrl
-      ? '<video src="' + window.escapeHTML(videoUrl) + '" poster="' + window.escapeHTML(window.getVideoCardTransparentPreview?.() || imgUrl) + '" class="block w-full object-contain" style="aspect-ratio:' + window.escapeHTML(ratio) + ';" controls playsinline preload="metadata"></video>'
+      ? '<video src="' + window.escapeHTML(videoUrl) + '" poster="' + window.escapeHTML(window.getVideoCardTransparentPreview?.(cfg) || imgUrl) + '" class="block w-full object-contain" style="aspect-ratio:auto ' + window.escapeHTML(videoRatio) + ';" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline preload="metadata"></video>'
       : '<img src="' + window.escapeHTML(webCoverUrl || imgUrl || defaultCoverUrl) + '" data-cover-fallback="' + window.escapeHTML(webCoverUrl && imgUrl ? imgUrl : defaultCoverUrl) + '" class="block w-full object-contain bg-slate-100" style="aspect-ratio:' + window.escapeHTML(ratio) + ';" onerror="this.onerror=null;this.src=this.dataset.coverFallback;">';
     const name = (window.CardLinksRuntime?.enabled() && cfg.title) || cardTextValue(card, ['姓名', 'name', 'displayName'], '數位名片');
     const company = cardTextValue(card, ['公司名稱', 'companyName', 'company'], '');

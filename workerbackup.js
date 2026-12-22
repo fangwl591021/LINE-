@@ -919,6 +919,53 @@ const CARD_VIDEO_MAX_BYTES = 100_000_000;
 // 200 × 130 RGBA PNG, with alpha zero for every pixel.
 const transparentCardVideoPreview = 'iVBORw0KGgoAAAANSUhEUgAAAMgAAACCCAYAAAADm4eUAAAAfElEQVR42u3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAXwOW0QABIr07nAAAAABJRU5ErkJggg==';
 
+function validCardVideoDimensions(width, height) {
+  return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0 && width <= 8192 && height <= 8192;
+}
+
+function cardVideoPngChunk(name, data) {
+  const chunk = new Uint8Array(data.byteLength + 12);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.byteLength);
+  chunk.set(new TextEncoder().encode(name), 4);
+  chunk.set(data, 8);
+  let crc = -1;
+  for (const byte of chunk.subarray(4, 8 + data.byteLength)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  view.setUint32(8 + data.byteLength, ~crc);
+  return chunk;
+}
+
+async function makeTransparentCardVideoPng(width, height) {
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  header[8] = 1;
+  header[9] = 3;
+
+  // One-bit indexed rows are all zero, including their filter bytes. Reuse one buffer.
+  let remaining = (1 + Math.ceil(width / 8)) * height;
+  const zeroes = new Uint8Array(8192);
+  const scanlines = new ReadableStream({ pull(controller) {
+    const length = Math.min(remaining, zeroes.byteLength);
+    controller.enqueue(zeroes.subarray(0, length));
+    remaining -= length;
+    if (!remaining) controller.close();
+  } });
+  const compressed = new Uint8Array(await new Response(scanlines.pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  return new Blob([
+    Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10),
+    cardVideoPngChunk('IHDR', header),
+    cardVideoPngChunk('PLTE', Uint8Array.of(0, 0, 0)),
+    cardVideoPngChunk('tRNS', Uint8Array.of(0)),
+    cardVideoPngChunk('IDAT', compressed),
+    cardVideoPngChunk('IEND', new Uint8Array(0))
+  ], { type: 'image/png' });
+}
+
 async function openCardVideoStream(body, fileSize) {
   const reader = body.getReader();
   const header = new Uint8Array(12);
@@ -958,10 +1005,22 @@ export async function handleCardVideoRequest(request, env, pathname, verifyLineU
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
-    const png = Uint8Array.from(atob(transparentCardVideoPreview), char => char.charCodeAt(0));
+    const params = new URL(request.url).searchParams;
+    const widthParams = params.getAll('w');
+    const heightParams = params.getAll('h');
+    const hasDimensions = widthParams.length > 0 || heightParams.length > 0;
+    const width = Number(widthParams[0]);
+    const height = Number(heightParams[0]);
+    if (hasDimensions && (widthParams.length !== 1 || heightParams.length !== 1 ||
+      !/^[1-9]\d{0,3}$/.test(widthParams[0]) || !/^[1-9]\d{0,3}$/.test(heightParams[0]) || !validCardVideoDimensions(width, height))) {
+      return new Response(null, { status: 400 });
+    }
+    const png = hasDimensions
+      ? await makeTransparentCardVideoPng(width, height)
+      : Uint8Array.from(atob(transparentCardVideoPreview), char => char.charCodeAt(0));
     return new Response(request.method === 'GET' ? png : null, { headers: {
       'Content-Type': 'image/png',
-      'Content-Length': String(png.byteLength),
+      'Content-Length': String(png.size ?? png.byteLength),
       'Cache-Control': 'public, max-age=86400',
       'Access-Control-Allow-Origin': '*'
     } });
@@ -8725,16 +8784,24 @@ const MessagingModule = {
     if (payload.cardLinksV2 === true) buttons = CardLinks.flexRows(config.buttons);
 
     let hero = { type: "image", url: imgUrl, size: "full", aspectRatio: aspectRatio, aspectMode: imageAspectMode, action: { type: "uri", uri: badgeUrl } };
-    if (config.cardType === 'video' && config.videoUrl) {
+    const videoUrl = config.videoUrl || config.video_url || config.heroVideoUrl;
+    if (config.cardType === 'video' && typeof videoUrl === 'string' && videoUrl) {
+      const dimensions = config.videoDimensions;
+      const hasDimensions = dimensions?.url === videoUrl && validCardVideoDimensions(dimensions.width, dimensions.height);
+      const videoAspectRatio = hasDimensions ? `${dimensions.width}:${dimensions.height}` : aspectRatio;
+      const previewUrl = hasDimensions ? `${CARD_VIDEO_PREVIEW_URL}?w=${dimensions.width}&h=${dimensions.height}` : CARD_VIDEO_PREVIEW_URL;
+      const watchVideo = { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
+        { type: 'button', style: 'primary', action: { type: 'uri', label: '觀看影片', uri: badgeUrl } }
+      ] };
       const fallbackImage = [config.thumbnailUrl, config.previewUrl, imgUrl].find(url =>
-        typeof url === 'string' && /^https:\/\//i.test(url) && url !== CARD_VIDEO_PREVIEW_URL
+        typeof url === 'string' && /^https:\/\//i.test(url) && url.split(/[?#]/)[0] !== CARD_VIDEO_PREVIEW_URL
       );
       const altContent = fallbackImage
-        ? { type: 'image', size: 'full', aspectRatio, aspectMode: imageAspectMode, url: fallbackImage, action: { type: 'uri', uri: badgeUrl } }
-        : { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
-          { type: 'button', style: 'primary', action: { type: 'uri', label: '觀看影片', uri: badgeUrl } }
-        ] };
-      hero = { type: 'video', url: config.videoUrl, previewUrl: CARD_VIDEO_PREVIEW_URL, aspectRatio, altContent };
+        ? { type: 'image', size: 'full', aspectRatio: videoAspectRatio, aspectMode: imageAspectMode, url: fallbackImage, action: { type: 'uri', uri: badgeUrl } }
+        : watchVideo;
+      hero = hasDimensions && dimensions.height > 3 * dimensions.width
+        ? watchVideo
+        : { type: 'video', url: videoUrl, previewUrl, aspectRatio: videoAspectRatio, altContent };
     }
 
     const titleText = (config.title || card['姓名'] || ' ').trim() || ' ';
