@@ -257,6 +257,7 @@ window.buildRecognizedCardButtons = buildRecognizedCardButtons;
 window.currentEcardVideoEnabled = window.currentEcardVideoEnabled || false;
 window.currentEcardVideoUrl = window.currentEcardVideoUrl || '';
 let ecardVideoEditCard = null;
+let ecardVideoDimensions = null;
 
 function readECardVideoUrl(config) {
   return String(config.videoUrl || config.video_url || config.heroVideoUrl || '').trim();
@@ -267,8 +268,8 @@ function isECardVideoRecord(card, config = parseStoredECardConfig(card)) {
     config.videoCard === true || String(card?.rowId || '').startsWith('CARD_VIDEO_');
 }
 
-function getECardTransparentVideoPreview() {
-  return cleanECardFlexImageUrl(window.getVideoCardTransparentPreview?.());
+function getECardTransparentVideoPreview(config) {
+  return cleanECardFlexImageUrl(window.getVideoCardTransparentPreview?.(config));
 }
 
 function getECardRoleText() {
@@ -348,11 +349,15 @@ window.openECardVideoFlow = function(evt) {
   if (typeof window.updateECardPreview === 'function') window.updateECardPreview();
 };
 
-window.setECardVideoUrl = function(value) {
+window.setECardVideoUrl = function(value, dimensions) {
   if (!canUseECardVideoFlow() || !window.currentCard || ecardVideoEditCard !== window.currentCard ||
       !window.currentEcardVideoEnabled) return;
   const url = cleanECardFlexHttpsUri(value);
   if (!url) return;
+  const videoDimensions = dimensions
+    ? { url, width: dimensions.width, height: dimensions.height }
+    : ecardVideoDimensions;
+  ecardVideoDimensions = window.getVideoCardDimensions?.({ videoUrl: url, videoDimensions }) || null;
   window.currentEcardVideoUrl = url;
   const input = document.getElementById('v1-video-url');
   if (input) input.value = url;
@@ -379,7 +384,9 @@ window.buildECardConfigFromFields = function() {
   const editingVideo = !!window.currentCard && ecardVideoEditCard === window.currentCard &&
     window.currentEcardVideoEnabled && canUseECardVideoFlow();
   const videoUrl = editingVideo ? window.currentEcardVideoUrl : readECardVideoUrl(storedConfig);
-  const videoPreview = editingVideo && videoUrl ? getECardTransparentVideoPreview() : '';
+  const videoDimensions = editingVideo ? ecardVideoDimensions : storedConfig.videoDimensions;
+  const videoConfig = { ...storedConfig, videoUrl, videoDimensions };
+  const videoPreview = editingVideo && videoUrl ? getECardTransparentVideoPreview(videoConfig) : '';
   const portraitUrl = window.currentEcardImgs.portrait;
   const portraitWebImage = ecardPortraitWebImage && ecardPortraitWebImage.card === window.currentCard
     ? getMatchingPortraitWebImage(ecardPortraitWebImage.image, portraitUrl)
@@ -402,6 +409,7 @@ window.buildECardConfigFromFields = function() {
     descColor: document.getElementById('edit-desc-color')?.value || '#666666',
     cardType: videoUrl || isECardVideoRecord(window.currentCard, storedConfig) ? 'video' : 'v1',
     videoUrl,
+    ...(editingVideo && (videoDimensions || storedConfig.videoDimensions) ? { videoDimensions } : {}),
     buttons: window.currentEcardButtons
   };
 };
@@ -677,34 +685,41 @@ function buildLocalECardFlexMessage(card, config, shareUrl) {
   // Contact cards retain every reviewed contact action.
 
   if (linksV2) buttons = window.CardLinks.flexRows(config.buttons);
+  let hero = {
+    type: 'image',
+    url: imgUrl,
+    size: 'full',
+    aspectRatio,
+    aspectMode: imageAspectMode,
+    action: badgeUrl ? { type: 'uri', uri: badgeUrl } : undefined
+  };
+  if (cleanVideoUrl) {
+    const videoRatio = window.getVideoCardAspectRatio?.(config) || aspectRatio;
+    const [width, height] = videoRatio.split(':').map(Number);
+    const watchButton = {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '12px',
+      contents: [{
+        type: 'button',
+        style: 'primary',
+        height: 'sm',
+        action: { type: 'uri', label: '觀看影片', uri: buildECardVideoWatchUrl(badgeUrl, cleanVideoUrl) }
+      }]
+    };
+    hero = height > width * 3 ? watchButton : {
+      type: 'video',
+      url: cleanVideoUrl,
+      previewUrl: getECardTransparentVideoPreview(config) || imgUrl,
+      aspectRatio: videoRatio,
+      altContent: watchButton
+    };
+  }
   const bubble = {
     type: 'bubble',
     size: layoutStyle === 'portrait' ? 'giga' : 'mega',
     header: buildECardShareHeader(badgeUrl, config.socialLikeCount),
-    hero: cleanVideoUrl ? {
-      type: 'video',
-      url: cleanVideoUrl,
-      previewUrl: getECardTransparentVideoPreview() || imgUrl,
-      aspectRatio,
-      altContent: {
-        type: 'box',
-        layout: 'vertical',
-        paddingAll: '12px',
-        contents: [{
-          type: 'button',
-          style: 'primary',
-          height: 'sm',
-          action: { type: 'uri', label: '觀看影片', uri: buildECardVideoWatchUrl(badgeUrl, cleanVideoUrl) }
-        }]
-      }
-    } : {
-      type: 'image',
-      url: imgUrl,
-      size: 'full',
-      aspectRatio,
-      aspectMode: imageAspectMode,
-      action: badgeUrl ? { type: 'uri', uri: badgeUrl } : undefined
-    },
+    hero,
     body: {
       type: 'box',
       layout: 'vertical',
@@ -800,6 +815,7 @@ window.initECardSettings = async function(card) {
   window.currentEcardVideoUrl = readECardVideoUrl(cfg);
   window.currentEcardVideoEnabled = isECardVideoRecord(card, cfg);
   ecardVideoEditCard = window.currentEcardVideoEnabled ? (window.currentCard || card) : null;
+  ecardVideoDimensions = window.getVideoCardDimensions?.({ ...cfg, videoUrl: window.currentEcardVideoUrl }) || null;
   const videoInput = document.getElementById('v1-video-url');
   if (videoInput) videoInput.value = window.currentEcardVideoUrl;
   if (typeof window.updateECardVideoButtonState === 'function') window.updateECardVideoButtonState();
@@ -962,10 +978,11 @@ window.updateECardPreview = function() {
   const videoUrl = window.currentCard && ecardVideoEditCard === window.currentCard && window.currentEcardVideoEnabled
     ? cleanECardFlexHttpsUri(window.currentEcardVideoUrl)
     : '';
-  const poster = videoUrl ? getECardTransparentVideoPreview() || imgUrl : '';
-  const videoRatio = String(window.currentEcardRatios.landscape || '20:13').replace(':', '/');
+  const videoConfig = { videoUrl, videoDimensions: ecardVideoDimensions, imgRatioLandscape: window.currentEcardRatios.landscape };
+  const poster = videoUrl ? getECardTransparentVideoPreview(videoConfig) || imgUrl : '';
+  const videoRatio = (window.getVideoCardAspectRatio?.(videoConfig) || window.currentEcardRatios.landscape || '20:13').replace(':', '/');
   const media = videoUrl
-    ? `<video class="block w-full object-contain" style="aspect-ratio:${escapeHTML(videoRatio)}" src="${escapeHTML(videoUrl)}" poster="${escapeHTML(poster)}" controls playsinline preload="metadata"></video>`
+    ? `<video class="block w-full object-contain" style="aspect-ratio:auto ${escapeHTML(videoRatio)}" src="${escapeHTML(videoUrl)}" poster="${escapeHTML(poster)}" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline preload="metadata"></video>`
     : `<div class="w-full bg-slate-100 bg-cover bg-center" style="aspect-ratio: ${ratio}; background-image:url('${imgUrl}');"></div>`;
 
   const btnsHtml = window.currentEcardButtons.map(b => 
