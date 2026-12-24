@@ -1,5 +1,5 @@
 // Presentation only. The caller owns authentication, queries, sorting and local favorites.
-export const exploreViewStylesheet=new URL('../../css/store-explore-view.css?v=2',import.meta.url).href;
+export const exploreViewStylesheet=new URL('../../css/store-explore-view.css?v=2&exploreCoverVideo=2',import.meta.url).href;
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
   store:'M3 10V5h18v5M4 10v11h16V10M2 10l2-6h16l2 6M2 10c0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0M9 21v-7h6v7',

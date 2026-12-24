@@ -112,7 +112,10 @@
     if (right <= left || bottom <= top) return false;
     // IO alone cannot detect a dialog or fixed overlay covering a shop tile.
     const hit = document.elementFromPoint((left+right)/2,(top+bottom)/2);
-    return Boolean(hit && entry.cover.contains(hit));
+    // Some touch WebViews report the enclosing native photo button as the hit
+    // target even when its video or poster fills that button.
+    const photoButton = entry.cover.closest('button.shop-explore-photo');
+    return Boolean(hit && (entry.cover.contains(hit) || hit === photoButton));
   }
 
   function sync() {

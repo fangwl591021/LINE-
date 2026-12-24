@@ -11,7 +11,7 @@
   let exploreModule,exploreLoading;
   function loadExploreView(){
     if(exploreModule)return Promise.resolve(exploreModule);
-    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=3&storeCoverVideo=1').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
+    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=3&storeCoverVideo=1&exploreCoverVideo=2').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
     return exploreLoading;
   }
   function categoryTags(scope, selected='') {

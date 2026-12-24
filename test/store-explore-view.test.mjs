@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {renderExploreView,renderExploreCards} from '../js/modules/store-explore-view.js';
 
 const shops=[{id:'shop-one',name:'合成餐飲店',category:'食',address:'合成地區一號',description:'依實際店家介紹顯示',image_url:''},{id:'shop-two',name:'合成服務店',category:'服務',address:'合成地區二號',description:'預約服務',image_url:''}];
@@ -39,4 +41,38 @@ test('card rendering uses only real supplied shops and complete safe images',()=
   assert.equal((html.match(/<article /g)||[]).length,1);assert.match(html,/src="https:\/\/images\.example\.test\/a\.png"/);assert.match(html,/loading="lazy"/);
   assert.match(html,/合成餐飲店/);assert.match(html,/合成地區一號/);assert.match(html,/依實際店家介紹顯示/);assert.match(html,/前往店家/);
   assert.equal(renderExploreCards([]),'');
+});
+
+
+const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
+
+test('explore cover accepts its enclosing native button hit but rejects overlays and other cards',()=>{
+  const source=read('js/modules/store-cover-media.js');
+  const start=source.indexOf('function visible('),end=source.indexOf('function sync(',start);
+  assert.ok(start>=0&&end>start);
+  const photoButton={},poster={},otherButton={},overlay={};
+  let hit=poster;
+  const visible=vm.runInNewContext(source.slice(start,end)+';visible',{
+    document:{elementFromPoint:()=>hit},window:{innerWidth:390,innerHeight:844}
+  });
+  const cover={isConnected:true,getBoundingClientRect:()=>({left:0,top:0,right:180,bottom:120,width:180,height:120}),
+    contains:node=>node===poster,closest:selector=>selector==='button.shop-explore-photo'?photoButton:null};
+  const entry={cover,ratio:1,isCurrent:()=>true};
+  assert.equal(visible(entry,false),true);
+  hit=photoButton;
+  assert.equal(visible(entry,false),true,'Native touch hit may resolve directly to the photo button');
+  assert.equal(visible(entry,true),false,'Open modal still stops covered cards');
+  hit=otherButton;assert.equal(visible(entry,false),false);
+  hit=overlay;assert.equal(visible(entry,false),false);
+  hit=poster;assert.equal(visible({...entry,ratio:0},false),false);
+  assert.equal(visible({...entry,isCurrent:()=>false},false),false);
+});
+
+test('wallet warmup and explore entry use the same store stylesheet version',()=>{
+  const url=/css\/store-shop\.css\?[^'" ]+/;
+  const wallet=read('js/modules/home-discovery-20261110.js').match(url)?.[0];
+  const entry=read('js/modules/store-shop-entry.js').match(url)?.[0];
+  const standalone=read('store-shop.html').match(url)?.[0];
+  assert.ok(wallet&&entry&&standalone);
+  assert.equal(wallet,entry);assert.equal(wallet,standalone);
 });
