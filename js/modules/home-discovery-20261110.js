@@ -86,7 +86,7 @@
     if(link?.sheet)return Promise.resolve();
     walletStylePending=new Promise((resolve,reject)=>{
       let created=false;
-      if(!link){link=document.createElement('link');link.id='store-shop-css';link.rel='stylesheet';link.href='css/store-shop.css?v=35';created=true;}
+      if(!link){link=document.createElement('link');link.id='store-shop-css';link.rel='stylesheet';link.href='css/store-shop.css?v=35&storeCoverVideo=1';created=true;}
       let timer;
       const finish=error=>{
         clearTimeout(timer);link.removeEventListener('load',onload);link.removeEventListener('error',onerror);
