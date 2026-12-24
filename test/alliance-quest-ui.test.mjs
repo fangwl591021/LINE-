@@ -16,7 +16,7 @@ const exchangeHeader = index.match(/<div id="page-exchange-zone"[\s\S]*?<\/heade
 
 test('the settings entry sits above the member number and both entries load the alliance scene', () => {
   assert.ok(entry?.includes('商盟征途'));
-  assert.match(index,/<div id="page-admin-settings"[^>]*>\s*<div[^>]*>\s*<h2[^>]*>設定與參數<\/h2>\s*<\/div>\s*<button id="alliance-quest-entry"[\s\S]*?<\/button>\s*<div[^>]*>[\s\S]*?id="profile-member-number"/);
+  assert.match(index,/<div id="page-admin-settings"[^>]*>\s*<div[^>]*>\s*<h2[^>]*>設定與參數<\/h2>\s*<\/div>\s*<div class="gbt-settings-entries">\s*<button id="alliance-quest-entry"[\s\S]*?<\/button>\s*<button id="good-buy-town-entry"[\s\S]*?<\/button>\s*<\/div>\s*<div[^>]*>[\s\S]*?id="profile-member-number"/);
   assert.equal([...index.matchAll(/id="alliance-quest-entry"/g)].length,1);
   assert.match(index,/<script type="module" src="js\/modules\/alliance-quest\.js\?v=\d+"/);
   assert.match(index,/href="css\/alliance-quest\.css\?v=\d+"/);
