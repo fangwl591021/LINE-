@@ -26,11 +26,11 @@ async function loadAdminMall(){
       }});
   }
   async function drafts(){
-    const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
+    const module=await import('./store-admin-catalog.js?v=15');if(!current())return;
     await module.mountAdminDrafts(container,{api,isCurrent:current,onBack:directory,onManageCatalog:id=>catalog(id,'draft')});
   }
   async function catalog(shopId,initialMode='products'){
-    const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
+    const module=await import('./store-admin-catalog.js?v=15');if(!current())return;
     await module.mountAdminCatalog(container,{shopId,initialMode,api,isCurrent:current,onBack:directory,onUploadProducts:upload,prepareImage:prepareAdminMallImage,
       uploadVideo:(upload,file,version)=>upload(WORKER_URL.replace(/\/+$/,''),current()?token:'',file,{id:shopId,version}),
       uploadImage:async base64Image=>{

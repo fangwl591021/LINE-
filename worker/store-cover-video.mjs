@@ -77,9 +77,95 @@ export async function uploadStoreCoverVideo(request,env,uid,confirmRole){
   const key=STORE_COVER_PREFIX+crypto.randomUUID()+'.mp4';
   const sha256=await storeCoverHash(bytes),owner_proof=await storeCoverOwnerProof(uid,key);
   if(!await confirmRole())rejectCoverVideo('上架身分已變更，請重新登入確認',403);
-  const object=await env.IMG_BUCKET.put(key,bytes,{httpMetadata:{contentType:'video/mp4',cacheControl:'public, max-age=31536000, immutable'},customMetadata:{owner_proof,sha256,media:'store-cover-video-v1'}});
+  const ticket=crypto.randomUUID(),frame_proof=await storeCoverHash(new TextEncoder().encode(ticket));
+  const object=await env.IMG_BUCKET.put(key,bytes,{httpMetadata:{contentType:'video/mp4',cacheControl:'public, max-age=31536000, immutable'},customMetadata:{owner_proof,sha256,media:'store-cover-video-v1',frame_proof}});
   if(!object)rejectCoverVideo('影片儲存尚未確認成功，請重試',503);
-  return {success:true,url:base+'/'+key};
+  return {success:true,url:base+'/'+key,frame_path:'/v1/store-shop/cover-frame/'+ticket+'/'+key.slice(STORE_COVER_PREFIX.length)};
+}
+
+// Isolated player for WebViews that refuse canvas reads on cross-origin media.
+// No dynamic HTML, credentials or redirects. The caller supplies its upload ticket
+// over a private message port, not in the embedding page's URL or referrer.
+function coverFramePlayer(){
+  return new Response(`<!doctype html><meta charset="utf-8"><title>店面影片縮圖</title>
+<video muted playsinline preload="auto"></video>
+<script>
+window.onmessage = event => {
+  const port = event.ports[0];
+  if (event.source !== parent || !port || typeof event.data !== 'string' ||
+      !/^[/]v1[/]store-shop[/]cover-frame[/][a-f0-9-]{36}[/][a-f0-9-]{36}[.]mp4$/.test(event.data)) return;
+  window.onmessage = null;
+  const v = document.querySelector('video'), c = document.createElement('canvas');
+  const ctx = c.getContext('2d', {willReadFrequently:true});
+  let started=false,done=false;
+  function finish(result){
+    if(done)return;
+    done=true;
+    clearInterval(poll);
+    v.pause();
+    port.postMessage(result);
+    port.close();
+  }
+  function capture(){
+    if(done||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
+    try {
+      const scale=Math.min(1,1200/Math.max(v.videoWidth,v.videoHeight));
+      c.width=Math.max(1,Math.round(v.videoWidth*scale));
+      c.height=Math.max(1,Math.round(v.videoHeight*scale));
+      ctx.drawImage(v,0,0,c.width,c.height);
+      const data=ctx.getImageData(0,0,c.width,c.height).data;
+      let count=0;
+      for(let i=0;i<data.length;i+=64){
+        if(data[i+3]&&Math.max(data[i],data[i+1],data[i+2])>12&&++count>=12)return finish(c.toDataURL('image/jpeg',0.9));
+      }
+      if(v.currentTime>=0.6||v.ended)return finish('');
+      if(!started){started=true;v.play().catch(()=>{if(!done&&Number.isFinite(v.duration))v.currentTime=Math.min(.05,v.duration/2);});}
+    }catch{finish('');}
+  }
+  const poll=setInterval(capture,50);
+  v.onloadeddata=v.oncanplay=capture;
+  v.onerror=()=>finish('');
+  v.muted=true;
+  v.src=event.data;
+  v.load();
+};
+</script>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'Content-Security-Policy':"default-src 'none'; media-src 'self'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors https://line.smartmenu.tw https://fangwl591021.github.io",
+    'X-Content-Type-Options':'nosniff'}});
+}
+
+// Temporary, read-only MP4 source for browsers that cannot decode local blob URLs.
+// The permanent storefront URL never includes the preview ticket.
+export async function readCoverFrameSource(request,env){
+  const url=new URL(request.url);
+  if(request.method==='GET'&&url.pathname==='/v1/store-shop/cover-frame/player'&&!url.search)return coverFramePlayer();
+  const match=/^\/v1\/store-shop\/cover-frame\/([a-f0-9-]{36})\/([a-f0-9-]{36}\.mp4)$/.exec(url.pathname);
+  const headers={'Access-Control-Allow-Origin':'*','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+  const missing=()=>new Response(null,{status:404,headers});
+  if(!match||url.search||!['HEAD','GET'].includes(request.method))return missing();
+  const key=STORE_COVER_PREFIX+match[2];
+  if(!STORE_COVER_KEY.test(key))return missing();
+  const info=await env.IMG_BUCKET.head(key);
+  if(!info||info.customMetadata?.media!=='store-cover-video-v1'||info.httpMetadata?.contentType!=='video/mp4'||
+     !(info.uploaded instanceof Date&&info.uploaded.getTime()>Date.now()-600000)||
+     info.customMetadata.frame_proof!==await storeCoverHash(new TextEncoder().encode(match[1])))return missing();
+  const size=info.size,range=request.headers.get('Range');
+  let start=0,end=size-1;
+  if(range!==null){
+    const parts=/^bytes=(\d*)-(\d*)$/.exec(range);
+    const invalid=()=>new Response(null,{status:416,headers:{...headers,'Content-Range':'bytes */'+size}});
+    if(!parts||(!parts[1]&&!parts[2]))return invalid();
+    start=parts[1]?Number(parts[1]):Math.max(0,size-Number(parts[2]));
+    if(parts[1]&&parts[2])end=Math.min(end,Number(parts[2]));
+    if(start>end)return invalid();
+    headers['Content-Range']='bytes '+start+'-'+end+'/'+size;
+  }
+  const length=end-start+1;
+  Object.assign(headers,{'Accept-Ranges':'bytes','Content-Type':'video/mp4','Content-Length':String(length)});
+  const options={status:range?206:200,headers};
+  if(request.method==='HEAD')return new Response(null,options);
+  const object=await env.IMG_BUCKET.get(key,{range:{offset:start,length},onlyIf:{etagMatches:info.etag}});
+  return object?.body?new Response(object.body,options):missing();
 }
 export async function verifyStoreCoverVideo(env,uid,value,poster,status){
   if(value==='')return {url:'',identity:''};

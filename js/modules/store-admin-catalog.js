@@ -106,7 +106,8 @@ export async function mountAdminCatalog(container,{shopId,api,isCurrent,onBack,o
       if(canVideo)imageFile.accept+=',video/mp4,.mp4';
       imageUploadHint=make('p',canVideo?'影片會自動擷取縮圖。上傳圖片或修改圖片網址會改為靜態封面。確認儲存後才會更新店面。':'上傳後請按「確認儲存」才會更新商城；取消不會替換原有圖片。');form.append(imageUploadHint);
       let posterBox=null,posterTitle=null;
-      const resetPoster=()=>{waitingVideo=null;if(posterBox)posterBox.hidden=true;};
+      let waitingUrl='';
+      const resetPoster=()=>{waitingVideo=null;waitingUrl='';if(posterBox)posterBox.hidden=true;};
       if(canVideo){
         posterBox=make('div');posterBox.hidden=true;posterTitle=make('span');
         const posterLabel=make('label');
@@ -126,20 +127,28 @@ export async function mountAdminCatalog(container,{shopId,api,isCurrent,onBack,o
         const progress=(text,failed=false)=>{if(canVideo)imageUploadHint.textContent=text;setMessage(text,failed);};
         busy=true;lock();progress(isVideo&&!poster?'正在擷取影片縮圖…':'圖片處理及上傳中…');
         try{
-          const media=isVideo?await import('./store-cover-video-upload.mjs?v=2'):null;
+          const media=isVideo?await import('./store-cover-video-upload.mjs?v=3'):null;
           if(!stillHere())return;
-          const base64Image=await (media&&!poster?media.prepareStoreVideoPoster(file):prepareImage(poster||file));if(!stillHere())return;
+          const frame=media&&!poster?await media.prepareStoreVideoPoster(file,upload=>{
+            if(!stillHere())throw new Error('登入或頁面已變更');
+            progress('正在上傳影片並擷取第一個畫面…');
+            return uploadVideo(upload,file,record.version);
+          }):null;
+          const base64Image=frame?frame.poster:await prepareImage(poster||file);if(!stillHere())return;
           const result=await uploadImage(base64Image);if(!stillHere())return;
           const url=validImage(result?.url||result?.imageUrl||'');
           if(result?.success!==true||!url)throw new Error('未取得有效圖片網址');
-          if(media)progress('正在上傳店面影片…');
-          const video=media?await uploadVideo(media.uploadStoreCoverVideo,file,record.version):'';
+          let video=frame?.videoUrl||waitingUrl;
+          if(media&&!video){
+            progress('正在上傳店面影片…');
+            video=await uploadVideo(media.uploadStoreCoverVideo,file,record.version);
+          }
           if(!stillHere())return;
           resetPoster();imageUrl.value=url;dirty=true;showCover(video);progress((video?'影片':'圖片')+'已上傳，請確認預覽後按「確認儲存」。');
         }catch(error){
           if(!stillHere())return;
           if(isVideo&&!poster&&error.code==='POSTER_UNAVAILABLE'){
-            waitingVideo=file;posterBox.hidden=false;
+            waitingVideo=file;waitingUrl=error.videoUrl;posterBox.hidden=false;
             posterTitle.textContent='為「'+file.name+'」選擇縮圖（JPG／PNG／WebP）';
             progress('此裝置無法擷取縮圖。請另選一張縮圖一起上傳，或重新選擇影片。原封面未變更。',true);
           }else progress((error.message||'上傳失敗')+'，原封面未變更。',true);
