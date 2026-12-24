@@ -304,13 +304,13 @@
 <link rel="stylesheet" href="css/store-cover-media.css?v=1">
 <script src="js/modules/store-cover-media.js?v=2" defer></script>
 <link rel="stylesheet" href="css/good-buy-town.css?v=3&storeCoverVideo=1&guests=2">
-<link rel="stylesheet" href="css/good-buy-town-dice.css?v=2">
+<link rel="stylesheet" href="css/good-buy-town-dice.css?v=3">
 <script type="module">
   const townEntry = document.getElementById('good-buy-town-entry');
   townEntry.addEventListener('click', async () => {
     townEntry.disabled = true;
     try {
-      const { openGoodBuyTown } = await import('./js/modules/good-buy-town.js?v=4&storeCoverVideo=1&guests=2');
+      const { openGoodBuyTown } = await import('./js/modules/good-buy-town.js?v=5&storeCoverVideo=1&guests=2');
       openGoodBuyTown(townEntry);
     } catch {
       window.showToast?.('好買鎮暫時無法開啟，請重試。', true);

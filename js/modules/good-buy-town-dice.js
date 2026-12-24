@@ -40,15 +40,18 @@ function faceWalker(walker,from,to) {
     ? (dx>=0 ? 'right' : 'left') : (dy>=0 ? 'forward' : 'back');
 }
 
-function batch(items,previous) {
-  const unique = [...new Map(items.map(shop=>[shop.id.toLowerCase(),shop])).values()];
-  for (let index=unique.length-1; index>0; index--) {
-    const swap = Math.floor(Math.random()*(index+1));
-    [unique[index],unique[swap]] = [unique[swap],unique[index]];
-  }
-  const prior = new Set(previous.map(shop=>shop.id.toLowerCase()));
-  return [...unique.filter(shop=>!prior.has(shop.id.toLowerCase())),
-    ...unique.filter(shop=>prior.has(shop.id.toLowerCase()))].slice(0,route.length);
+async function loadAllShops(signal,current) {
+  const shops = new Map(), cursors = new Set();
+  let after = '';
+  do {
+    if (cursors.has(after)) throw Error('店家分頁重複');
+    cursors.add(after);
+    const page = await loadTownShops({after,signal});
+    if (!current()) return;
+    for (const shop of page.items) shops.set(shop.id.toLowerCase(),shop);
+    after = page.next;
+  } while (after);
+  return [...shops.values()];
 }
 
 function pause(milliseconds,signal) {
@@ -76,10 +79,6 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const dice = window.createBusinessRichmanDice();
   const shell = element('section','','gbtd-shell');
-  const toolbar = element('div','','gbtd-toolbar');
-  const count = element('span');
-  const shuffle = button('換一批店家',()=>void loadBoard(true),'gbtd-secondary');
-  toolbar.append(count,shuffle);
   const board = element('div','','gbtd-board');
   board.setAttribute('role','group');
   board.setAttribute('aria-label','好買鎮擲骰路線');
@@ -114,8 +113,8 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   const arrivalMeta = element('small');
   const shopName = element('strong','','gbtd-shop-name');
   const enter = button('進入店家',()=>{
-    if (!current() || moving || loading || !state.landed) return;
-    const shop = state.shops[state.position];
+    if (!current() || moving || loading) return;
+    const shop = state.arrivals[state.position];
     if (shop) openShop(shop,enter,true,()=>{
       if (current()) refreshVisits();
     });
@@ -124,8 +123,8 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   arrival.append(arrivalCover,arrivalCopy,enter);
   const status = element('p','','gbtd-status');
   status.setAttribute('role','status');
-  const retry = button('重新載入店家',()=>void loadBoard(false),'gbtd-secondary gbtd-retry');
-  shell.append(toolbar,board,arrival,status,retry);
+  const retry = button('重新載入店家',()=>void loadBoard(),'gbtd-secondary gbtd-retry');
+  shell.append(board,arrival,status,retry);
   panel.replaceChildren(shell);
 
   let moving = false, loading = false, coverKey = '';
@@ -133,19 +132,18 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   state.position ??= 0;
   state.dice ??= [1,1];
   state.round ??= 0;
-  state.landed ??= false;
-
-  const slotFor = index => Math.floor(index*route.length/state.shops.length);
+  // Keep only the last arrival at each stop. Stops never restrict the next draw.
+  state.arrivals ??= [];
 
   function refreshVisits() {
     for (const [index,stop] of Array.from(stops.children).entries()) {
-      const shop = state.shops[index];
-      const visited = isVisited(shop.id);
+      const shop = state.arrivals[index];
+      const visited = !!shop && isVisited(shop.id);
       stop.toggleAttribute('data-visited',visited);
       stop.querySelector('.gbtd-stop-icon').textContent = visited ? 'check_circle' : 'storefront';
-      stop.setAttribute('aria-label',`第 ${index+1} 站 ${shop.name}${visited ? '，已拜訪' : ''}`);
+      stop.setAttribute('aria-label',`第 ${index+1} 站${shop ? '，上次抵達 '+shop.name : ''}${visited ? '，已拜訪' : ''}`);
     }
-    const shop = state.shops[state.position];
+    const shop = state.arrivals[state.position];
     arrivalMeta.textContent = shop && isVisited(shop.id) ? '已拜訪 · 可以再次進入' : '到站囉！';
   }
 
@@ -155,22 +153,19 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
       stop.toggleAttribute('data-current',index===position);
     }
     if (state.shops.length) {
-      place(walker,slotFor(position));
+      place(walker,position);
       walker.setAttribute('aria-label',`所在位置，第 ${position+1} 站`);
     }
   }
 
   function updateControls() {
-    count.textContent = `本局 ${state.shops.length} 間店`;
+    const shop = state.arrivals[state.position];
     roll.disabled = moving || loading || !state.shops.length;
-    shuffle.disabled = moving || loading;
-    shuffle.hidden = !state.shops.length;
     enter.disabled = moving || loading;
     walker.hidden = !state.shops.length;
-    arrival.hidden = moving || loading || !state.landed || !state.shops.length;
+    arrival.hidden = moving || loading || !shop;
     roll.textContent = moving ? '前進中…' : '擲骰前進';
-    round.textContent = `第 ${Math.max(1,state.round+(state.landed ? 0 : 1))} 回合`;
-    const shop = state.landed ? state.shops[state.position] : null;
+    round.textContent = `第 ${Math.max(1,state.round)} 回合`;
     shopName.textContent = shop?.name || '';
     if (arrival.hidden) return;
     const nextCover = JSON.stringify([shop?.imageUrl || '',shop?.coverVideoUrl || '']);
@@ -194,12 +189,11 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   }
 
   function paint() {
-    stops.replaceChildren(...state.shops.map((shop,index)=>{
+    const slots = state.shops.length ? route : [];
+    stops.replaceChildren(...slots.map((_,index)=>{
       const stop = element('li','','gbtd-stop');
       stop.dataset.index = String(index);
-      stop.dataset.shopId = shop.id;
-      stop.title = shop.name;
-      place(stop,slotFor(index));
+      place(stop,index);
       const symbol = icon('storefront');
       symbol.classList.add('gbtd-stop-icon');
       stop.append(element('span',String(index+1),'gbtd-stop-number'),symbol);
@@ -211,20 +205,17 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     updateControls();
   }
 
-  async function loadBoard(rotate) {
+  async function loadBoard() {
     if (!current() || moving || loading) return;
     loading = true;
     retry.hidden = true;
     status.textContent = '正在安排沿途店家…';
     updateControls();
     try {
-      const cursor = rotate ? state.next || '' : '';
-      let result = await loadTownShops({after:cursor,signal});
-      if (!result.items.length && cursor && current()) result = await loadTownShops({signal});
+      const shops = await loadAllShops(signal,current);
       if (!current()) return;
-      Object.assign(state,{shops:batch(result.items,rotate ? state.shops : []),next:result.next,
-        position:0,dice:[1,1],landed:false,round:0});
-      status.textContent = state.shops.length ? '擲骰決定下一站。' : '目前沒有可走訪的公開店家。';
+      state.shops = shops;
+      status.textContent = state.shops.length ? '每次擲骰，從全鎮隨機選一家店。' : '目前沒有可走訪的公開店家。';
       retry.hidden = Boolean(state.shops.length);
     } catch {
       if (!current()) return;
@@ -247,7 +238,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     roll.textContent = '擲骰中…';
     status.textContent = '擲骰中…';
     const values = Array.from(crypto.getRandomValues(new Uint32Array(2)),value=>value%6+1);
-    const steps = values[0]+values[1], length = state.shops.length;
+    const steps = values[0]+values[1], length = route.length;
     const destination = (state.position+steps)%length;
     let arrived = false;
     try {
@@ -257,23 +248,20 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
       status.textContent = `前進 ${steps} 站…`;
       roll.textContent = '前進中…';
       board.setAttribute('data-moving','');
-      for (let step=1; step<=steps && length>1 && !reducedMotion.matches; step++) {
-        const before = slotFor((state.position+step-1)%length);
+      const stepTime = 250;
+      walker.style.setProperty('--gbtd-step-ms',stepTime+'ms');
+      for (let step=1; step<=steps && !reducedMotion.matches; step++) {
+        const before = (state.position+step-1)%length;
         const position = (state.position+step)%length;
-        const hops = (slotFor(position)-before+route.length)%route.length;
-        const time = Math.max(55,250/hops);
-        walker.style.setProperty('--gbtd-step-ms',time+'ms');
-        for (let hop=1; hop<=hops; hop++) {
-          if (!current()) return;
-          faceWalker(walker,(before+hop-1)%route.length,(before+hop)%route.length);
-          place(walker,(before+hop)%route.length);
-          await pause(time,signal);
-          if (!current()) return;
-        }
+        faceWalker(walker,before,position);
+        place(walker,position);
+        await pause(stepTime,signal);
+        if (!current()) return;
         select(position);
       }
       if (!current()) return;
-      Object.assign(state,{position:destination,dice:values,round:state.round+1,landed:true});
+      state.arrivals[destination] = state.shops[Math.floor(Math.random()*state.shops.length)];
+      Object.assign(state,{position:destination,dice:values,round:state.round+1});
       arrived = true;
       status.textContent = '停靠完成，請選擇是否進入店家。';
     } catch {
@@ -293,6 +281,6 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
 
   paint();
   retry.hidden = true;
-  if (!state.shops.length) void loadBoard(false);
-  else status.textContent = state.landed ? '停靠完成，請選擇是否進入店家。' : '擲骰決定下一站。';
+  if (!state.shops.length) void loadBoard();
+  else status.textContent = state.round ? '停靠完成，請選擇是否進入店家。' : '每次擲骰，從全鎮隨機選一家店。';
 }
