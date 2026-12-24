@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handleStoreShop} from '../worker/store-shop.mjs';
+import {handleStoreAdminCatalog} from '../worker/store-admin-catalog.mjs';
+import {storeInviteProfileView} from '../workerbackup.js';
 import {createListingFixture,OWNER,ADMIN,SHOP} from './fixtures/store-listing-catalog.mjs';
 
 const base='https://pub-1e42b8765b1e4675bfb7be60f0e785ca.r2.dev';
@@ -22,6 +24,43 @@ function fixture(t){
   const store=(extra={})=>({name:'更新咖啡店',description:'合法店面介紹',status:'active',version:f.sql.prepare('SELECT version FROM store_shop_stores WHERE id=?').get(SHOP).version,image_url:poster,...extra});
   return {...f,upload,objects,store};
 }
+
+function adminUpload(f,uid=ADMIN,query='shop='+SHOP+'&version=1',fetcher=f.fetcher){
+  const body=mp4(4);
+  const request=new Request('https://app.com/v1/store-shop/admin/catalog?'+query,{method:'POST',body,
+    headers:{Authorization:'Bearer '+uid,'Content-Type':'video/mp4','X-Store-Video-Size':String(body.length)}});
+  return handleStoreAdminCatalog(request,f.env,storeInviteProfileView,fetcher);
+}
+
+test('admin MP4 uses the selected shop owner and requires a separate reviewed and audited commit',async t=>{
+  const f=fixture(t),query='shop='+SHOP+'&version=1';
+  assert.equal((await adminUpload(f,OWNER)).status,403);
+  for(const invalid of [query+'&owner_uid='+ADMIN,query+'&shop='+SHOP,'shop='+SHOP,query+'&version=1']){
+    assert.equal((await adminUpload(f,ADMIN,invalid)).status,400);
+  }
+  assert.equal((await adminUpload(f,ADMIN,'shop='+SHOP+'&version=2')).status,409);
+  assert.equal(f.objects.size,0);
+  const response=await adminUpload(f),result=await response.json();
+  assert.equal(response.status,200,JSON.stringify(result));assert.equal(f.objects.size,1);
+  assert.equal((await f.call('/manage')).shop.cover_video_url,'');
+  const edit={type:'store',id:SHOP,shop_id:SHOP,version:1,shop_version:1,request_key:crypto.randomUUID(),changes:{image_url:poster,cover_video_url:result.url}};
+  for(let i=0;i<2;i++)assert.equal((await f.call('/admin/catalog',edit,ADMIN)).http,200);
+  assert.equal(f.count('store_catalog_admin_audit'),1);assert.equal(f.state.providerCalls,1);
+  assert.equal((await f.call('/manage')).shop.cover_video_url,result.url);
+  assert.equal((await f.call('?shop='+SHOP,null,null)).shop.cover_video_url,result.url);
+  assert.equal((await adminUpload(f)).status,409);
+});
+
+test('admin MP4 rechecks both shop version and authority after reading the file',async t=>{
+  for(const [mutation,status] of [['UPDATE store_shop_stores SET version=version+1',409],["UPDATE users SET role='store' WHERE role='admin'",403]]){
+    const f=fixture(t);let calls=0;
+    const response=await adminUpload(f,ADMIN,undefined,(...args)=>{
+      if(++calls===2)f.sql.exec(mutation);
+      return f.fetcher(...args);
+    });
+    assert.equal(response.status,status);assert.equal(f.objects.size,0);
+  }
+});
 
 test('MP4 upload is authenticated, bounded, validates raw bytes and writes only a new owner-bound object',async t=>{
   const f=fixture(t),original=f.sql.prepare('SELECT * FROM store_shop_stores').get();

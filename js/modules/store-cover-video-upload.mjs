@@ -37,6 +37,11 @@ export async function prepareStoreVideoPoster(file) {
     const poster = canvas.toDataURL('image/jpeg',0.9);
     if (!poster.startsWith('data:image/jpeg;base64,')) throw new Error('影片縮圖產生失敗');
     return poster;
+  } catch(error) {
+    // Only decoding/canvas errors can use a manually chosen poster. Size and type checks above remain mandatory.
+    const failure = new Error(error.message || '無法擷取影片縮圖');
+    failure.code = 'POSTER_UNAVAILABLE';
+    throw failure;
   } finally {
     video.pause();
     video.removeAttribute('src');
@@ -45,12 +50,15 @@ export async function prepareStoreVideoPoster(file) {
   }
 }
 
-export async function uploadStoreCoverVideo(base,token,file) {
+export async function uploadStoreCoverVideo(base,token,file,target) {
   if (!base || !token) throw new Error('請重新登入後上傳店面影片');
   const controller = new AbortController();
   const timer = setTimeout(()=>controller.abort(),120000);
   try {
-    const response = await fetch(`${base}/v1/store-shop/cover-video`,{
+    const endpoint = target
+      ? `${base}/v1/store-shop/admin/catalog?` + new URLSearchParams({shop:target.id,version:String(target.version)})
+      : `${base}/v1/store-shop/cover-video`;
+    const response = await fetch(endpoint,{
       method:'POST',
       headers:{Authorization:`Bearer ${token}`,'Content-Type':'video/mp4','X-Store-Video-Size':String(file.size)},
       body:file,signal:controller.signal

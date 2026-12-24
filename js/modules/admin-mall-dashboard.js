@@ -17,7 +17,7 @@ async function loadAdminMall(){
     return result;
   };
   async function directory(){
-    const module=await import('./store-admin.js?v=6');if(!current())return;
+    const module=await import('./store-admin.js?v=7');if(!current())return;
     await module.mountStoreAdmin(container,{api,isCurrent:current,onBack:()=>switchTab('partners'),onManagePartners:()=>switchTab('partners'),
       onUploadProducts:upload,onManageCatalog:catalog,onReviewDrafts:drafts,onView:id=>{
         if(!current())return;
@@ -26,12 +26,13 @@ async function loadAdminMall(){
       }});
   }
   async function drafts(){
-    const module=await import('./store-admin-catalog.js?v=13');if(!current())return;
+    const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
     await module.mountAdminDrafts(container,{api,isCurrent:current,onBack:directory,onManageCatalog:id=>catalog(id,'draft')});
   }
   async function catalog(shopId,initialMode='products'){
-    const module=await import('./store-admin-catalog.js?v=13');if(!current())return;
+    const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
     await module.mountAdminCatalog(container,{shopId,initialMode,api,isCurrent:current,onBack:directory,onUploadProducts:upload,prepareImage:prepareAdminMallImage,
+      uploadVideo:(upload,file,version)=>upload(WORKER_URL.replace(/\/+$/,''),current()?token:'',file,{id:shopId,version}),
       uploadImage:async base64Image=>{
         await api('/admin/catalog?shop='+encodeURIComponent(shopId));
         if(!current())throw new Error('登入已變更');

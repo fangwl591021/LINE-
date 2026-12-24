@@ -16,6 +16,8 @@
 .store-admin article.store-admin-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #e5e4dd;border-radius:12px;background:#fff;min-width:0;margin:0}
 .store-admin article.store-admin-card{flex-wrap:wrap}.store-admin .store-admin-main{flex-basis:60%}
 .store-admin article.store-admin-card>*{margin:0}.store-admin [hidden]{display:none!important}
+.store-admin button[data-admin-action=edit-store]{background:#00755e;color:white;border-color:#00755e}
+@media(max-width:520px){.store-admin article.store-admin-card>.store-admin-main{flex:1 0 100%}.store-admin .store-admin-card button[data-admin-shop]{flex:1 1 auto;padding:8px;font-size:.9rem}}
 .store-admin .store-admin-main{min-width:0;flex:1}.store-admin .store-admin-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .store-admin .store-admin-title h3{font-size:1rem;line-height:1.4;margin:0 4px 0 0}.store-admin .store-admin-badge{font-size:.72rem;line-height:1.4;background:#f0eee8;color:#7b725f;border-radius:5px;padding:2px 6px;white-space:nowrap}
 .store-admin .store-admin-badge.is-active{color:#087854;background:#e8f6ec}.store-admin .store-admin-badge.is-hidden{color:#a75d1f;background:#fff2df}
