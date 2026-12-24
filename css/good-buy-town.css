@@ -409,6 +409,12 @@
   font-size: 13px;
 }
 .gbt-shop-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+:is(.gbt-shop-cover,.gbtd-arrival-cover) > .store-cover-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .gbt-shop-copy { display: grid; justify-items: start; gap: 4px; padding: 9px; overflow-wrap: anywhere; }
 .gbt-shop-copy strong { font-size: 15px; font-weight: 850; }
 .gbt-shop-meta { color: var(--gbt-muted); font-size: 12px; }

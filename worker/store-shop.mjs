@@ -8,13 +8,14 @@ import {catalogOrder,CatalogOrderError} from './store-catalog-order.mjs';
 import {storePinningEnabled} from './store-pinning-state.mjs';
 import {readPublicProducts,ProductDiscoveryError} from './store-product-discovery.mjs';
 import {requireListingReview,ListingReviewError,listingReviewFailure} from './store-listing-review.mjs';
+import {uploadStoreCoverVideo,verifyStoreCoverVideo,StoreCoverVideoError} from './store-cover-video.mjs';
 import {brandedStoreInviteUrl} from '../js/modules/store-public-link.mjs';
 import {RETAIL_ROLES,storePlanForRole,retailRoleSql,productQuotaSql} from '../js/modules/store-cooperation-plans.mjs';
 const roles = RETAIL_ROLES;
 const categories = ['','食','宿','遊','購','行','服務','製造'];
-const publicColumns = `s.id,s.name,s.description,s.category,s.address,s.phone,s.hours,s.image_url,s.status,s.version,s.updated_at,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()})) AS merchant_enabled,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND lower(u.role) IN ('store','店長','admin','總管'))) AS pickup_enabled,(EXISTS(SELECT 1 FROM store_shop_products p WHERE p.shop_id=s.id AND p.status='active')) AS has_active_products`;
+const publicColumns = `s.id,s.name,s.description,s.category,s.address,s.phone,s.hours,s.image_url,s.cover_video_url,s.status,s.version,s.updated_at,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()})) AS merchant_enabled,(EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND lower(u.role) IN ('store','店長','admin','總管'))) AS pickup_enabled,(EXISTS(SELECT 1 FROM store_shop_products p WHERE p.shop_id=s.id AND p.status='active')) AS has_active_products`;
 const eligible = `EXISTS (SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()})`;
-const headers = { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'Content-Type, Authorization', 'Access-Control-Allow-Methods':'GET, POST, OPTIONS' };
+const headers = { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'Content-Type, Authorization, X-Store-Video-Size', 'Access-Control-Allow-Methods':'GET, POST, OPTIONS' };
 export class ShopError extends Error { constructor(message,status=400) { super(message); this.status=status; } }
 const fail = (message,status) => { throw new ShopError(message,status); };
 const reply = (data,status=200) => new Response(JSON.stringify(data),{status,headers});
@@ -159,13 +160,15 @@ export async function handleStoreShop(request,env,fetcher=fetch) {
     const manage=request.method==='GET'&&url.pathname==='/v1/store-shop/manage';
     const sales=request.method==='GET'&&url.pathname==='/v1/store-shop/sales';
     const writeStore=request.method==='POST'&&url.pathname==='/v1/store-shop/store';
+    const uploadCover=request.method==='POST'&&url.pathname==='/v1/store-shop/cover-video';
     const writeProduct=request.method==='POST'&&url.pathname==='/v1/store-shop/product';
     const recognizeDm=request.method==='POST'&&url.pathname==='/v1/store-shop/product-ocr';
     const storeDraft=request.method==='POST'&&url.pathname==='/v1/store-shop/store-ai-draft';
     const polish=request.method==='POST'&&url.pathname==='/v1/store-shop/polish-intro';
     const importCard=request.method==='GET'&&url.pathname==='/v1/store-shop/my-card';
-    if(!importCard&&!polish&&!manage&&!sales&&!writeStore&&!writeProduct&&!recognizeDm&&!storeDraft) fail('不支援此商城操作',404);
+    if(!importCard&&!polish&&!manage&&!sales&&!writeStore&&!writeProduct&&!recognizeDm&&!storeDraft&&!uploadCover) fail('不支援此商城操作',404);
     const {uid,role,limit}=await actor(request,db,fetcher);
+    if(uploadCover)return reply(await uploadStoreCoverVideo(request,env,uid,async()=>!!await db.prepare(`SELECT 1 AS allowed FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')}`).bind(uid,role).first()));
     if(storeDraft){
       if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))fail('請使用 JSON 草稿資料',415);
       return reply(await generateStoreDraft(await readJson(request,4096),env,uid,fetcher));
@@ -197,17 +200,19 @@ export async function handleStoreShop(request,env,fetcher=fetch) {
     }
     const data=await readJson(request); const now=new Date().toISOString();
     if(writeStore) {
-      const value=normalizeStore(data),vals=Object.values(value);
+      const value=normalizeStore(data);
       if(!shop&&data.version!==0)fail('店面狀態已改變，請重新載入',409);
       if(shop&&integer(data.version,1000000000,'版本')!==shop.version)fail('資料已被更新，請重新載入後再編輯',409);
-      await requireListingReview({value,scope:'store:'+uid,uid,env,fetcher});
+      const video=await verifyStoreCoverVideo(env,uid,data.cover_video_url===undefined?(shop?.cover_video_url??''):data.cover_video_url,value.image_url,value.status);
+      const vals=[...Object.values(value),video.url];
+      await requireListingReview({value:{...value,cover_video_identity:video.identity},scope:'store:'+uid,uid,env,fetcher});
       if(!shop) {
         if(data.version!==0) fail('店面狀態已改變，請重新載入',409);
-        try { const result=await db.prepare(`INSERT INTO store_shop_stores (id,owner_uid,name,description,category,address,phone,hours,image_url,status,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')})`).bind(crypto.randomUUID(),uid,...vals,now,uid,role).run();if(!result.meta.changes)fail('上架身分已變更，請重新登入確認',403); }
+        try { const result=await db.prepare(`INSERT INTO store_shop_stores (id,owner_uid,name,description,category,address,phone,hours,image_url,status,cover_video_url,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')})`).bind(crypto.randomUUID(),uid,...vals,now,uid,role).run();if(!result.meta.changes)fail('上架身分已變更，請重新登入確認',403); }
         catch(error) { if(String(error.message).includes('UNIQUE')) fail('店面已建立，請重新載入',409); throw error; }
       } else {
         const version=integer(data.version,1000000000,'版本');
-        const result=await db.prepare(`UPDATE store_shop_stores SET name=?,description=?,category=?,address=?,phone=?,hours=?,image_url=?,status=?,updated_at=?,version=version+1 WHERE id=? AND owner_uid=? AND version=? AND EXISTS(SELECT 1 FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')})`).bind(...vals,now,shop.id,uid,version,uid,role).run();
+        const result=await db.prepare(`UPDATE store_shop_stores SET name=?,description=?,category=?,address=?,phone=?,hours=?,image_url=?,status=?,cover_video_url=?,updated_at=?,version=version+1 WHERE id=? AND owner_uid=? AND version=? AND EXISTS(SELECT 1 FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')})`).bind(...vals,now,shop.id,uid,version,uid,role).run();
         if(!result.meta.changes) fail('資料已被更新，請重新載入後再編輯',409);
       }
       return reply(await management(db,await own(db,uid),role));
@@ -253,7 +258,7 @@ export async function handleStoreShop(request,env,fetcher=fetch) {
     return reply(await management(db,shop,role));
   } catch(error) {
     if(error instanceof ListingReviewError)return reply(listingReviewFailure(error),error.status);
-    if(error instanceof ShopError||error instanceof ProductDmError||error instanceof CatalogOrderError||error instanceof StoreDraftError||error instanceof ProductDiscoveryError) return reply({success:false,error:error.message},error.status);
+    if(error instanceof ShopError||error instanceof ProductDmError||error instanceof CatalogOrderError||error instanceof StoreDraftError||error instanceof ProductDiscoveryError||error instanceof StoreCoverVideoError) return reply({success:false,error:error.message},error.status);
     const missing=/no such table/.test(String(error?.message));
     console.error(JSON.stringify({event:'store_shop_failed',path:url.pathname,code:missing?'SCHEMA_NOT_READY':'UNAVAILABLE'}));
     return reply({success:false,error:missing?'商城尚未啟用，請管理員完成資料庫更新':'商城服務暫時無法使用，請稍後重試'},503);

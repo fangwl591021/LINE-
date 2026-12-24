@@ -140,7 +140,7 @@ test('recommended entry is a mall only when its own published-product flag is on
  }
 });
 test('reference directory keeps each real view id and requests one public catalog page',async()=>{
- const start=mall.indexOf('function paintExplore('),end=mall.indexOf('function filterProducts(',start);
+ const start=mall.indexOf('function bindPublicCovers('),end=mall.indexOf('function filterProducts(',start);
  assert.ok(start>=0&&end>start);
  const shops=[{id:'store-only',name:'店家',has_active_products:0},{id:'store-mall',name:'商城',has_active_products:1},{id:'legacy',name:'舊回應'}];
  const calls=[],content={isConnected:true,innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[],insertAdjacentHTML(){}};

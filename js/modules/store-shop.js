@@ -11,7 +11,7 @@
   let exploreModule,exploreLoading;
   function loadExploreView(){
     if(exploreModule)return Promise.resolve(exploreModule);
-    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=3').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
+    if(!exploreLoading)exploreLoading=import('./store-explore-view.js?v=3&storeCoverVideo=1').then(module=>exploreModule=module).catch(error=>{exploreLoading=null;throw error;});
     return exploreLoading;
   }
   function categoryTags(scope, selected='') {
@@ -354,6 +354,21 @@
       if(!edit)return `<article class="shop-product-card" data-product-category="${esc(p.category||'')}"><button class="shop-product-image" data-do="detail" data-id="${esc(p.id)}" aria-label="查看 ${esc(p.title)} 詳情">${photo(p.image_url)||'<span class="shop-product-placeholder" aria-hidden="true">🛍</span>'}</button><div class="shop-product-summary"><span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><h3><button class="shop-product-title" data-do="detail" data-id="${esc(p.id)}">${esc(p.title)}</button></h3><p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p class="shop-meta shop-product-policy">${esc(policy(p))}</p><div class="shop-product-actions"><button class="shop-detail-link" data-do="detail" data-id="${esc(p.id)}">詳情 ›</button>${viewedShop?.merchant_enabled===0?'':`<button data-do="member-qr" data-product-qr data-id="${esc(p.id)}" aria-label="出示 ${esc(p.title)} 本人 QR">▦ QR</button>`}</div></div></article>`;
       return `<article data-product-category="${esc(p.category||'')}">${photo(p.image_url)}<h3>${esc(p.title)}</h3><span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p>${esc(p.description)}</p><p class="shop-meta">${esc(policy(p))}</p>${edit?`<p>${esc(statusText(p.status))}</p>`:''}<div class="shop-product-footer">${edit?`<button data-do="edit" data-id="${esc(p.id)}">編輯商品</button>`:''}${canTransact()?`<div class="shop-product-qr"><button type="button" data-do="member-qr" data-product-qr data-id="${esc(p.id)}">出示本人 QR</button></div>`:''}</div></article>`;
     }
+    function bindPublicCovers(host) {
+      const version=epoch,owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();
+      window.StoreCoverMedia?.bind(host,()=>version===epoch&&host.isConnected&&root.contains(host)&&storefrontActive()&&
+        (standalone||storefrontIsCurrent||window.currentPage==='store-shop')&&owner===window.currentUserProfile?.userId&&
+        role===window.userRole&&token===window.liff?.getAccessToken?.());
+    }
+    function showPublicStoreCover(s) {
+      const cover=window.StoreCoverMedia?.markup(s);
+      if(!cover)return;
+      const intro=content.querySelector('.shop-store-intro');
+      const poster=intro?.querySelector(':scope > img.shop-cover');
+      if(poster)poster.outerHTML=cover;
+      else intro?.insertAdjacentHTML('afterbegin',cover);
+      bindPublicCovers(content);
+    }
     function paintExplore(walletLabel){
       if(!listedModule)return;
       const favorites=readFavorites();
@@ -363,6 +378,7 @@
       content.querySelector('.shop-explore-search')?.insertAdjacentHTML('beforeend','<button type="button" class="shop-explore-product-search" data-do="discover" aria-label="找商品">商品</button>');
       content.querySelector('.shop-explore-footnote')?.insertAdjacentHTML('beforebegin',`<nav class="shop-explore-entry-nav" aria-label="其他商城入口"><button type="button" data-do="reward-units">贈點單位 ›</button>${canManage()?'<button type="button" data-do="manage">上架公司／商品 ›</button>':''}</nav>`);
       content.querySelector('.shop-explore-footnote')?.insertAdjacentHTML('beforeend','<br>商品上架僅開放扣點店家、雙向店家及總管；加入會員不會自動取得上架資格。');
+      bindPublicCovers(content);
     }
     async function list(after='',q='',category='',filter=exploreFilter) {
       pageKind('directory');
@@ -448,12 +464,13 @@
         const notice=root.querySelector('.shop-notice');if(notice)notice.hidden=true;
         const links=[['聯絡 LINE',s.line_url],['店家網站',s.website_url]].filter(([,url])=>{try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}}).map(([label,url])=>`<a class="shop-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
         content.innerHTML=`<article class="shop-store-intro">${photo(s.image_url,true)}<h2>${esc(s.name)}</h2><h3>店家介紹與服務</h3><p style="white-space:pre-line">${esc(s.description)}</p>${companyInfo(s)}<div class="shop-row">${links.join('')}<button data-do="copy" data-id="${esc(s.id)}">複製商城網址</button></div><p class="shop-meta">優惠內容請洽店家確認；此頁提供店家資訊與聯絡方式。</p></article>`;
-        return s;
+        showPublicStoreCover(s);return s;
       }
       content.innerHTML=`<article class="shop-store-intro">${photo(s.image_url,true)}<h2>${esc(s.name)}</h2><p class="shop-company-description">${esc(s.description)}</p>${companyInfo(s)}<button data-do="copy" data-id="${esc(s.id)}">複製商城網址</button></article><h2>商品與服務</h2><div class="shop-grid">${result.products.map(p=>product(p)).join('')}</div>${result.products.length?'':'<p>店家尚未上架商品。</p>'}`;
       if(result.products.some(p=>p.purchase_mode==='online'))content.insertAdjacentHTML('afterbegin',standalone?`<a class="shop-link" href="${esc(loginLink(s.id))}">登入後線上選購</a>`:`<button data-do="online-buy" data-id="${esc(s.id)}">選擇本店網購商品</button>`);
       content.insertAdjacentHTML('beforeend',moreButton(result.product_next,false));
       content.querySelector('.shop-grid')?.classList.add('shop-browse-products');
+      showPublicStoreCover(s);
       return s;
     }
     function input(key,label,value='',max=200,multiline=false,type='text') {
@@ -467,8 +484,38 @@
       if(value&&!categories.includes(value)) options.push([value,`${value}（原分類）`]);
       return select('category','店家業種',options,value||'');
     }
-    function imageInput(label,value,kind='product') {
-      return `<div class="shop-image-field"><p>${label}</p><button type="button" data-do="upload-image" class="primary">上傳圖片</button><input type="file" class="shop-image-file" accept="image/jpeg,image/png,image/webp" hidden><p class="shop-meta">支援 JPG／PNG／WebP，最大 10MB。圖片會等比縮小，不裁切；上傳素材可公開存取，儲存後才更新店面或商品。</p><p class="shop-image-status" role="status" aria-live="polite"></p><div class="shop-image-pending" data-image-pending hidden><strong>新圖片尚未儲存</strong><p>下方是待儲存的預覽。請按此按鈕連同表單資料儲存；公開內容仍須通過審核。</p><button type="submit" class="primary" data-image-save>儲存${kind==='store'?'店面':'商品'}並更新圖片</button></div><div class="shop-upload-preview">${value?photo(value):''}</div><details><summary>進階：使用圖片網址</summary>${input('image_url','圖片 HTTPS 網址',value,2048,false,'url')}</details></div>`;
+    function imageInput(label,value,kind='product',videoUrl='') {
+      const videoControls=kind==='store'?`<button type="button" data-do="upload-cover-video" class="primary">上傳 MP4 影片</button><input type="file" class="shop-video-file" accept="video/mp4,.mp4" hidden><input type="hidden" name="cover_video_url" value="${esc(videoUrl)}"><p class="shop-meta">MP4 最大 20MB，自動產生影片縮圖。可播放預覽；更換圖片或移除影片後，儲存店面才生效。</p>`:'';
+      return `<div class="shop-image-field"><p>${label}</p><button type="button" data-do="upload-image" class="primary">上傳圖片</button><input type="file" class="shop-image-file" accept="image/jpeg,image/png,image/webp" hidden>${videoControls}<p class="shop-meta">支援 JPG／PNG／WebP，最大 10MB。圖片會等比縮小，不裁切；上傳素材可公開存取，儲存後才更新店面或商品。</p><p class="shop-image-status" role="status" aria-live="polite"></p><div class="shop-image-pending" data-image-pending hidden><strong>新圖片尚未儲存</strong><p>下方是待儲存的預覽。請按此按鈕連同表單資料儲存；公開內容仍須通過審核。</p><button type="submit" class="primary" data-image-save>儲存${kind==='store'?'店面':'商品'}並更新圖片</button></div><div class="shop-upload-preview">${value?photo(value):''}</div>${kind==='store'?'<button type="button" data-do="remove-cover-video" hidden>移除影片，保留封面圖片</button>':''}<details><summary>進階：使用圖片網址</summary>${input('image_url','圖片 HTTPS 網址',value,2048,false,'url')}</details></div>`;
+    }
+    function renderStoreCoverPreview(form) {
+      const preview=form.querySelector('.shop-upload-preview'),image=form.elements.image_url.value;
+      const videoUrl=form.elements.cover_video_url.value;
+      form.dataset.coverPreviewImage=image;
+      preview.innerHTML=photo(image);
+      form.querySelector('[data-do="remove-cover-video"]').hidden=!videoUrl;
+      if(!videoUrl)return;
+      let source;
+      try{source=new URL(videoUrl);if(source.protocol!=='https:'||source.username||source.password)return;}catch{return;}
+      const player=document.createElement('video');
+      player.controls=true;player.defaultMuted=true;player.muted=true;player.playsInline=true;player.preload='none';
+      player.setAttribute('aria-label','店面影片預覽');
+      if(photo(image))player.poster=image;
+      player.addEventListener('error',()=>{if(preview.contains(player))preview.innerHTML=photo(image);},{once:true});
+      player.src=source.href;
+      preview.replaceChildren(player);
+    }
+    function setStoreCover(form,image,videoUrl='') {
+      form.elements.image_url.value=image;
+      const video=form.elements.cover_video_url;
+      if(video.value!==videoUrl){video.value=videoUrl;form.dataset.coverVideoChanged='1';}
+      renderStoreCoverPreview(form);
+    }
+    function pendingStoreCover(form,message,kind='圖片') {
+      form.dataset.pendingCoverKind=kind;
+      form.querySelector('[data-image-pending] strong').textContent=`新${kind}尚未儲存`;
+      form.querySelector('[data-image-save]').textContent=`儲存店面並更新${kind}`;
+      pendingImage(form,message);
     }
     function pendingImage(form,message) {
       const field=form?.querySelector('.shop-image-field');if(!field)return;
@@ -537,8 +584,10 @@
       }
       const cover=form.elements.namedItem('image_url');
       if(card?.image_url&&photo(card.image_url)&&(replace||!cover.value)){
-        cover.value=card.image_url;form.querySelector('.shop-upload-preview').innerHTML=photo(cover.value);
-        form.querySelector('.shop-image-status').textContent='已帶入我的名片照片，可更換或清除。';
+        const hadVideo=!!form.elements.cover_video_url.value;
+        setStoreCover(form,card.image_url);
+        if(hadVideo)pendingStoreCover(form,'已帶入我的名片照片並移除影片。請儲存店面後更新。','封面');
+        else form.querySelector('.shop-image-status').textContent='已帶入我的名片照片，可更換或清除。';
       }
       if(replace&&!card?.description)return;
       form.querySelector('[data-card-polisher]')?.remove();
@@ -585,7 +634,7 @@
     function renderManage(card=null,unavailable=false) {
       const s=shop||{};
       const quotaNotice=productLimit===null?'管理員不設商品總數上限，每頁載入 100 件。':redeemOnly()?'折抵店家免費，可上架 1 件商品，支援網購及購物金折抵、實體店家交易與到店消費；不能贈點，到店取貨尚待確認。草稿也計入名額，封存後可更換。':'雙向完整版年費未稅 NT$ 6,000（含稅 NT$ 6,300），可上架 20 件商品，支援網購、到店取貨、贈點與折抵。草稿也計入名額，封存後可更換。';
-      content.innerHTML=`<h2>我的店面</h2><p>只有按「儲存店面」才會建立或更新。草稿不對外顯示。</p><form data-form="store" class="shop-box" data-version="${s.version||0}">${input('name','店家名稱 *',s.name,80)}${input('description','店家介紹',s.description,2000,true)}${storeCategorySelect(s.category)}${input('address','地址',s.address,200)}${input('phone','聯絡電話',s.phone,40)}${input('hours','營業時間',s.hours,200)}${imageInput('店面封面圖片',s.image_url,'store')}${select('status','公開狀態',[['draft','草稿／暫不公開'],['active','公開店面']],s.status||'draft')}<button class="primary">儲存店面</button></form>${shop?`<div class="shop-row"><button data-do="view" data-id="${esc(shop.id)}" ${shop.status!=='active'?'disabled':''}>查看公開店面</button><button data-do="copy" data-id="${esc(shop.id)}">複製商城網址</button><button data-do="new" class="primary" ${atCapacity()?'disabled':''}>新增商品</button></div><h2>商品管理（${productCount} 件${productLimit===null?'・不限件數':`／上限 ${productLimit} 件`}）</h2><p class="shop-meta">${quotaNotice}</p><div class="shop-editor"></div><div class="shop-grid">${items.map(p=>product(p,true)).join('')}</div>`:'<p>儲存店面後即可新增商品。</p>'}`;
+      content.innerHTML=`<h2>我的店面</h2><p>只有按「儲存店面」才會建立或更新。草稿不對外顯示。</p><form data-form="store" class="shop-box" data-version="${s.version||0}">${input('name','店家名稱 *',s.name,80)}${input('description','店家介紹',s.description,2000,true)}${storeCategorySelect(s.category)}${input('address','地址',s.address,200)}${input('phone','聯絡電話',s.phone,40)}${input('hours','營業時間',s.hours,200)}${imageInput('店面封面圖片',s.image_url,'store',s.cover_video_url)}${select('status','公開狀態',[['draft','草稿／暫不公開'],['active','公開店面']],s.status||'draft')}<button class="primary">儲存店面</button></form>${shop?`<div class="shop-row"><button data-do="view" data-id="${esc(shop.id)}" ${shop.status!=='active'?'disabled':''}>查看公開店面</button><button data-do="copy" data-id="${esc(shop.id)}">複製商城網址</button><button data-do="new" class="primary" ${atCapacity()?'disabled':''}>新增商品</button></div><h2>商品管理（${productCount} 件${productLimit===null?'・不限件數':`／上限 ${productLimit} 件`}）</h2><p class="shop-meta">${quotaNotice}</p><div class="shop-editor"></div><div class="shop-grid">${items.map(p=>product(p,true)).join('')}</div>`:'<p>儲存店面後即可新增商品。</p>'}`;
       content.querySelector('h2').insertAdjacentHTML('afterend','<ol class="shop-listing-steps" aria-label="公司與商品上架步驟"><li>填寫公司介紹、電話與地址</li><li>選擇公開狀態，儲存店面</li><li>按「新增商品」，核對後儲存上架</li></ol>');
       content.querySelector('h2').insertAdjacentHTML('afterend',`<p data-shop-cooperation-plan>合作方案：${esc(cooperationPlan?.label||(redeemOnly()?'折抵店家':productLimit===null?'平台管理員':'雙向完整版'))}${productLimit===20?'・年費未稅 NT$ 6,000／含稅 NT$ 6,300':redeemOnly()?'・免費':''}</p>`);
       content.querySelector('[data-form="store"] [name="phone"]').type='tel';
@@ -599,6 +648,7 @@
       nameRow.insertAdjacentHTML('beforebegin','<div class="shop-store-name-row"><label>統一編號（選填）<input type="text" inputmode="numeric" maxlength="8" data-store-tax-id placeholder="填 8 位統編，名稱可留白"></label><button type="button" data-do="store-registry-draft">統編查公司</button></div>');
       nameRow.insertAdjacentHTML('beforeend','<button type="button" data-do="store-ai-draft">✨ AI 產生店家草稿</button>');
       nameRow.insertAdjacentHTML('afterend','<p class="shop-meta">統編／公司名稱用來找到正確商家；AI 自行搜尋官網、品牌與公開社群的營業內容，不用登記項目作介紹。網址非必填；先預覽、核對來源，勾選帶入後再儲存。</p><div data-store-ai-draft></div>');
+      renderStoreCoverPreview(content.querySelector('[data-form="store"]'));
       content.querySelector('[data-form="store"] .shop-image-field>p')?.insertAdjacentHTML('afterend','<p class="shop-meta" data-shop-cover-guide>建議尺寸：800 × 533 px（約 3:2 橫式）。前台依版位滿版置中裁切，重要文字與主體請置中並預留四周邊界；上傳原圖仍完整保留。</p>');
       if(cooperationPlan?.id==='full'||(canAdmin()&&cardImportAdminOwner&&cardImportAdminOwner===window.currentUserProfile?.userId)){
         const form=content.querySelector('[data-form="store"]');
@@ -953,7 +1003,16 @@
             break;
           }
           case 'cancel': content.querySelector('.shop-editor').innerHTML=''; break;
-          case 'upload-image': button.closest('.shop-image-field').querySelector('input[type=file]').click(); break;
+          case 'upload-image': button.closest('.shop-image-field').querySelector('.shop-image-file').click(); break;
+          case 'upload-cover-video': button.closest('.shop-image-field').querySelector('.shop-video-file').click(); break;
+          case 'remove-cover-video': {
+            const form=button.closest('[data-form="store"]');
+            if(!form)break;
+            setStoreCover(form,form.elements.image_url.value);
+            pendingStoreCover(form,'影片已移除，封面圖片保留。請儲存店面後更新。','封面');
+            form.querySelector('[data-image-save]').focus();
+            break;
+          }
           case 'copy': await navigator.clipboard.writeText(shopLink(button.dataset.id)); alert.textContent='已複製商城網址'; break;
           case 'share-store':
             if(standalone||!canManage()||!shop||shop.status!=='active')throw new Error('請先公開本人店面，再分享商城邀請');
@@ -969,15 +1028,26 @@
       if(picker.matches('[data-explore-sort]')){exploreSort=picker.value==='name'?'name':'recommended';paintExplore();return;}
       if(picker.closest('[data-form="product-search"]')&&['purchase_mode','redeem'].includes(picker.name)){void run(()=>discover(discoveryValues()));return;}
       if(picker.closest('[data-form="product"]')&&['purchase_mode','status'].includes(picker.name)){void checkOnlineWarnings();return;}
-      if(picker.name==='image_url'&&picker.closest('[data-form="store"],[data-form="product"]')){picker.closest('.shop-image-field').querySelector('.shop-upload-preview').innerHTML=photo(picker.value);pendingImage(picker.closest('form'),'圖片網址已修改，尚未儲存。請核對預覽並儲存以更新公開圖片。');return;}
-      if(!picker.matches('.shop-image-file')||busy) return;
+      if(picker.name==='image_url'&&picker.closest('[data-form="store"],[data-form="product"]')){
+        if(busy)return;
+        const form=picker.closest('form'),message='圖片網址已修改，尚未儲存。請核對預覽並儲存以更新公開圖片。';
+        if(form.dataset.form==='store'){setStoreCover(form,picker.value);pendingStoreCover(form,message);}
+        else{picker.closest('.shop-image-field').querySelector('.shop-upload-preview').innerHTML=photo(picker.value);pendingImage(form,message);}
+        return;
+      }
+      if(!picker.matches('.shop-image-file,.shop-video-file')||busy) return;
       const file=picker.files?.[0]; if(!file) return;
       const field=picker.closest('.shop-image-field'),form=picker.closest('form');
       const status=field.querySelector('.shop-image-status');
       const productPhoto = form.dataset.form === 'product';
+      const storeVideo = !productPhoto && picker.matches('.shop-video-file');
       const upload = productPhoto ? { form, token: window.liff?.getAccessToken?.(), submitter: null } : null;
       const currentProductForm = () => !upload || (root.isConnected && root.contains(form) &&
         window.liff?.isLoggedIn?.() && upload.token && window.liff.getAccessToken() === upload.token);
+      const owner=window.currentUserProfile?.userId,actor=window.liff?.getAccessToken?.(),role=window.userRole,version=epoch,managedShop=selectedManagementShop;
+      const currentStoreForm=()=>root.isConnected&&root.contains(form)&&window.currentPage==='store-shop'&&version===epoch&&
+        selectedManagementShop===managedShop&&owner===window.currentUserProfile?.userId&&role===window.userRole&&canManage()&&actor&&window.liff?.isLoggedIn?.()&&actor===window.liff.getAccessToken();
+      const currentUploadForm=productPhoto?currentProductForm:currentStoreForm;
       productUpload = upload;
       const saveButton = form.querySelector('.shop-row button.primary');
       const saveLabel = saveButton?.textContent;
@@ -987,26 +1057,37 @@
         return control.matches('button, input[type=file], [name=image_url]');
       });
       const disabled=controls.map(control=>control.disabled);
-      busy=true; controls.forEach(control=>control.disabled=true); alert.textContent=''; status.textContent='處理圖片中…';
+      busy=true; controls.forEach(control=>control.disabled=true); alert.textContent=''; status.textContent=storeVideo?'讀取影片及產生縮圖中…':'處理圖片中…';
       void run(async()=>{
         try {
-          const [data] = await Promise.all([prepareImage(file, productPhoto), api('/manage',null,true)]);
-          if (!currentProductForm()) throw new Error('登入或頁面已變更，請重新開啟商品');
+          const media=storeVideo?await import('./store-cover-video-upload.mjs?v=1'):null;
+          if(storeVideo&&!currentStoreForm())return;
+          const [data] = await Promise.all([storeVideo?media.prepareStoreVideoPoster(file):prepareImage(file, productPhoto), api('/manage',null,true)]);
+          if (!currentUploadForm()) {if(productPhoto)throw new Error('登入或頁面已變更，請重新開啟商品');return;}
           if(typeof window.fetchAPI!=='function') throw new Error('上傳服務尚未就緒，請重新開啟商城');
-          status.textContent=productPhoto?'圖片上傳中，可繼續填寫商品資料。':'上傳圖片中…';
+          status.textContent=storeVideo?'上傳影片縮圖中…':productPhoto?'圖片上傳中，可繼續填寫商品資料。':'上傳圖片中…';
           const result=await window.fetchAPI('uploadImageToR2',{base64Image:data},true);
           if(!result?.success||!result.url) throw new Error(result?.error||'圖片上傳失敗，原圖保持不變，請重試');
           const uploaded=new URL(result.url);
           if(uploaded.protocol!=='https:'||uploaded.username||uploaded.password) throw new Error('上傳服務回傳的圖片網址無效');
-          if (!currentProductForm()) throw new Error('登入或頁面已變更，請重新開啟商品');
+          if (!currentUploadForm()) {if(productPhoto)throw new Error('登入或頁面已變更，請重新開啟商品');return;}
           if(!root.contains(form)) return;
-          form.elements.image_url.value=uploaded.href;
-          field.querySelector('.shop-upload-preview').innerHTML=photo(uploaded.href);
-          pendingImage(form,'圖片已上傳，尚未儲存。請按下方「儲存'+(form.dataset.form==='store'?'店面':'商品')+'並更新圖片」才會更新。');
-          if (!productPhoto) field.querySelector('[data-image-save]').scrollIntoView({block:'center'});
+          if(productPhoto){
+            form.elements.image_url.value=uploaded.href;
+            field.querySelector('.shop-upload-preview').innerHTML=photo(uploaded.href);
+            pendingImage(form,'圖片已上傳，尚未儲存。請按下方「儲存商品並更新圖片」才會更新。');
+          }else{
+            let videoUrl='';
+            if(storeVideo){status.textContent='影片上傳中…';videoUrl=await media.uploadStoreCoverVideo(base,actor,file);}
+            if(!currentStoreForm())return;
+            setStoreCover(form,uploaded.href,videoUrl);
+            pendingStoreCover(form,storeVideo?'影片與縮圖已上傳，尚未儲存。請按「儲存店面並更新影片」。':'圖片已上傳，尚未儲存。請按下方「儲存店面並更新圖片」才會更新。',storeVideo?'影片':'圖片');
+            field.querySelector('[data-image-save]').scrollIntoView({block:'center'});
+          }
         } catch(error) {
           if (upload) upload.submitter = null;
-          status.textContent='未更新圖片：'+error.message;
+          if(!productPhoto&&!currentStoreForm())return;
+          status.textContent=(storeVideo?'未更新影片：':'未更新圖片：')+error.message;
           throw error;
         } finally {
           if (upload && saveButton) saveButton.textContent = saveLabel;
@@ -1028,9 +1109,16 @@
         }
         return;
       }
+      if(form.dataset.form==='store'&&form.elements.cover_video_url.value&&form.elements.image_url.value!==form.dataset.coverPreviewImage){
+        setStoreCover(form,form.elements.image_url.value);
+        pendingStoreCover(form,'圖片網址已修改並移除影片，尚未儲存。');
+      }
       const data=Object.fromEntries(new FormData(form));
       if(form.dataset.form==='product-search'){void run(()=>discover(discoveryValues()));return;}
       if(form.dataset.form==='search') { void run(()=>list('',data.q,listCategory)); return; }
+      if(form.dataset.form==='store'&&form.dataset.coverVideoChanged!=='1')delete data.cover_video_url;
+      const pendingMedia=form.dataset.pendingCoverKind||'圖片';
+      const currentStoreSave=form.dataset.form==='store'?cardSession(form):null;
       const oaFull=form.dataset.oaUpload==='full';
       const oaReview=oaFull&&event.submitter?.hasAttribute('data-oa-submit-review');
       if(oaReview)data.status='active';
@@ -1038,7 +1126,7 @@
       const oaShop=selectedManagementShop;
       busy=true; alert.textContent=data.status==='active'?'AI 上架審核中…通過後才會公開，請稍候。':'儲存草稿／封存中…'; const buttons=[...root.querySelectorAll('button,input,select,textarea')]; const disabled=buttons.map(b=>b.disabled); buttons.forEach(b=>b.disabled=true);
       const hasPendingImage=!!form.querySelector('[data-image-pending]:not([hidden])');
-      if(hasPendingImage)pendingImage(form,alert.textContent+' 圖片尚未儲存成功。');
+      if(hasPendingImage)pendingImage(form,alert.textContent+' '+pendingMedia+'尚未儲存成功。');
       let formMessage=form.querySelector('[data-listing-status]');
       if(!formMessage){formMessage=document.createElement('p');formMessage.dataset.listingStatus='';formMessage.className='shop-meta';formMessage.setAttribute('role','status');formMessage.setAttribute('aria-live','polite');form.appendChild(formMessage);}
       formMessage.textContent=alert.textContent;
@@ -1047,7 +1135,9 @@
       void run(async()=>{
         try {
           if(form.dataset.form==='store') {
-            data.version=Number(form.dataset.version); const result=await api('/store',data); setManagement(result); renderManage();
+            data.version=Number(form.dataset.version); const result=await api('/store',data);
+            if(!currentStoreSave())return;
+            setManagement(result); renderManage();
           } else {
             data.id=form.dataset.id; data.version=Number(form.dataset.version);
             data.request_key=form.dataset.requestKey;
@@ -1091,9 +1181,10 @@
               return;
             }else renderManage();
           }
-          alert.textContent=hasPendingImage?(data.status==='draft'?'圖片已儲存為草稿，尚未公開；本次沒有扣除點數。':'已儲存，圖片已更新；本次沒有扣除點數。'):'已儲存；本次沒有扣除點數。';
-          if(hasPendingImage&&form.dataset.form==='store')content.querySelector('[data-form="store"] .shop-image-status').textContent=data.status==='draft'?'圖片已儲存為草稿，尚未公開。':'圖片已儲存；重新開啟店面與店家列表會顯示此圖。';
+          alert.textContent=hasPendingImage?(data.status==='draft'?`${pendingMedia}已儲存為草稿，尚未公開；本次沒有扣除點數。`:`已儲存，${pendingMedia}已更新；本次沒有扣除點數。`):'已儲存；本次沒有扣除點數。';
+          if(hasPendingImage&&form.dataset.form==='store')content.querySelector('[data-form="store"] .shop-image-status').textContent=data.status==='draft'?`${pendingMedia}已儲存為草稿，尚未公開。`:pendingMedia==='圖片'?'圖片已儲存；重新開啟店面與店家列表會顯示此圖。':`${pendingMedia}已儲存；重新開啟店面與店家列表會顯示更新內容。`;
         } catch(error){
+          if(currentStoreSave&&!currentStoreSave())return;
           const original=items.find(p=>p.id===form.dataset.id);
           const reviewFailure=String(error.code||'').startsWith('LISTING_');
           if(oaReview&&reviewFailure){
@@ -1109,7 +1200,7 @@
           }
           formMessage.textContent=error.name==='TimeoutError'?'連線逾時；請重新載入確認結果，勿連續重送。':error.message+(reviewFailure?`。尚未儲存；${original?'銷售方式仍為「'+(original.purchase_mode==='online'?'網購':'限店內')+'」。':''}表單選項尚未生效，請補齊可核對的用途資料再送審。`:'');
           if(reviewFailure)error.message=formMessage.textContent;
-          if(hasPendingImage)pendingImage(form,(error.name==='TimeoutError'||error instanceof TypeError?'儲存結果尚未確認，請重新開啟店面確認結果，勿連續重送。':reviewFailure?'尚未儲存，公開頁保留原圖。':'本次儲存未完成，請以重新載入的店面為準。')+formMessage.textContent+' 新圖片與表單資料已保留。');
+          if(hasPendingImage)pendingImage(form,(error.name==='TimeoutError'||error instanceof TypeError?'儲存結果尚未確認，請重新開啟店面確認結果，勿連續重送。':reviewFailure?'尚未儲存，公開頁保留原內容。':'本次儲存未完成，請以重新載入的店面為準。')+formMessage.textContent+` 新${pendingMedia}與表單資料已保留。`);
           (hasPendingImage?form.querySelector('[data-image-save]'):formMessage).scrollIntoView({block:'center'});throw error;
         }
         finally { busy=false; if(submit)submit.textContent=oaReview&&form.querySelector('[data-oa-review-summary]:not([hidden])')?'重新送審':submitText;buttons.forEach((b,i)=>b.disabled=disabled[i]); }

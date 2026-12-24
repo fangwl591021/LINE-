@@ -24,8 +24,10 @@ const paths={
 const icon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.store}"/></svg>`;
 const categories=[['食','美食餐飲','food','orange'],['服務','專業服務','scissors','pink'],['購','生活零售','cart','blue'],['宿','住宿旅宿','bed','mint'],['遊','休閒旅遊','travel','purple'],['行','交通出行','bus','blue'],['製造','產業製造','factory','orange']];
 function safeImageUrl(value){try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:'';}catch{return '';}}
-function picture(value,photo){
-  const url=safeImageUrl(value);
+function picture(shop,photo){
+  const media=typeof window!=='undefined'&&window.StoreCoverMedia?.markup(shop);
+  if(media)return media;
+  const url=safeImageUrl(shop.image_url);
   return (url&&(typeof photo==='function'?photo(url):`<img src="${escape(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`))||`<span class="shop-explore-no-photo">${icon('store')}<span>探索在地好店</span></span>`;
 }
 
@@ -34,7 +36,7 @@ export function renderExploreCards(shops=[],{photo,favoriteIds=[]}={}){
   return shops.map(shop=>{
     const saved=favorites.has(shop.id),category=categories.find(item=>item[0]===shop.category),name=shop.name||'未命名店家';
     return `<article class="shop-explore-card">
-      <div class="shop-explore-media"><button type="button" class="shop-explore-photo" data-do="view" data-id="${escape(shop.id)}" aria-label="查看${escape(name)}">${picture(shop.image_url,photo)}</button><button type="button" class="shop-explore-favorite" data-do="explore-favorite" data-id="${escape(shop.id)}" aria-pressed="${saved}" aria-label="${saved?'取消收藏':'收藏'}${escape(name)}">${icon('heart')}</button></div>
+      <div class="shop-explore-media"><button type="button" class="shop-explore-photo" data-do="view" data-id="${escape(shop.id)}" aria-label="查看${escape(name)}">${picture(shop,photo)}</button><button type="button" class="shop-explore-favorite" data-do="explore-favorite" data-id="${escape(shop.id)}" aria-pressed="${saved}" aria-label="${saved?'取消收藏':'收藏'}${escape(name)}">${icon('heart')}</button></div>
       <div class="shop-explore-card-body"><h3 class="shop-explore-card-name" title="${escape(name)}">${escape(name)}</h3>
         <div class="shop-explore-card-facts"><div class="shop-explore-card-location"><span class="shop-explore-badge shop-explore-tone-${category?.[3]||'mint'}">${icon(category?.[2]||'store')}${escape(category?.[1]||shop.category||'未分類')}</span><p class="shop-explore-address" title="${escape(shop.address||'')}">${icon('pin')}${escape(shop.address||'地址請洽店家')}</p></div><div class="shop-explore-benefit"><span>購物金折抵</span><strong>依店家設定</strong></div></div>
         <p class="shop-explore-description">${escape(shop.description||'歡迎查看店家介紹與服務。')}</p>

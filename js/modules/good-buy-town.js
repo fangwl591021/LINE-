@@ -1,8 +1,8 @@
 import {closeMemberChat, createChatClient, openMemberChat} from './member-chat.js?v=20';
 import {isStoreId} from './store-public-link.mjs';
-import {loadTownShops, mountTownShops} from './good-buy-town-shops.js?v=1';
+import {loadTownShops, mountTownShops} from './good-buy-town-shops.js?v=1&storeCoverVideo=1';
 import {mountTownPeople} from './good-buy-town-people.js?v=1';
-import {mountTownDice} from './good-buy-town-dice.js?v=2';
+import {mountTownDice} from './good-buy-town-dice.js?v=2&storeCoverVideo=1';
 
 const mapImage = new URL('../../assets/good-buy-town-map.webp',import.meta.url).href;
 const mapVideo = new URL('../../assets/good-buy-town-street-v1.mp4',import.meta.url).href;

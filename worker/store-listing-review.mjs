@@ -98,7 +98,7 @@ export async function readListingReviewSnapshot(value,parent=null,fetcher=fetch)
   const prepared=prepareListingContent(value,parent),images=[];
   const signal=AbortSignal.timeout(15000);
   for(const url of prepared.urls)images.push(await readImage(url,fetcher,signal));
-  const hash=await sha(JSON.stringify({content:prepared.content,images:images.map(i=>i.hash),policy:listingPolicyVersion}));
+  const hash=await sha(JSON.stringify({content:prepared.content,images:images.map(i=>i.hash),policy:listingPolicyVersion,...(value.cover_video_identity?{cover_video_identity:value.cover_video_identity}:{})}));
   return {prepared,images,hash};
 }
 export async function requireListingReview({value,parent=null,scope,uid,env,fetcher=fetch}){
