@@ -28,7 +28,7 @@ for(const standalone of [false,true])test(`single-store browsing omits category 
   assert.equal(selector,'.shop-grid');return {classList:{add:value=>gridClasses.push(value)}};
  }};
  // These ordinary store/category visits do not carry an initial product target.
- const context={content,initialProductSession:null,standalone,esc,URL,encodeURIComponent,photo:()=>'',policy:()=>'',statusText:()=>'',canTransact:()=>false,
+ const context={content,window:{},initialProductSession:null,standalone,esc,URL,encodeURIComponent,photo:()=>'',policy:()=>'',statusText:()=>'',canTransact:()=>false,
   loginLink:id=>'https://example.test/index.html?shopSection=store&shopId='+id,
   alert:{textContent:''},pageKind:kind=>assert.equal(kind,'store'),
   api:async(...args)=>{apiCalls.push(args);return {shop,products,product_next:'next-page'};},
