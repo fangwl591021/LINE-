@@ -425,6 +425,14 @@
   font-size: 13px;
   font-weight: 800;
 }
+.gbt-walk-modes { margin: 0 0 10px; }
+.gbt-dice-progress {
+  position: static;
+  display: block;
+  margin-bottom: 10px;
+  text-align: center;
+  background: #e7eee2;
+}
 .gbt-walk-list { margin-top: 13px; }
 .gbt-stop {
   display: grid;
