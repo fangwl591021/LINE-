@@ -2,7 +2,7 @@
 import {authorizeStoreAdmin,DirectoryError} from './store-admin.mjs';
 import {exactHardAdminWriteGate,exactHardAdminBeforeExternal} from './store-admin-identity-proof.mjs';
 import {normalizeStore,normalizeProduct,requireProductRedemption,isShippingOnlyUpdate,readJson,ShopError} from './store-shop.mjs';
-import {verifyStoreCoverVideo,StoreCoverVideoError} from './store-cover-video.mjs';
+import {uploadStoreCoverVideo,verifyStoreCoverVideo,StoreCoverVideoError} from './store-cover-video.mjs';
 import {requireListingReview,ListingReviewError,listingReviewFailure,listingPolicyVersion,prepareListingContent,normalizeListingReview} from './store-listing-review.mjs';
 import {manualOnlineReleaseOffer,manualReleaseConsent,verifySingleProductRelease} from './store-single-product-release.mjs';
 import {RETAIL_ROLES,storePlanForRole,retailRoleSql,productQuotaSql} from '../js/modules/store-cooperation-plans.mjs';
@@ -14,7 +14,7 @@ const STORE=['name','description','category','address','phone','hours','image_ur
 const PRODUCT=['title','description','category','image_url','price_cents','status','purchase_mode','shipping_fee_cents','redeem_type','redeem_value'];
 const ACTOR=['row_id','line_id','legacy_line_id','point_line_id','role','name','phone'];
 const PRODUCT_SELECT='id,shop_id,title,description,category,image_url,price_cents,status,version,purchase_mode,redeem_type,redeem_value,shipping_fee_cents,updated_at';
-const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
+const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, Authorization, X-Store-Video-Size','Access-Control-Allow-Methods':'GET, POST, OPTIONS'};
 const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 const fail=(code,message,status=400)=>{throw new DirectoryError(code,message,status);};
 const validId=value=>typeof value==='string'&&UUID.test(value);
@@ -107,6 +107,24 @@ export async function handleStoreAdminCatalog(request,env,profileMapper,fetcher=
         const offer=onlineAllowed?manualOnlineReleaseOffer(p,shop):null;
         return withFeedback(offer?{...p,manual_online_release:offer}:p,feedback.get('product:'+shop.id+':'+p.id));
       }),next:products.length>20?products[19].id:'',summary});
+    }
+    if(!reviewOnly&&request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='video/mp4'){
+      const params=url.searchParams,id=params.get('shop'),version=params.get('version');
+      if(!validId(id)||!/^([1-9]\d{0,8}|1000000000)$/.test(version)||[...params.keys()].length!==2)
+        fail('INVALID_QUERY','請指定店家及目前版本');
+      const target=await shopRow(db,id);
+      const checkTarget=row=>{
+        if(row.status==='archived'||row.version!==Number(version)||row.owner_uid!==target.owner_uid||row.owner_role!==target.owner_role)
+          fail('VERSION_CONFLICT','店家資料已更新或封存，請重新載入',409);
+      };
+      checkTarget(target);
+      // Derive ownership from the selected store, never from a client-supplied UID.
+      return reply(await uploadStoreCoverVideo(request,env,target.owner_uid,async()=>{
+        const fresh=await authorizeStoreAdmin(request,env,profileMapper,fetcher);
+        if(fresh.uid!==uid||fresh.actor.row_id!==actor.row_id||fresh.actor.line_id!==actor.line_id||fresh.actor.role!==actor.role)return false;
+        checkTarget(await shopRow(fresh.db,id));
+        return exactHardAdminBeforeExternal(fresh.db,fresh.identityProof,uid,fresh.actor);
+      }));
     }
     if(url.search)fail('INVALID_QUERY','儲存不可附加查詢條件');
     const data=await readJson(request);

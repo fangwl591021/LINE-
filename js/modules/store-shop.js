@@ -254,9 +254,9 @@
       content.innerHTML='<button type="button" data-do="manage">返回商城管理</button><p role="status">載入管理員店家列表…</p>';
       const sameSession=()=>canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&sameSession();
-      const module=await import('./store-admin.js?v=6');
+      const module=await import('./store-admin.js?v=7');
       if(!current())return;
-      await module.mountStoreAdmin(content,{api,isCurrent:current,onReviewDrafts:()=>run(()=>adminDrafts()),onManageCatalog:id=>run(()=>adminCatalog(id)),onUploadProducts:id=>run(()=>adminProducts(id)),onManagePartners:()=>window.goPage('admin-partners'),onBack:()=>run(()=>manage()),onView:async id=>{
+      await module.mountStoreAdmin(content,{api,isCurrent:current,onReviewDrafts:()=>run(()=>adminDrafts()),onManageCatalog:(id,mode)=>run(()=>adminCatalog(id,mode)),onUploadProducts:id=>run(()=>adminProducts(id)),onManagePartners:()=>window.goPage('admin-partners'),onBack:()=>run(()=>manage()),onView:async id=>{
         if(!current())return;
         await run(async()=>{
           await view(id);
@@ -271,7 +271,7 @@
       if(!owner||!token)throw new Error('請先使用管理員帳號登入');
       pageKind('admin-drafts');const version=++epoch;alert.textContent='';
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
-      const module=await import('./store-admin-catalog.js?v=13');if(!current())return;
+      const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
       await module.mountAdminDrafts(content,{api,isCurrent:current,onBack:()=>run(()=>adminStores()),onManageCatalog:id=>run(()=>adminCatalog(id,'draft'))});
     }
     async function adminCatalog(id,initialMode='products') {
@@ -281,8 +281,9 @@
       pageKind('admin-catalog');const version=++epoch;alert.textContent='';
       content.innerHTML='<p role="status">載入商城管理…</p>';
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
-      const module=await import('./store-admin-catalog.js?v=13');if(!current())return;
+      const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
       await module.mountAdminCatalog(content,{shopId:id,initialMode,api,isCurrent:current,onBack:()=>run(()=>adminStores()),onUploadProducts:shopId=>run(()=>adminProducts(shopId)),prepareImage,
+        uploadVideo:(upload,file,shopVersion)=>upload(base,current()?token:'',file,{id,version:shopVersion}),
         uploadImage:async base64Image=>{
           if(!current())throw new Error('登入或頁面已變更');
           await api('/admin/catalog?shop='+encodeURIComponent(id),null,true);
@@ -1060,7 +1061,7 @@
       busy=true; controls.forEach(control=>control.disabled=true); alert.textContent=''; status.textContent=storeVideo?'讀取影片及產生縮圖中…':'處理圖片中…';
       void run(async()=>{
         try {
-          const media=storeVideo?await import('./store-cover-video-upload.mjs?v=1'):null;
+          const media=storeVideo?await import('./store-cover-video-upload.mjs?v=2'):null;
           if(storeVideo&&!currentStoreForm())return;
           const [data] = await Promise.all([storeVideo?media.prepareStoreVideoPoster(file):prepareImage(file, productPhoto), api('/manage',null,true)]);
           if (!currentUploadForm()) {if(productPhoto)throw new Error('登入或頁面已變更，請重新開啟商品');return;}

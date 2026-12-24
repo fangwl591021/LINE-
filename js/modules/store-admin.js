@@ -10,7 +10,7 @@ export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onM
   const doc=container.ownerDocument;
   if(!doc.getElementById(stylesheetId)){
     const link=doc.createElement('link');link.id=stylesheetId;link.rel='stylesheet';
-    link.href=new URL('../../css/store-admin.css?v=3',import.meta.url).href;doc.head.append(link);
+    link.href=new URL('../../css/store-admin.css?v=4',import.meta.url).href;doc.head.append(link);
   }
   const make=(tag,className,text)=>{
     const node=doc.createElement(tag);if(className)node.className=className;
@@ -115,7 +115,11 @@ export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onM
       view.addEventListener('click',()=>{void navigate(onView,shop.id);});card.append(view);
     }else card.append(make('span','store-admin-unavailable','無公開店面'));
     if(onUploadProducts&&shop.listing_only!==1&&shop.owner_uid&&uuid.test(String(shop.id))&&['store','店長','admin','總管','redeem','扣點用戶'].includes(String(shop.owner_role).toLowerCase())){
-      const upload=button(onManageCatalog?'店家／商品管理':'代上傳商品','upload-products');upload.setAttribute('data-admin-shop',String(shop.id));
+      if(onManageCatalog){
+        const edit=button('編輯店面','edit-store');edit.setAttribute('data-admin-shop',String(shop.id));
+        edit.addEventListener('click',()=>{void navigate(onManageCatalog,shop.id,'store');});card.append(edit);
+      }
+      const upload=button(onManageCatalog?'商品管理':'代上傳商品','upload-products');upload.setAttribute('data-admin-shop',String(shop.id));
       upload.addEventListener('click',()=>{void navigate(onManageCatalog||onUploadProducts,shop.id);});card.append(upload);
     }
     return card;

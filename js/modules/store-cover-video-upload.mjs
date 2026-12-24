@@ -45,12 +45,15 @@ export async function prepareStoreVideoPoster(file) {
   }
 }
 
-export async function uploadStoreCoverVideo(base,token,file) {
+export async function uploadStoreCoverVideo(base,token,file,target) {
   if (!base || !token) throw new Error('請重新登入後上傳店面影片');
   const controller = new AbortController();
   const timer = setTimeout(()=>controller.abort(),120000);
   try {
-    const response = await fetch(`${base}/v1/store-shop/cover-video`,{
+    const endpoint = target
+      ? `${base}/v1/store-shop/admin/catalog?` + new URLSearchParams({shop:target.id,version:String(target.version)})
+      : `${base}/v1/store-shop/cover-video`;
+    const response = await fetch(endpoint,{
       method:'POST',
       headers:{Authorization:`Bearer ${token}`,'Content-Type':'video/mp4','X-Store-Video-Size':String(file.size)},
       body:file,signal:controller.signal
