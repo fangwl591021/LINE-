@@ -397,6 +397,126 @@ window.restoreAllianceMarket = function(destination) {
   return true;
 };
 
+async function openPrivateCollection(mode,opener,{parent,getClient,detail,external}) {
+  let chat;
+  try { chat = getClient(); }
+  catch (error) { return window.showToast?.(error.message,true); }
+  const {box,body} = detail('我的名片冊','×',{kind:'collection',opener});
+  const scope = new AbortController();
+  const isCurrent = () => {
+    if (!box.open || !parent.open) return false;
+    if (chat.current()) return true;
+    box.close();
+    return false;
+  };
+  box.addEventListener('close',() => { scope.abort(); body.replaceChildren(); },{once:true});
+  document.addEventListener('visibilitychange',isCurrent,{signal:scope.signal});
+  window.addEventListener('focus',isCurrent,{signal:scope.signal});
+  window.addEventListener('pagehide',() => box.close(),{signal:scope.signal});
+  const status = element('p','載入收藏名片中…');
+  status.setAttribute('role','status');
+  body.append(status);
+  try {
+    const {mountAllianceCollection} = await import('./alliance-collection.js?v=2');
+    if (isCurrent()) mountAllianceCollection(body,{mode,isCurrent,openCard});
+  } catch {
+    if (isCurrent()) status.textContent = '暫時無法開啟名片冊，請重新開啟。';
+  }
+
+  function openCard(card,cardOpener,callbacks) {
+    const scroll = body.scrollTop;
+    const popup = detail('名片詳細資料','×',{kind:'collected-card',opener:cardOpener});
+    const detailCurrent = () => popup.box.open && isCurrent();
+    const closeDetail = () => popup.box.close();
+    let reviewBox;
+    scope.signal.addEventListener('abort',closeDetail,{once:true});
+    popup.box.addEventListener('close',() => {
+      scope.signal.removeEventListener('abort',closeDetail);
+      reviewBox?.close();
+      if (isCurrent()) {
+        callbacks.onClose();
+        body.scrollTop = scroll;
+      }
+    },{once:true});
+    popup.box.addEventListener('cancel',event => {
+      if (popup.box.querySelector('.app-notify-layer,#akaffit-scan-draft,#akaffit-card-review,#my-card-wysiwyg-modal:not(.hidden)')) event.preventDefault();
+    });
+    const mounted = window.mountCollectedCardDetail?.(card,{
+      body:popup.body,host:popup.box,isCurrent:detailCurrent,sameSession:() => chat.current(),
+      onCard(updated) {
+        popup.header.querySelector('h3').textContent = updated['姓名'] || updated['英文名'] || updated.name || '名片詳細資料';
+        callbacks.onCard(updated);
+      },
+      onDelete:callbacks.onDelete,review,
+      navigateToRecommendation() {
+        if (!detailCurrent()) return false;
+        popup.box.close();
+        box.close();
+        external(() => window.goPage?.('matchmake'));
+        return true;
+      }
+    });
+    if (!mounted) popup.body.append(element('p','目前無法開啟這張收藏名片。'));
+
+    function review(rowId) {
+      if (!detailCurrent() || reviewBox?.open) return;
+      const view = detail('編輯收藏名片','×',{
+        kind:'card-review',opener:popup.body.querySelector('[data-edit-cardcool]')
+      });
+      reviewBox = view.box;
+      const reviewCurrent = () => view.box.open && detailCurrent();
+      void window.renderCardCoolReviewPage('',rowId,{
+        container:view.body,isCurrent:reviewCurrent,close:() => view.box.close(),
+        onSaved:() => refreshCollectedCard(rowId,detailCurrent)
+      });
+    }
+  }
+
+  async function refreshCollectedCard(rowId,detailCurrent) {
+    try {
+      const result = await window.readCollectedMatchCards();
+      if (!detailCurrent()) return;
+      const cards = Array.isArray(result) ? result : result?.data;
+      const card = window.getAllianceCollectionRows(cards,'latest').find(row => String(row.card.rowId || row.card.row_id) === rowId)?.card;
+      if (card) window.openCardDetail(card);
+    } catch {
+      if (detailCurrent()) window.showToast?.('名片已儲存，請重新開啟名片冊載入最新資料。');
+    }
+  }
+}
+
+window.openTownPrivateCollection = function(townDialog,opener) {
+  if (!townDialog?.open || !townDialog.isConnected || document.querySelector('.good-buy-town-private-popup[open]')) return;
+  let chat;
+  return openPrivateCollection('latest',opener,{
+    parent:townDialog,
+    getClient() {
+      chat = createChatClient({
+        base:window.Config?.WORKER_URL || window.WORKER_URL,
+        isCurrent:() => townDialog.open && townDialog.isConnected
+      });
+      return chat;
+    },
+    detail(title,closeLabel,options) {
+      const panel = marketDetail(title,closeLabel,{parent:townDialog,...options});
+      panel.box.classList.add('good-buy-town-private-popup');
+      if (options.kind === 'collection') {
+        const closeWithTown = () => panel.box.close();
+        townDialog.addEventListener('close',closeWithTown,{once:true});
+        panel.box.addEventListener('close',() => {
+          townDialog.removeEventListener('close',closeWithTown);
+          chat.close();
+        },{once:true});
+      }
+      return panel;
+    },
+    external(handler) {
+      if (townDialog.open) townDialog.close();
+      handler();
+    }
+  });
+};
+
 window.openAllianceMarket = function(parent, restored = {}) {
   if (document.querySelector('.market-dialog[open]')) return;
   const opener = document.activeElement;
@@ -562,93 +682,7 @@ window.openAllianceMarket = function(parent, restored = {}) {
       });
     });
   }
-  async function openCollection(mode,opener) {
-    let chat;
-    try { chat = getClient(); }
-    catch (error) { return window.showToast?.(error.message,true); }
-    const {box,body} = detail('我的名片冊','×',{kind:'collection',opener});
-    const scope = new AbortController();
-    const isCurrent = () => {
-      if (!box.open || !dialog.open) return false;
-      if (chat.current()) return true;
-      box.close();
-      return false;
-    };
-    box.addEventListener('close',() => { scope.abort(); body.replaceChildren(); },{once:true});
-    document.addEventListener('visibilitychange',isCurrent,{signal:scope.signal});
-    window.addEventListener('focus',isCurrent,{signal:scope.signal});
-    window.addEventListener('pagehide',() => box.close(),{signal:scope.signal});
-    const status = element('p','載入收藏名片中…');
-    status.setAttribute('role','status');
-    body.append(status);
-    try {
-      const {mountAllianceCollection} = await import('./alliance-collection.js?v=2');
-      if (isCurrent()) mountAllianceCollection(body,{mode,isCurrent,openCard});
-    } catch {
-      if (isCurrent()) status.textContent = '暫時無法開啟名片冊，請重新開啟。';
-    }
-
-    function openCard(card,cardOpener,callbacks) {
-      const scroll = body.scrollTop;
-      const popup = detail('名片詳細資料','×',{kind:'collected-card',opener:cardOpener});
-      const detailCurrent = () => popup.box.open && isCurrent();
-      const closeDetail = () => popup.box.close();
-      let reviewBox;
-      scope.signal.addEventListener('abort',closeDetail,{once:true});
-      popup.box.addEventListener('close',() => {
-        scope.signal.removeEventListener('abort',closeDetail);
-        reviewBox?.close();
-        if (isCurrent()) {
-          callbacks.onClose();
-          body.scrollTop = scroll;
-        }
-      },{once:true});
-      popup.box.addEventListener('cancel',event => {
-        if (popup.box.querySelector('.app-notify-layer,#akaffit-scan-draft,#akaffit-card-review,#my-card-wysiwyg-modal:not(.hidden)')) event.preventDefault();
-      });
-      const mounted = window.mountCollectedCardDetail?.(card,{
-        body:popup.body,host:popup.box,isCurrent:detailCurrent,sameSession:() => chat.current(),
-        onCard(updated) {
-          popup.header.querySelector('h3').textContent = updated['姓名'] || updated['英文名'] || updated.name || '名片詳細資料';
-          callbacks.onCard(updated);
-        },
-        onDelete:callbacks.onDelete,review,
-        navigateToRecommendation() {
-          if (!detailCurrent()) return false;
-          popup.box.close();
-          box.close();
-          external(() => window.goPage?.('matchmake'));
-          return true;
-        }
-      });
-      if (!mounted) popup.body.append(element('p','目前無法開啟這張收藏名片。'));
-
-      function review(rowId) {
-        if (!detailCurrent() || reviewBox?.open) return;
-        const view = detail('編輯收藏名片','×',{
-          kind:'card-review',opener:popup.body.querySelector('[data-edit-cardcool]')
-        });
-        reviewBox = view.box;
-        const reviewCurrent = () => view.box.open && detailCurrent();
-        void window.renderCardCoolReviewPage('',rowId,{
-          container:view.body,isCurrent:reviewCurrent,close:() => view.box.close(),
-          onSaved:() => refreshCollectedCard(rowId,detailCurrent)
-        });
-      }
-    }
-
-    async function refreshCollectedCard(rowId,detailCurrent) {
-      try {
-        const result = await window.readCollectedMatchCards();
-        if (!detailCurrent()) return;
-        const cards = Array.isArray(result) ? result : result?.data;
-        const card = window.getAllianceCollectionRows(cards,'latest').find(row => String(row.card.rowId || row.card.row_id) === rowId)?.card;
-        if (card) window.openCardDetail(card);
-      } catch {
-        if (detailCurrent()) window.showToast?.('名片已儲存，請重新開啟名片冊載入最新資料。');
-      }
-    }
-  }
+  const openCollection = (mode,opener) => openPrivateCollection(mode,opener,{parent:dialog,getClient,detail,external});
   const readPublicCard = (chat, handle, recommendation = false) => chat.request('/market/card?'+new URLSearchParams({handle,...(recommendation ? {recommendation:'1'} : {})}));
   async function openElectronicCard(person, opener) {
     const {box,body} = detail('電子名片','×',{kind:'card',opener});

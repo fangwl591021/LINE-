@@ -300,7 +300,22 @@
 <link rel="stylesheet" href="css/alliance-carriage-route.css?v=12">
 <script type="module" src="js/modules/alliance-quest.js?v=37"></script>
 <link rel="stylesheet" href="css/alliance-market.css?v=39">
-<script type="module" src="js/modules/alliance-market.js?v=56"></script>
+<script type="module" src="js/modules/alliance-market.js?v=56&goodBuyTown=1"></script>
+<link rel="stylesheet" href="css/good-buy-town.css?v=1">
+<script type="module">
+  const townEntry = document.getElementById('good-buy-town-entry');
+  townEntry.addEventListener('click', async () => {
+    townEntry.disabled = true;
+    try {
+      const { openGoodBuyTown } = await import('./js/modules/good-buy-town.js?v=1');
+      openGoodBuyTown(townEntry);
+    } catch {
+      window.showToast?.('好買鎮暫時無法開啟，請重試。', true);
+    } finally {
+      townEntry.disabled = false;
+    }
+  });
+</script>
 <link rel="stylesheet" href="css/home-discovery-20261110.css?v=18">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
@@ -498,11 +513,18 @@
         <h2 class="text-2xl font-black text-slate-800 tracking-tight">設定與參數</h2>
       </div>
 
-      <button id="alliance-quest-entry" type="button" class="alliance-quest-entry">
-        <span class="material-symbols-outlined" aria-hidden="true">flag</span>
-        <span>商盟征途<small>我的進度、組織圖與邀約戰績</small></span>
-        <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
-      </button>
+      <div class="gbt-settings-entries">
+        <button id="alliance-quest-entry" type="button" class="alliance-quest-entry" aria-haspopup="dialog">
+          <span class="material-symbols-outlined" aria-hidden="true">flag</span>
+          <span>商盟征途<small>我的進度、組織圖與邀約戰績</small></span>
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        </button>
+        <button id="good-buy-town-entry" type="button" aria-haspopup="dialog">
+          <span class="material-symbols-outlined" aria-hidden="true">storefront</span>
+          <span>好買鎮<small>逛店、找人與散步</small></span>
+          <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+        </button>
+      </div>
 
       <div class="bg-white rounded-2xl border border-slate-100 px-5 py-4 mb-4 flex items-center justify-between gap-3">
         <span class="text-sm font-bold text-slate-600">會員編號</span>
@@ -3076,7 +3098,7 @@
 <script src="js/modules/store-richman.js?v=1&trade=1"></script>
 <script src="js/modules/business-island.js?v=14"></script>
 <script src="js/modules/store-invite-route.js?v=1"></script>
-<script src="js/modules/store-shop-entry.js?v=81&org=1&publish=2&game=2&manage=1&richman=1&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&chat888=1&chat777=1&buyerOrders=1&orderFlex=1&applicationEmail=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1&venueQr=1&compactShell=1"></script>
+<script src="js/modules/store-shop-entry.js?v=81&org=1&publish=2&game=2&manage=1&richman=1&contract=11511&tabs=2&reviewNote=2&cardPrefill=1&cardImport=2&newestShops=1&productDefault=1&homeLayout=1&catalogReview=2&shopReference=2&sellerEligibility=1&fullWidth=1&productEditor=1&pinning=1&orderShipping=1&oaUpload=1&oaDraft=1&chat888=1&chat777=1&buyerOrders=1&orderFlex=1&applicationEmail=1&storefrontPopup=1&merchantHistory=1&productStreet=1&region=1&vendorPayment=4&trade=1&catalogueCompat=1&venueQr=1&compactShell=1&goodBuyTown=1"></script>
 <script src="js/modules/reward-applications-entry.js?v=6&contract=11511&tabs=2&reviewNote=2"></script>
 <script src="js/modules/member-cooperation-entry.js?v=4&contract=11511&tabs=2&reviewNote=2&applicationEmail=1"></script>
 <script src="js/modules/partner-contracts-entry.js?v=11510-3&signed=1&contract=11511r2&review=2&adminGrant=1"></script>
