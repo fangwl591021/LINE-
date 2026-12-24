@@ -37,6 +37,11 @@ export async function prepareStoreVideoPoster(file) {
     const poster = canvas.toDataURL('image/jpeg',0.9);
     if (!poster.startsWith('data:image/jpeg;base64,')) throw new Error('影片縮圖產生失敗');
     return poster;
+  } catch(error) {
+    // Only decoding/canvas errors can use a manually chosen poster. Size and type checks above remain mandatory.
+    const failure = new Error(error.message || '無法擷取影片縮圖');
+    failure.code = 'POSTER_UNAVAILABLE';
+    throw failure;
   } finally {
     video.pause();
     video.removeAttribute('src');
