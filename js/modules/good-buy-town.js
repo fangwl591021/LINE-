@@ -56,6 +56,42 @@ function feature(label, detail, symbol, action) {
   return node;
 }
 
+function guestAvatar(person) {
+  const face = element('span',Array.from(person.name || '客').slice(0,2).join(''),'gbt-guest-face');
+  face.setAttribute('aria-hidden','true');
+  if (/^https:\/\//i.test(person.avatarUrl)) {
+    const photo = element('img');
+    photo.alt = '';
+    photo.loading = 'lazy';
+    photo.referrerPolicy = 'no-referrer';
+    photo.addEventListener('error',() => photo.remove(),{once:true});
+    photo.src = person.avatarUrl;
+    face.append(photo);
+  }
+  return face;
+}
+
+function guestProfile(person, back) {
+  const section = element('section','','gbt-guest-profile');
+  section.append(button('‹ 返回我的小鎮',back,'gbt-guest-back'),guestAvatar(person),
+    element('h2',person.name),element('span',person.full ? '雙向店家' : '已加入','gbt-guest-role'));
+  if (person.shop) section.append(element('strong',person.shop));
+  if (person.industry) section.append(element('p',person.industry));
+  if (person.joinedAt) {
+    const iso = person.joinedAt.replace(' ','T');
+    const date = new Date(iso.length > 10 && !/(Z|[+-]\d\d:?\d\d)$/i.test(iso) ? iso+'Z' : iso);
+    if (Number.isFinite(date.getTime())) section.append(element('p','加入日期 '+date.toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})));
+  }
+  const stats = element('dl','','gbt-guest-stats');
+  for (const [label,value] of [['成功邀約',person.referrals],['雙向開通',person.fullReferrals],['認列成交',person.creditedDeals]]) {
+    const row = element('div');
+    row.append(element('dt',label),element('dd',Number.isFinite(value) ? formatNumber.format(value) : '—'));
+    stats.append(row);
+  }
+  section.append(element('h3','合作戰績'),stats);
+  return section;
+}
+
 export function openGoodBuyTown(opener = document.activeElement) {
   if (activeTown?.open) { activeTown.focus(); return activeTown; }
   const owner = memberId(), sessionToken = token();
@@ -63,9 +99,11 @@ export function openGoodBuyTown(opener = document.activeElement) {
   dialog.setAttribute('aria-label','好買鎮');
   const header = element('header','','gbt-app-top');
   const body = element('div','','gbt-content');
+  const rail = element('nav','','gbt-guests');
+  rail.setAttribute('aria-label','我的小鎮與作客名單');
   const nav = element('nav','','gbt-tabs');
   nav.setAttribute('aria-label','好買鎮主選單');
-  dialog.append(header,body,nav);
+  dialog.append(header,rail,body,nav);
   const panels = new Set();
   let view = '', request, chat, visits = visitSet(owner);
   let townMotionPaused = false;
@@ -297,7 +335,88 @@ export function openGoodBuyTown(opener = document.activeElement) {
     sync();
   }
 
+  function paintGuests(home,signal) {
+    const self = button('',() => select(self),'gbt-guest gbt-guest-self');
+    self.append(guestAvatar({name:'我',avatarUrl:window.currentUserProfile?.pictureUrl}),element('span','我的小鎮'));
+    self.setAttribute('aria-pressed','true');
+    const list = element('div','','gbt-guest-list');
+    const shops = element('div'), joined = element('div');
+    const notice = element('p');
+    notice.setAttribute('role','status');
+    const more = button('更多',load,'gbt-guest-more');
+    list.append(element('h2','作客名單'),shops,joined,notice,more);
+    rail.replaceChildren(self,list);
+    let selected = self, page = 0, scroll = 0;
+
+    function select(target,person) {
+      if (signal.aborted) return;
+      if (!current()) return dialog.close();
+      if (selected === target) return;
+      if (selected === self) scroll = body.scrollTop;
+      selected.setAttribute('aria-pressed','false');
+      selected = target;
+      selected.setAttribute('aria-pressed','true');
+      body.querySelector('.gbt-guest-profile')?.remove();
+      home.hidden = !!person;
+      if (person) {
+        body.append(guestProfile(person,() => { self.click(); self.focus({preventScroll:true}); }));
+        body.scrollTop = 0;
+      } else body.scrollTop = scroll;
+    }
+
+    async function load() {
+      if (signal.aborted || more.disabled || page === null) return;
+      if (!current()) return dialog.close();
+      if (!sessionToken) {
+        notice.textContent = '登入 LINE 後查看';
+        more.hidden = true;
+        return;
+      }
+      more.disabled = true;
+      more.hidden = true;
+      notice.textContent = '載入中…';
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      signal.addEventListener('abort',cancel,{once:true});
+      const timer = setTimeout(cancel,18000);
+      try {
+        const url = new URL('/v1/alliance-quest',base());
+        if (page) url.searchParams.set('page',page);
+        const response = await fetch(url,{headers:{Authorization:'Bearer '+sessionToken},cache:'no-store',signal:controller.signal});
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (!current()) return dialog.close();
+        if (!response.ok || !Array.isArray(data.items)) throw Error();
+        if (!page && data.self?.avatarUrl) self.firstElementChild.replaceWith(guestAvatar(data.self));
+        for (const person of data.items) {
+          const group = person.full ? shops : joined;
+          if (!group.childElementCount) group.append(element('h3',person.full ? '雙向店家' : '已加入'));
+          const entry = button('',() => select(entry,person),'gbt-guest');
+          entry.setAttribute('aria-pressed','false');
+          entry.append(guestAvatar(person),element('span',person.name || '會員'));
+          group.append(entry);
+        }
+        page = Number.isSafeInteger(data.nextPage) && data.nextPage > page ? data.nextPage : null;
+        notice.textContent = shops.childElementCount || joined.childElementCount ? '' : '尚無訪客';
+        more.textContent = '更多';
+        more.hidden = page === null;
+      } catch {
+        if (signal.aborted) return;
+        if (!current()) return dialog.close();
+        notice.textContent = '載入失敗';
+        more.textContent = '重試';
+        more.hidden = false;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort',cancel);
+        more.disabled = false;
+      }
+    }
+    void load();
+  }
+
   function paintTown(signal) {
+    const home = element('div');
     const frame = map();
     frame.append(button('交流站',() => show('people'),'gbt-pin gbt-pin-people'),
       button('好店街',() => show('shops'),'gbt-pin gbt-pin-shops'),
@@ -306,7 +425,9 @@ export function openGoodBuyTown(opener = document.activeElement) {
     next.append(element('h3','今天去哪裡？'),
       feature('小鎮散步','擲骰探索、自由參訪','footprint',() => show('walk')),
       feature('找合作夥伴','依專長與合作需求找人','handshake',() => show('match')));
-    body.append(frame,next);
+    home.append(frame,next);
+    body.append(home);
+    paintGuests(home,signal);
     attachTownMotion(frame,signal);
   }
 
@@ -398,7 +519,10 @@ export function openGoodBuyTown(opener = document.activeElement) {
 
   function show(key, refresh = false) {
     if (!current()) { if (dialog.open) dialog.close(); return; }
-    if (view === key && !refresh) return;
+    if (view === key && !refresh) {
+      if (key === 'town') rail.firstElementChild?.click();
+      return;
+    }
     view = key;
     request?.abort();
     request = new AbortController();
@@ -412,6 +536,9 @@ export function openGoodBuyTown(opener = document.activeElement) {
     extra.append(close);
     header.replaceChildren(label,extra);
     paintNav();
+    dialog.classList.toggle('gbt-at-home',key === 'town');
+    rail.hidden = key !== 'town';
+    rail.replaceChildren();
     body.replaceChildren();
     body.scrollTop = 0;
     if (key === 'town') paintTown(signal);
