@@ -1,10 +1,11 @@
 import {loadTownShops} from './good-buy-town-shops.js?v=1';
 
 const route = [
-  [12.5,12.5],[37.5,12.5],[62.5,12.5],[87.5,12.5],
-  [87.5,37.5],[87.5,62.5],[87.5,87.5],[62.5,87.5],
-  [37.5,87.5],[12.5,87.5],[12.5,62.5],[12.5,37.5]
+  [26,25],[42,24],[58,24],[74,25],
+  [76.5,42],[76.5,58],[74.5,74.5],[58,75.2],
+  [42,75.2],[25.5,74.5],[23.5,58],[23.5,42]
 ];
+const walkerImage = new URL('../../assets/good-buy-town-walker-v1.webp',import.meta.url).href;
 
 function element(tag,text='',className='') {
   const node = document.createElement(tag);
@@ -30,6 +31,13 @@ function place(node,slot) {
   const [x,y] = route[slot];
   node.style.setProperty('--gbtd-x',x+'%');
   node.style.setProperty('--gbtd-y',y+'%');
+}
+
+function faceWalker(walker,from,to) {
+  const [x,y] = route[from];
+  const dx = route[to][0]-x, dy = route[to][1]-y;
+  walker.dataset.facing = Math.abs(dx)>=Math.abs(dy)
+    ? (dx>=0 ? 'right' : 'left') : (dy>=0 ? 'forward' : 'back');
 }
 
 function batch(items,previous) {
@@ -77,7 +85,21 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   board.setAttribute('aria-label','好買鎮擲骰路線');
   const stops = element('ol','','gbtd-stops');
   const walker = element('span','','gbtd-walker');
-  walker.append(icon('directions_walk'));
+  const fallbackWalker = icon('directions_walk');
+  fallbackWalker.classList.add('gbtd-walker-fallback');
+  const walkerArt = element('span','','gbtd-walker-art');
+  walkerArt.hidden = true;
+  const walkerStrip = element('img','','gbtd-walker-strip');
+  walkerStrip.alt = '';
+  walkerStrip.addEventListener('load',()=>{
+    if (!current()) return;
+    walkerArt.hidden = false;
+    fallbackWalker.hidden = true;
+  },{once:true});
+  walkerStrip.src = walkerImage;
+  walkerArt.append(walkerStrip);
+  walker.append(fallbackWalker,walkerArt);
+  walker.dataset.facing = 'right';
   walker.setAttribute('role','img');
   const center = element('div','','gbtd-center');
   const round = element('span','','gbtd-round');
@@ -85,6 +107,9 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   center.append(round,dice.element,dice.total,roll);
   board.append(stops,center,walker);
   const arrival = element('section','','gbtd-arrival');
+  const arrivalCover = element('span','','gbtd-arrival-cover');
+  arrivalCover.setAttribute('aria-hidden','true');
+  arrivalCover.append(icon('storefront'));
   const arrivalCopy = element('div','','gbtd-arrival-copy');
   const arrivalMeta = element('small');
   const shopName = element('strong','','gbtd-shop-name');
@@ -96,14 +121,14 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     });
   },'gbtd-enter');
   arrivalCopy.append(arrivalMeta,shopName);
-  arrival.append(arrivalCopy,enter);
+  arrival.append(arrivalCover,arrivalCopy,enter);
   const status = element('p','','gbtd-status');
   status.setAttribute('role','status');
   const retry = button('重新載入店家',()=>void loadBoard(false),'gbtd-secondary gbtd-retry');
   shell.append(toolbar,board,arrival,status,retry);
   panel.replaceChildren(shell);
 
-  let moving = false, loading = false;
+  let moving = false, loading = false, coverUrl = '';
   state.shops ??= [];
   state.position ??= 0;
   state.dice ??= [1,1];
@@ -145,7 +170,23 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     arrival.hidden = moving || loading || !state.landed || !state.shops.length;
     roll.textContent = moving ? '前進中…' : '擲骰前進';
     round.textContent = `第 ${Math.max(1,state.round+(state.landed ? 0 : 1))} 回合`;
-    shopName.textContent = state.landed ? state.shops[state.position]?.name || '' : '';
+    const shop = state.landed ? state.shops[state.position] : null;
+    shopName.textContent = shop?.name || '';
+    if (arrival.hidden) return;
+    const nextCover = shop?.imageUrl || '';
+    if (nextCover === coverUrl) return;
+    coverUrl = nextCover;
+    arrivalCover.querySelector('img')?.remove();
+    if (coverUrl) {
+      const photo = element('img');
+      photo.alt = '';
+      photo.loading = 'lazy';
+      photo.decoding = 'async';
+      photo.referrerPolicy = 'no-referrer';
+      photo.addEventListener('error',()=>photo.remove(),{once:true});
+      photo.src = coverUrl;
+      arrivalCover.append(photo);
+    }
   }
 
   function paint() {
@@ -220,6 +261,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
         walker.style.setProperty('--gbtd-step-ms',time+'ms');
         for (let hop=1; hop<=hops; hop++) {
           if (!current()) return;
+          faceWalker(walker,(before+hop-1)%route.length,(before+hop)%route.length);
           place(walker,(before+hop)%route.length);
           await pause(time,signal);
           if (!current()) return;

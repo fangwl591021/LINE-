@@ -302,13 +302,13 @@
 <link rel="stylesheet" href="css/alliance-market.css?v=39">
 <script type="module" src="js/modules/alliance-market.js?v=56&goodBuyTown=1"></script>
 <link rel="stylesheet" href="css/good-buy-town.css?v=3">
-<link rel="stylesheet" href="css/good-buy-town-dice.css?v=1">
+<link rel="stylesheet" href="css/good-buy-town-dice.css?v=2">
 <script type="module">
   const townEntry = document.getElementById('good-buy-town-entry');
   townEntry.addEventListener('click', async () => {
     townEntry.disabled = true;
     try {
-      const { openGoodBuyTown } = await import('./js/modules/good-buy-town.js?v=3');
+      const { openGoodBuyTown } = await import('./js/modules/good-buy-town.js?v=4');
       openGoodBuyTown(townEntry);
     } catch {
       window.showToast?.('好買鎮暫時無法開啟，請重試。', true);
