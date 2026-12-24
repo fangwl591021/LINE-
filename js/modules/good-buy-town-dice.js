@@ -204,6 +204,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     const values = Array.from(crypto.getRandomValues(new Uint32Array(2)),value=>value%6+1);
     const steps = values[0]+values[1], length = state.shops.length;
     const destination = (state.position+steps)%length;
+    let arrived = false;
     try {
       if (reducedMotion.matches) dice.show(values);
       else if (!await dice.roll(values,current)) return;
@@ -227,6 +228,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
       }
       if (!current()) return;
       Object.assign(state,{position:destination,dice:values,round:state.round+1,landed:true});
+      arrived = true;
       status.textContent = '停靠完成，請選擇是否進入店家。';
     } catch {
       if (current()) status.textContent = '這次擲骰未完成，請再試一次。';
@@ -238,6 +240,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
         select(state.position);
         refreshVisits();
         updateControls();
+        if (arrived) arrival.scrollIntoView({block:'nearest'});
       }
     }
   }
