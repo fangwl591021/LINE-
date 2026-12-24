@@ -2,6 +2,7 @@
 import {authorizeStoreAdmin,DirectoryError} from './store-admin.mjs';
 import {exactHardAdminWriteGate,exactHardAdminBeforeExternal} from './store-admin-identity-proof.mjs';
 import {normalizeStore,normalizeProduct,requireProductRedemption,isShippingOnlyUpdate,readJson,ShopError} from './store-shop.mjs';
+import {verifyStoreCoverVideo,StoreCoverVideoError} from './store-cover-video.mjs';
 import {requireListingReview,ListingReviewError,listingReviewFailure,listingPolicyVersion,prepareListingContent,normalizeListingReview} from './store-listing-review.mjs';
 import {manualOnlineReleaseOffer,manualReleaseConsent,verifySingleProductRelease} from './store-single-product-release.mjs';
 import {RETAIL_ROLES,storePlanForRole,retailRoleSql,productQuotaSql} from '../js/modules/store-cooperation-plans.mjs';
@@ -9,7 +10,7 @@ const PATH='/v1/store-shop/admin/catalog';
 const REVIEW_PATH=PATH+'/review';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES=RETAIL_ROLES;
-const STORE=['name','description','category','address','phone','hours','image_url','status'];
+const STORE=['name','description','category','address','phone','hours','image_url','status','cover_video_url'];
 const PRODUCT=['title','description','category','image_url','price_cents','status','purchase_mode','shipping_fee_cents','redeem_type','redeem_value'];
 const ACTOR=['row_id','line_id','legacy_line_id','point_line_id','role','name','phone'];
 const PRODUCT_SELECT='id,shop_id,title,description,category,image_url,price_cents,status,version,purchase_mode,redeem_type,redeem_value,shipping_fee_cents,updated_at';
@@ -138,12 +139,18 @@ export async function handleStoreAdminCatalog(request,env,profileMapper,fetcher=
     if(!original||original.id!==data.id)fail('NOT_FOUND','查無此店家的商品／店面',404);
     if(original.version!==data.version||shop.version!==data.shop_version||original.status==='archived')fail('VERSION_CONFLICT','資料已更新或封存，請重新載入後再修改',409);
     const normalized=data.type==='store'?normalizeStore({...original,...changes}):normalizeProduct({...original,...changes});
+    let coverVideoIdentity='';
+    if(data.type==='store'){
+      const video=await verifyStoreCoverVideo(env,shop.owner_uid,Object.hasOwn(changes,'cover_video_url')?changes.cover_video_url:(original.cover_video_url??''),normalized.image_url,normalized.status);
+      normalized.cover_video_url=video.url;
+      coverVideoIdentity=video.identity;
+    }
     if(data.type==='product')requireProductRedemption(normalized,shop.owner_role);
     const updated=Object.fromEntries(fields.map(key=>[key,normalized[key]]));
     const releaseProof=release?await releaseVerifier({data,original,shop,db,fetcher}):null;
     if(!release&&!(data.type==='product'&&isShippingOnlyUpdate(normalized,original))){
       if(!await exactHardAdminBeforeExternal(db,identityProof,uid,actor))fail('ADMIN_CHANGED','管理員身分已更新，請重新登入後重試',409);
-      await requireListingReview({value:normalized,parent:data.type==='product'?shop:null,scope:data.type==='store'?'store:'+shop.owner_uid:'product:'+shop.id+':'+data.id,uid,env,fetcher});
+      await requireListingReview({value:coverVideoIdentity?{...normalized,cover_video_identity:coverVideoIdentity}:normalized,parent:data.type==='product'?shop:null,scope:data.type==='store'?'store:'+shop.owner_uid:'product:'+shop.id+':'+data.id,uid,env,fetcher});
     }
     const auditId=crypto.randomUUID(),now=new Date().toISOString();
     const table=data.type==='store'?'store_shop_stores':'store_shop_products';
@@ -178,7 +185,7 @@ export async function handleStoreAdminCatalog(request,env,profileMapper,fetcher=
     return reply({...saved,replayed:!(results[1].meta?.changes>0)});
   }catch(error){
     if(error instanceof ListingReviewError)return reply(listingReviewFailure(error),error.status);
-    if(error instanceof DirectoryError||error instanceof ShopError)return reply({success:false,code:error.code||'INVALID_CATALOG',error:error.message},error.status);
+    if(error instanceof DirectoryError||error instanceof ShopError||error instanceof StoreCoverVideoError)return reply({success:false,code:error.code||'INVALID_CATALOG',error:error.message},error.status);
     return reply({success:false,code:'CATALOG_UNAVAILABLE',error:'商城管理暫時無法使用，請重新確認；尚未確認儲存成功'},503);
   }
 }

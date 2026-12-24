@@ -155,6 +155,7 @@ function fixture() {
   sql.prepare('INSERT INTO users(line_id,role) VALUES (?,?)').run(B,'admin');
   sql.prepare('INSERT INTO users(line_id,role) VALUES (?,?)').run(USER,'user');
   sql.exec(readFileSync(new URL('../migrations/0029_store_shop_catalog.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0109_store_cover_video.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0031_store_product_category.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0030_store_cashier_requests.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0033_store_shop_sales_index.sql',import.meta.url),'utf8'));

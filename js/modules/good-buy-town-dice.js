@@ -1,4 +1,4 @@
-import {loadTownShops} from './good-buy-town-shops.js?v=1';
+import {loadTownShops} from './good-buy-town-shops.js?v=1&storeCoverVideo=1';
 
 const route = [
   [26,25],[42,24],[58,24],[74,25],
@@ -128,7 +128,7 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
   shell.append(toolbar,board,arrival,status,retry);
   panel.replaceChildren(shell);
 
-  let moving = false, loading = false, coverUrl = '';
+  let moving = false, loading = false, coverKey = '';
   state.shops ??= [];
   state.position ??= 0;
   state.dice ??= [1,1];
@@ -173,18 +173,22 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     const shop = state.landed ? state.shops[state.position] : null;
     shopName.textContent = shop?.name || '';
     if (arrival.hidden) return;
-    const nextCover = shop?.imageUrl || '';
-    if (nextCover === coverUrl) return;
-    coverUrl = nextCover;
-    arrivalCover.querySelector('img')?.remove();
-    if (coverUrl) {
+    const nextCover = JSON.stringify([shop?.imageUrl || '',shop?.coverVideoUrl || '']);
+    if (nextCover === coverKey) return;
+    coverKey = nextCover;
+    arrivalCover.querySelector('.store-cover-media, img')?.remove();
+    const media = window.StoreCoverMedia?.element(shop,{placeholder:false});
+    if (media) {
+      arrivalCover.append(media);
+      window.StoreCoverMedia.bind(arrivalCover,current);
+    } else if (shop?.imageUrl) {
       const photo = element('img');
       photo.alt = '';
       photo.loading = 'lazy';
       photo.decoding = 'async';
       photo.referrerPolicy = 'no-referrer';
       photo.addEventListener('error',()=>photo.remove(),{once:true});
-      photo.src = coverUrl;
+      photo.src = shop.imageUrl;
       arrivalCover.append(photo);
     }
   }

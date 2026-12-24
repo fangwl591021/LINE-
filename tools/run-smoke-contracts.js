@@ -175,6 +175,7 @@ const fullChecks = [
   'test/store-admin-ui.test.mjs',
   'test/store-admin-entry.test.mjs',
   'test/store-shop-cover.test.mjs',
+  'test/store-cover-video.test.mjs',
   'test/store-invite-binding.test.mjs',
   'test/store-invite-binding-entry.test.mjs',
   'test/store-invite-route.test.mjs',

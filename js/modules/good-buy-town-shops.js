@@ -56,6 +56,7 @@ export async function loadTownShops({ query='', after='', category='', signal } 
     items.push({
       id:row.id, name:str(row.name), category:str(row.category), description:str(row.description),
       address:str(row.address), imageUrl:safeCover(row.image_url),
+      coverVideoUrl:safeCover(row.cover_video_url),
       listingOnly:row.listing_only === 1, hasProducts:row.has_active_products === 1 || row.has_active_products === true
     });
   }
@@ -93,7 +94,9 @@ function shopCard(item, openShop) {
   cover.setAttribute('aria-hidden', 'true');
   const fallback = node('span', item.productId ? '商品' : categoryLabels.get(item.category) || '店家');
   cover.append(fallback);
-  if (item.imageUrl) {
+  const media = !item.productId && window.StoreCoverMedia?.element(item,{placeholder:false});
+  if (media) cover.append(media);
+  else if (item.imageUrl) {
     const photo = node('img');
     photo.alt = '';
     photo.loading = 'lazy';
@@ -172,6 +175,7 @@ export function mountTownShops(panel, { signal, isCurrent=()=>true, openShop, sh
           seen.add(key);
           grid.append(shopCard(item, openShop));
         }
+        window.StoreCoverMedia?.bind(grid,current);
         state.textContent = seen.size ? '' : `目前沒有符合的${heading}。`;
         if (next && next !== after) pageControls.append(button(`載入更多${heading}`, () => void page(next), 'gbt-shop-more'));
       } catch {

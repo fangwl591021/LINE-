@@ -12,7 +12,7 @@ const handle=id=>'partner_'+id.replaceAll('-','');
 function fixture(t,{pins=true}={}){
   const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
   sql.exec('PRAGMA foreign_keys=ON; CREATE TABLE users(line_id TEXT PRIMARY KEY,role TEXT);');
-  const migrations=['0019_point_redemption_partner_directory.sql','0029_store_shop_catalog.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql','0084_store_publication_order.sql'];
+  const migrations=['0019_point_redemption_partner_directory.sql','0029_store_shop_catalog.sql','0109_store_cover_video.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql','0084_store_publication_order.sql'];
   if(pins)migrations.push('0085_store_catalog_pins.sql');
   for(const name of migrations)sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const reads=[];let dbFailure=false;

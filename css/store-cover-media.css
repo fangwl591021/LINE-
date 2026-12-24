@@ -1,0 +1,32 @@
+.store-cover-media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  isolation: isolate;
+}
+.store-cover-media > img,
+.store-cover-media > video,
+.store-cover-media > .store-cover-placeholder {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.store-cover-media > video { z-index: 0; pointer-events: none; }
+.store-cover-media > img,
+.store-cover-media > .store-cover-placeholder { z-index: 1; }
+.store-cover-media > .store-cover-placeholder {
+  display: grid;
+  place-items: center;
+  color: #54715e;
+  background: #edf3ea;
+  font-weight: 700;
+}
+.store-cover-media > .store-cover-placeholder[hidden] { display: none; }
+.store-cover-media[data-store-cover-playing] > video { z-index: 2; }

@@ -14,7 +14,7 @@ const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const id=handle=>handle.slice(8).replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON; CREATE TABLE users(line_id TEXT PRIMARY KEY,role TEXT);');
- for(const file of ['0029_store_shop_catalog.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql']){
+ for(const file of ['0029_store_shop_catalog.sql','0109_store_cover_video.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql']){
    sql.exec(read('migrations/'+file));
  }
  return {sql,db:{prepare(query){let args=[];return {bind(...values){args=values;return this;},async all(){return {success:true,results:sql.prepare(query).all(...args)};},async first(){return sql.prepare(query).get(...args)||null;}};},async batch(statements){return Promise.all(statements.map(s=>s.all()));}}};
@@ -160,9 +160,10 @@ test('display-only view renders escaped contact/description, no product or check
  const source=read('js/modules/store-shop.js');const code=source.slice(source.indexOf('    async function view(id)'),source.indexOf('    function input('));
  const lifecycle=source.slice(source.indexOf('    const initialProductCurrent='),source.indexOf("    root.classList.add('shop-lifestyle'"));
  // Ordinary public visits have no initial product target/session; execute the real guard.
- const content={innerHTML:''},notice={hidden:false};const context={content,initialProductSession:null,root:{querySelector:()=>notice},epoch:0,alert:{},pageKind(){},api:async()=>({shop:{id:'x',listing_only:1,name:'<bad>',description:'測試',phone:'0911222333',line_url:'javascript:alert(1)',website_url:'https://example.com',maps_url:'https://user:pass@example.com'},products:[]}),esc:v=>String(v||'').replaceAll('<','&lt;').replaceAll('>','&gt;'),photo:()=>'',URL};
+ const content={innerHTML:''},notice={hidden:false};const context={content,initialProductSession:null,root:{querySelector:()=>notice},epoch:0,alert:{},window:{},pageKind(){},api:async()=>({shop:{id:'x',listing_only:1,name:'<bad>',description:'測試',phone:'0911222333',line_url:'javascript:alert(1)',website_url:'https://example.com',maps_url:'https://user:pass@example.com'},products:[]}),esc:v=>String(v||'').replaceAll('<','&lt;').replaceAll('>','&gt;'),photo:()=>'',URL};
  const companyCode=source.slice(source.indexOf('  function companyInfo('),source.indexOf('  async function prepareImage('));
- await vm.runInNewContext(lifecycle+companyCode+code+';view("x")',context);
+ const coverCode=source.slice(source.indexOf('    function showPublicStoreCover('),source.indexOf('    function paintExplore('));
+ await vm.runInNewContext(lifecycle+companyCode+coverCode+code+';view("x")',context);
  assert.match(content.innerHTML,/&lt;bad&gt;/);assert.match(content.innerHTML,/tel:0911222333/);assert.match(content.innerHTML,/https:\/\/example.com/);
  assert.doesNotMatch(content.innerHTML,/javascript:|user:pass|data-do="online-buy"|member-qr|尚未上架商品/);
  assert.equal(notice.hidden,true);

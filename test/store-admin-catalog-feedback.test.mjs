@@ -13,7 +13,7 @@ const productScope=(n=10,shop=1)=>'product:'+id(shop)+':'+id(n);
 function fixture(){
   const sql=new DatabaseSync(':memory:');
   sql.exec("CREATE TABLE users(row_id TEXT PRIMARY KEY,line_id TEXT UNIQUE,legacy_line_id TEXT DEFAULT '',point_line_id TEXT DEFAULT '',role TEXT,name TEXT DEFAULT '',phone TEXT DEFAULT ''); CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);");
-  for(const name of ['0029_store_shop_catalog.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql','0045_store_catalog_admin_audit.sql','0058_store_listing_reviews.sql'])sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['0029_store_shop_catalog.sql','0109_store_cover_video.sql','0031_store_product_category.sql','0035_store_product_purchase_mode.sql','0064_store_product_shipping.sql','0045_store_catalog_admin_audit.sql','0058_store_listing_reviews.sql'])sql.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   for(const [uid,role]of [[ADMIN,'admin'],[OWNER,'store'],[OTHER,'store']])sql.prepare('INSERT INTO users(row_id,line_id,role,name) VALUES(?,?,?,?)').run(uid,uid,role,uid===ADMIN?'方萬隆':'合成會員');
   for(const [n,owner]of [[1,OWNER],[2,OTHER]])sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,description,status,updated_at) VALUES(?,?,?,'一般店家介紹','draft',?)").run(id(n),owner,'合成店家'+n,UPDATED);
   function product(n=10,shop=1){sql.prepare("INSERT INTO store_shop_products(id,shop_id,title,description,price_cents,category,updated_at,request_key) VALUES(?,?,?,'一般商品資料',100,'購',?,?)").run(id(n),id(shop),'合成商品'+n,UPDATED,id(n));}
