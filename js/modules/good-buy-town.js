@@ -100,7 +100,10 @@ export function openGoodBuyTown(opener = document.activeElement) {
   const header = element('header','','gbt-app-top');
   const body = element('div','','gbt-content');
   const rail = element('nav','','gbt-guests');
+  rail.id = 'gbt-guest-rail';
   rail.setAttribute('aria-label','我的小鎮與作客名單');
+  const guestToggle = button('名單',() => setGuestsOpen(rail.inert),'gbt-quiet gbt-guest-toggle');
+  guestToggle.setAttribute('aria-controls',rail.id);
   const nav = element('nav','','gbt-tabs');
   nav.setAttribute('aria-label','好買鎮主選單');
   dialog.append(header,rail,body,nav);
@@ -111,6 +114,48 @@ export function openGoodBuyTown(opener = document.activeElement) {
   const diceState = {};
   const current = () => dialog.open && memberId() === owner && token() === sessionToken;
   const goHome = () => show('town');
+
+  function setGuestsOpen(open) {
+    if (!current()) return dialog.close();
+    if (!open && rail.contains(document.activeElement)) guestToggle.focus({preventScroll:true});
+    guestToggle.setAttribute('aria-expanded',String(open));
+    guestToggle.setAttribute('aria-label',open ? '收合作客名單' : '展開作客名單');
+    dialog.classList.toggle('gbt-guests-folded',!open);
+    rail.inert = !open;
+  }
+
+  // Track only horizontal swipes on the list or the left edge of the full-width pane.
+  function enableGuestSwipe(signal) {
+    let start;
+    const reset = () => { start = null; };
+    dialog.addEventListener('touchstart',event => {
+      reset();
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const inSwipeArea = rail.inert
+        ? body.contains(event.target) && touch.clientX - body.getBoundingClientRect().left <= 56
+        : rail.contains(event.target);
+      if (inSwipeArea || event.target === guestToggle) start = touch;
+    },{signal,passive:true});
+    dialog.addEventListener('touchcancel',reset,{signal});
+    dialog.addEventListener('touchend',event => {
+      if (!start) return;
+      const end = event.changedTouches[0];
+      const dx = end.clientX - start.clientX, dy = end.clientY - start.clientY;
+      reset();
+      // A tap immediately after a swipe can arrive without a synthesized click.
+      if (event.target === guestToggle) {
+        if (event.cancelable && Math.hypot(dx,dy) < 10) {
+          event.preventDefault();
+          guestToggle.click();
+        }
+        return;
+      }
+      if ((rail.inert ? dx : -dx) < 32 || Math.abs(dx) < Math.abs(dy)*1.6) return;
+      if (event.cancelable) event.preventDefault();
+      setGuestsOpen(rail.inert);
+    },{signal,passive:false});
+  }
 
   function closeOnAccountChange() { if (dialog.open && !current()) dialog.close(); }
   document.addEventListener('visibilitychange',closeOnAccountChange);
@@ -359,7 +404,10 @@ export function openGoodBuyTown(opener = document.activeElement) {
       body.querySelector('.gbt-guest-profile')?.remove();
       home.hidden = !!person;
       if (person) {
-        body.append(guestProfile(person,() => { self.click(); self.focus({preventScroll:true}); }));
+        body.append(guestProfile(person,() => {
+          self.click();
+          (rail.inert ? guestToggle : self).focus({preventScroll:true});
+        }));
         body.scrollTop = 0;
       } else body.scrollTop = scroll;
     }
@@ -416,6 +464,9 @@ export function openGoodBuyTown(opener = document.activeElement) {
   }
 
   function paintTown(signal) {
+    header.prepend(guestToggle);
+    setGuestsOpen(!rail.inert);
+    enableGuestSwipe(signal);
     const home = element('div');
     const frame = map();
     frame.append(button('交流站',() => show('people'),'gbt-pin gbt-pin-people'),
