@@ -165,9 +165,38 @@
   background: #e1e9cf;
 }
 .gbt-map img, .gbt-people-hero img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gbt-map-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+}
+.gbt-map-video[data-frame] { opacity: 1; }
+.gbt-map .gbt-motion-toggle {
+  position: absolute;
+  z-index: 1;
+  right: 9px;
+  bottom: 9px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #fff9ec;
+  border-radius: 50%;
+  background: #193d30ed;
+  color: #fff9ec;
+  font-size: 16px;
+  font-weight: 850;
+}
+.gbt-motion-toggle[hidden] { display: none; }
 .gbt-map .gbt-pin {
   --gbt-pin-fill: #fff9ec;
   position: absolute;
+  z-index: 1;
   min-width: 68px;
   min-height: 40px;
   padding: 4px 9px;
@@ -191,9 +220,9 @@
   transform: rotate(45deg);
   background: var(--gbt-pin-fill);
 }
-.gbt-pin-people { left: 28%; top: 36%; }
-.gbt-map .gbt-pin-shops { --gbt-pin-fill: #315f43; left: 77%; top: 42%; color: #fff; }
-.gbt-map .gbt-pin-events { --gbt-pin-fill: #f9e7d2; left: 61%; top: 76%; }
+.gbt-pin-people { left: 28%; top: 25%; }
+.gbt-map .gbt-pin-shops { --gbt-pin-fill: #315f43; left: 77%; top: 26%; color: #fff; }
+.gbt-map .gbt-pin-events { --gbt-pin-fill: #f9e7d2; left: 64%; top: 69%; }
 
 .gbt-options { margin-top: 14px; }
 .gbt-options h3, .gbt-walk-list h3, .gbt-shop-list h3, .gbt-shop-list h4 {

@@ -4,6 +4,7 @@ import {loadTownShops, mountTownShops} from './good-buy-town-shops.js?v=1';
 import {mountTownPeople} from './good-buy-town-people.js?v=1';
 
 const mapImage = new URL('../../assets/good-buy-town-map.webp',import.meta.url).href;
+const mapVideo = new URL('../../assets/good-buy-town-street-v1.mp4',import.meta.url).href;
 const base = () => window.Config?.WORKER_URL || window.WORKER_URL || '';
 const token = () => window.liff?.isLoggedIn?.() ? window.liff.getAccessToken?.() : '';
 const memberId = () => window.currentUserProfile?.userId || '';
@@ -66,6 +67,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
   dialog.append(header,body,nav);
   const panels = new Set();
   let view = '', request, chat, visits = visitSet(owner);
+  let townMotionPaused = false;
   const current = () => dialog.open && memberId() === owner && token() === sessionToken;
   const goHome = () => show('town');
 
@@ -203,7 +205,95 @@ export function openGoodBuyTown(opener = document.activeElement) {
     return frame;
   }
 
-  function paintTown() {
+  function attachTownMotion(frame, signal) {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const video = element('video','','gbt-map-video');
+    video.poster = mapImage;
+    video.preload = 'none';
+    video.defaultMuted = true;
+    video.muted = true;
+    video.playsInline = true;
+    video.loop = true;
+    video.setAttribute('aria-hidden','true');
+
+    let inView = !('IntersectionObserver' in window);
+    let autoplayBlocked = false, failed = false;
+    const canPlay = () => current() && !signal.aborted && inView && !document.hidden &&
+      !reducedMotion.matches && !townMotionPaused && !autoplayBlocked && !failed &&
+      ![...document.querySelectorAll('dialog[open]')].some(other =>
+        other !== dialog && (dialog.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING));
+
+    const toggle = button('',() => {
+      townMotionPaused = !video.paused;
+      autoplayBlocked = false;
+      sync();
+    },'gbt-motion-toggle');
+    const glyph = element('span');
+    glyph.setAttribute('aria-hidden','true');
+    toggle.append(glyph);
+    frame.append(video,toggle);
+
+    function updateToggle() {
+      toggle.hidden = failed || reducedMotion.matches;
+      glyph.textContent = video.paused ? '▶' : 'Ⅱ';
+      toggle.setAttribute('aria-label',video.paused ? '播放小鎮動畫' : '暫停小鎮動畫');
+    }
+
+    function sync() {
+      const playingAllowed = canPlay();
+      video.autoplay = playingAllowed;
+      if (!playingAllowed) {
+        video.pause();
+        if (reducedMotion.matches) video.removeAttribute('data-frame');
+      } else {
+        if (!video.hasAttribute('src')) video.src = mapVideo;
+        if (video.paused) void video.play().catch(error => {
+          if (error.name !== 'AbortError' && canPlay()) {
+            autoplayBlocked = true;
+            sync();
+          }
+        });
+      }
+      updateToggle();
+    }
+
+    video.addEventListener('playing',() => {
+      if (canPlay()) video.setAttribute('data-frame','');
+      else video.pause();
+      updateToggle();
+    },{signal});
+    video.addEventListener('pause',updateToggle,{signal});
+    video.addEventListener('error',() => {
+      failed = true;
+      video.removeAttribute('data-frame');
+      sync();
+    },{signal});
+    document.addEventListener('visibilitychange',sync,{signal});
+    reducedMotion.addEventListener('change',sync);
+
+    const viewport = inView ? null : new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting && entry.intersectionRatio >= .15;
+      sync();
+    },{root:body,threshold:.15});
+    viewport?.observe(frame);
+    const overlays = new MutationObserver(sync);
+    overlays.observe(document.body,{attributes:true,attributeFilter:['open'],subtree:true});
+
+    signal.addEventListener('abort',() => {
+      viewport?.disconnect();
+      overlays.disconnect();
+      reducedMotion.removeEventListener('change',sync);
+      video.autoplay = false;
+      video.pause();
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+    },{once:true});
+    sync();
+  }
+
+  function paintTown(signal) {
     const frame = map();
     frame.append(button('交流站',() => show('people'),'gbt-pin gbt-pin-people'),
       button('好店街',() => show('shops'),'gbt-pin gbt-pin-shops'),
@@ -213,6 +303,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
       feature('小鎮散步','自由選店，留下走訪紀錄','footprint',() => show('walk')),
       feature('找合作夥伴','依專長與合作需求找人','handshake',() => show('match')));
     body.append(frame,next);
+    attachTownMotion(frame,signal);
   }
 
   async function paintWalk(signal,isCurrent) {
@@ -293,7 +384,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
     paintNav();
     body.replaceChildren();
     body.scrollTop = 0;
-    if (key === 'town') paintTown();
+    if (key === 'town') paintTown(signal);
     if (key === 'shops') mountTownShops(body,{signal,isCurrent,openShop,showWalk:() => show('walk')});
     if (key === 'people' || key === 'match') mountTownPeople(body,{signal,isCurrent,partnerMode:key==='match',openPublicCard,openChat,
       openCollection: trigger => window.openTownPrivateCollection ? window.openTownPrivateCollection(dialog,trigger) : showError(Error('私人收藏暫時無法開啟。'))});
