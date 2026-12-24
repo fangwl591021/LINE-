@@ -2,6 +2,7 @@ import {closeMemberChat, createChatClient, openMemberChat} from './member-chat.j
 import {isStoreId} from './store-public-link.mjs';
 import {loadTownShops, mountTownShops} from './good-buy-town-shops.js?v=1';
 import {mountTownPeople} from './good-buy-town-people.js?v=1';
+import {mountTownDice} from './good-buy-town-dice.js?v=1';
 
 const mapImage = new URL('../../assets/good-buy-town-map.webp',import.meta.url).href;
 const mapVideo = new URL('../../assets/good-buy-town-street-v1.mp4',import.meta.url).href;
@@ -68,6 +69,8 @@ export function openGoodBuyTown(opener = document.activeElement) {
   const panels = new Set();
   let view = '', request, chat, visits = visitSet(owner);
   let townMotionPaused = false;
+  let walkMode = 'dice';
+  const diceState = {};
   const current = () => dialog.open && memberId() === owner && token() === sessionToken;
   const goHome = () => show('town');
 
@@ -156,7 +159,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
     } catch (error) { if (isCurrent()) content.replaceChildren(status(error.message)); }
   }
 
-  async function openShop(shop, trigger, walking = false) {
+  async function openShop(shop, trigger, walking = false, onVisit) {
     if (!isStoreId(shop.id)) return;
     const {box,content,isCurrent} = childPanel(shop.productId ? '商品詳情' : '店家資訊',trigger);
     const host = element('div');
@@ -179,6 +182,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
         if (marker) marker.textContent = 'check_circle';
         const badge = stop?.querySelector('.gbt-stop-badge');
         if (badge) badge.hidden = false;
+        onVisit?.(shop.id);
         box.close();
       },'gbt-filled');
       footer.append(complete);
@@ -300,24 +304,50 @@ export function openGoodBuyTown(opener = document.activeElement) {
       button('活動廣場',openEvents,'gbt-pin gbt-pin-events'));
     const next = element('section','','gbt-options');
     next.append(element('h3','今天去哪裡？'),
-      feature('小鎮散步','自由選店，留下走訪紀錄','footprint',() => show('walk')),
+      feature('小鎮散步','擲骰探索、自由參訪','footprint',() => show('walk')),
       feature('找合作夥伴','依專長與合作需求找人','handshake',() => show('match')));
     body.append(frame,next);
     attachTownMotion(frame,signal);
   }
 
-  async function paintWalk(signal,isCurrent) {
+  function paintWalk(signal,isCurrent) {
     const title = element('div','','gbt-page-title');
-    title.append(element('h2','小鎮散步'),element('p','按自己的步調逛店，喜歡哪間就進去看看。'));
-    const frame = map();
-    frame.classList.add('gbt-walk-map');
+    title.append(element('h2','小鎮散步'));
+    const modes = element('div','','gbt-segmented gbt-walk-modes');
+    modes.setAttribute('role','group');
+    modes.setAttribute('aria-label','散步模式');
+    for (const [key,label] of [['dice','擲骰探索'],['free','自由參訪']]) {
+      const mode = button(label,() => {
+        if (walkMode === key) return;
+        walkMode = key;
+        show('walk',true);
+        body.querySelector('[data-walk-mode="'+key+'"]')?.focus({preventScroll:true});
+      });
+      mode.dataset.walkMode = key;
+      mode.setAttribute('aria-pressed',String(walkMode === key));
+      modes.append(mode);
+    }
+    body.append(title,modes);
     const progress = element('span','已拜訪 '+formatNumber.format(visits.size)+' 間店','gbt-progress');
     progress.setAttribute('role','status');
+    if (walkMode === 'dice') {
+      progress.classList.add('gbt-dice-progress');
+      const panel = element('section');
+      body.append(progress,panel);
+      void mountTownDice(panel,{signal,isCurrent,state:diceState,openShop,isVisited:id => visits.has(id)});
+      return;
+    }
+    const frame = map();
+    frame.classList.add('gbt-walk-map');
     frame.append(progress);
+    void paintFreeWalk(frame,signal,isCurrent);
+  }
+
+  async function paintFreeWalk(frame,signal,isCurrent) {
     const section = element('section','','gbt-walk-list');
     const message = status('載入可走訪的店家…');
     section.append(element('h3','沿途好店'),message);
-    body.append(title,frame,section);
+    body.append(frame,section);
     let cursor = '';
     const shown = new Set();
     async function addShops() {
@@ -388,7 +418,7 @@ export function openGoodBuyTown(opener = document.activeElement) {
     if (key === 'shops') mountTownShops(body,{signal,isCurrent,openShop,showWalk:() => show('walk')});
     if (key === 'people' || key === 'match') mountTownPeople(body,{signal,isCurrent,partnerMode:key==='match',openPublicCard,openChat,
       openCollection: trigger => window.openTownPrivateCollection ? window.openTownPrivateCollection(dialog,trigger) : showError(Error('私人收藏暫時無法開啟。'))});
-    if (key === 'walk') void paintWalk(signal,isCurrent);
+    if (key === 'walk') paintWalk(signal,isCurrent);
   }
 
   activeTown = dialog;
