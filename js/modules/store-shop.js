@@ -271,7 +271,7 @@
       if(!owner||!token)throw new Error('請先使用管理員帳號登入');
       pageKind('admin-drafts');const version=++epoch;alert.textContent='';
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
-      const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
+      const module=await import('./store-admin-catalog.js?v=15');if(!current())return;
       await module.mountAdminDrafts(content,{api,isCurrent:current,onBack:()=>run(()=>adminStores()),onManageCatalog:id=>run(()=>adminCatalog(id,'draft'))});
     }
     async function adminCatalog(id,initialMode='products') {
@@ -281,7 +281,7 @@
       pageKind('admin-catalog');const version=++epoch;alert.textContent='';
       content.innerHTML='<p role="status">載入商城管理…</p>';
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
-      const module=await import('./store-admin-catalog.js?v=14');if(!current())return;
+      const module=await import('./store-admin-catalog.js?v=15');if(!current())return;
       await module.mountAdminCatalog(content,{shopId:id,initialMode,api,isCurrent:current,onBack:()=>run(()=>adminStores()),onUploadProducts:shopId=>run(()=>adminProducts(shopId)),prepareImage,
         uploadVideo:(upload,file,shopVersion)=>upload(base,current()?token:'',file,{id,version:shopVersion}),
         uploadImage:async base64Image=>{
@@ -1061,9 +1061,14 @@
       busy=true; controls.forEach(control=>control.disabled=true); alert.textContent=''; status.textContent=storeVideo?'讀取影片及產生縮圖中…':'處理圖片中…';
       void run(async()=>{
         try {
-          const media=storeVideo?await import('./store-cover-video-upload.mjs?v=2'):null;
+          const media=storeVideo?await import('./store-cover-video-upload.mjs?v=3'):null;
           if(storeVideo&&!currentStoreForm())return;
-          const [data] = await Promise.all([storeVideo?media.prepareStoreVideoPoster(file):prepareImage(file, productPhoto), api('/manage',null,true)]);
+          const [prepared] = await Promise.all([storeVideo?media.prepareStoreVideoPoster(file,uploadFrame=>{
+            if(!currentStoreForm())throw new Error('登入或頁面已變更');
+            status.textContent='正在上傳影片並擷取第一個畫面…';
+            return uploadFrame(base,actor,file);
+          }):prepareImage(file, productPhoto), api('/manage',null,true)]);
+          const data=storeVideo?prepared.poster:prepared;
           if (!currentUploadForm()) {if(productPhoto)throw new Error('登入或頁面已變更，請重新開啟商品');return;}
           if(typeof window.fetchAPI!=='function') throw new Error('上傳服務尚未就緒，請重新開啟商城');
           status.textContent=storeVideo?'上傳影片縮圖中…':productPhoto?'圖片上傳中，可繼續填寫商品資料。':'上傳圖片中…';
@@ -1078,8 +1083,8 @@
             field.querySelector('.shop-upload-preview').innerHTML=photo(uploaded.href);
             pendingImage(form,'圖片已上傳，尚未儲存。請按下方「儲存商品並更新圖片」才會更新。');
           }else{
-            let videoUrl='';
-            if(storeVideo){status.textContent='影片上傳中…';videoUrl=await media.uploadStoreCoverVideo(base,actor,file);}
+            let videoUrl=storeVideo?prepared.videoUrl:'';
+            if(storeVideo&&!videoUrl){status.textContent='影片上傳中…';videoUrl=await media.uploadStoreCoverVideo(base,actor,file);}
             if(!currentStoreForm())return;
             setStoreCover(form,uploaded.href,videoUrl);
             pendingStoreCover(form,storeVideo?'影片與縮圖已上傳，尚未儲存。請按「儲存店面並更新影片」。':'圖片已上傳，尚未儲存。請按下方「儲存店面並更新圖片」才會更新。',storeVideo?'影片':'圖片');

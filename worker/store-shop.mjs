@@ -8,7 +8,7 @@ import {catalogOrder,CatalogOrderError} from './store-catalog-order.mjs';
 import {storePinningEnabled} from './store-pinning-state.mjs';
 import {readPublicProducts,ProductDiscoveryError} from './store-product-discovery.mjs';
 import {requireListingReview,ListingReviewError,listingReviewFailure} from './store-listing-review.mjs';
-import {uploadStoreCoverVideo,verifyStoreCoverVideo,StoreCoverVideoError} from './store-cover-video.mjs';
+import {uploadStoreCoverVideo,verifyStoreCoverVideo,StoreCoverVideoError,readCoverFrameSource} from './store-cover-video.mjs';
 import {brandedStoreInviteUrl} from '../js/modules/store-public-link.mjs';
 import {RETAIL_ROLES,storePlanForRole,retailRoleSql,productQuotaSql} from '../js/modules/store-cooperation-plans.mjs';
 const roles = RETAIL_ROLES;
@@ -122,6 +122,10 @@ function publicStore(shop) { if(!shop) return null; const {owner_uid,...visible}
 export async function handleStoreShop(request,env,fetcher=fetch) {
   const url=new URL(request.url);
   if(!(url.pathname==='/v1/store-shop'||url.pathname.startsWith('/v1/store-shop/'))) return null;
+  if(url.pathname.startsWith('/v1/store-shop/cover-frame/')){
+    if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'GET, HEAD, OPTIONS','Access-Control-Allow-Headers':'Range'}});
+    try{return await readCoverFrameSource(request,env);}catch{return reply({success:false,error:'影片暫時無法讀取'},503);}
+  }
   if(request.method==='OPTIONS') return new Response(null,{status:204,headers});
   try {
     const db=env.ACTMASTER_DB;

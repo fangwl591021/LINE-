@@ -82,6 +82,40 @@ test('MP4 upload is authenticated, bounded, validates raw bytes and writes only 
   assert.deepEqual(f.sql.prepare('SELECT * FROM store_shop_stores').get(),original);
 });
 
+test('first-frame preview permits only the issued MP4 and single byte ranges for ten minutes',async t=>{
+  const f=fixture(t),bytes=mp4(1),a=await f.upload(bytes),b=await f.upload(mp4(2));
+  const key=new URL(a.url).pathname.slice(1),object=f.objects.get(key);
+  Object.assign(object,{uploaded:new Date(),etag:'same'});
+  Object.assign(f.objects.get(new URL(b.url).pathname.slice(1)),{uploaded:new Date(),etag:'other'});
+  let reads=0;
+  f.env.IMG_BUCKET.get=async(id,{range,onlyIf})=>{
+    reads++;assert.equal(id,key);assert.equal(onlyIf.etagMatches,'same');
+    return {body:bytes.subarray(range.offset,range.offset+range.length)};
+  };
+  const read=(path=a.frame_path,range='',method='GET')=>handleStoreShop(new Request('https://app.test'+path,{method,headers:range?{Range:range}:{}}),f.env,f.fetcher);
+  const player=await read('/v1/store-shop/cover-frame/player');
+  assert.equal(player.status,200);
+  assert.match(player.headers.get('Content-Security-Policy'),/media-src 'self'.*frame-ancestors https:\/\/line\.smartmenu\.tw https:\/\/fangwl591021\.github\.io$/);
+  assert.ok(!(await player.text()).includes(a.frame_path));
+  const preflight=await read(a.frame_path,'','OPTIONS');
+  assert.match(preflight.headers.get('Access-Control-Allow-Headers'),/Range/);
+  const head=await read(a.frame_path,'','HEAD');
+  assert.equal(head.status,200);assert.equal(head.body,null);assert.equal(head.headers.get('Content-Length'),String(bytes.length));
+  assert.equal((await read(a.frame_path.replace(key.split('/').pop(),b.url.split('/').pop()))).status,404);
+  assert.equal((await read(a.frame_path+'?other=1')).status,404);
+  assert.equal((await read(a.frame_path,'','POST')).status,404);
+  for(const invalid of ['bytes=999-','bytes=2-1','bytes=1-2,4-6','bytes=-0'])assert.equal((await read(a.frame_path,invalid)).status,416);
+  assert.equal(reads,0);
+  const range=await read(a.frame_path,'bytes=0-1');
+  assert.equal(range.status,206);assert.equal(range.headers.get('Content-Range'),'bytes 0-1/'+bytes.length);
+  assert.equal(range.headers.get('Access-Control-Allow-Origin'),'*');assert.match(range.headers.get('Cache-Control'),/no-store/);
+  assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(0,2));
+  assert.deepEqual(Buffer.from(await (await read(a.frame_path,'bytes=-8')).arrayBuffer()),bytes.subarray(-8));
+  assert.deepEqual(Buffer.from(await (await read()).arrayBuffer()),bytes);
+  object.uploaded=new Date(Date.now()-601000);
+  assert.equal((await read()).status,404);assert.equal(reads,3);
+});
+
 test('managed video persists for owner and public reads, re-review follows immutable identity; omission preserves and explicit empty clears',async t=>{
   const f=fixture(t),a=await f.upload(mp4(1)),b=await f.upload(mp4(2)),foreign=await f.upload(mp4(3),{uid:ADMIN});
   const rejected=await f.call('/store',f.store({cover_video_url:foreign.url}));assert.equal(rejected.http,400);
