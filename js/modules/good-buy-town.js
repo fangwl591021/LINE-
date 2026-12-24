@@ -175,6 +175,8 @@ export function openGoodBuyTown(opener = document.activeElement) {
         stop?.classList.add('gbt-stop-visited');
         const marker = stop?.querySelector('.material-symbols-outlined');
         if (marker) marker.textContent = 'check_circle';
+        const badge = stop?.querySelector('.gbt-stop-badge');
+        if (badge) badge.hidden = false;
         box.close();
       },'gbt-filled');
       footer.append(complete);
@@ -239,7 +241,11 @@ export function openGoodBuyTown(opener = document.activeElement) {
           const stop = element('div','','gbt-stop');
           const visit = button('前往',() => openShop(shop,visit,true));
           visit.setAttribute('aria-label','前往 '+shop.name);
-          stop.append(icon(visited ? 'check_circle' : 'location_on'),element('strong',shop.name),visit);
+          const copy = element('span');
+          const badge = element('small','已走訪','gbt-stop-badge');
+          badge.hidden = !visited;
+          copy.append(element('strong',shop.name),badge);
+          stop.append(icon(visited ? 'check_circle' : 'location_on'),copy,visit);
           if (visited) stop.classList.add('gbt-stop-visited');
           section.insertBefore(stop,message);
         }

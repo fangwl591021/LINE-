@@ -408,7 +408,8 @@
   border: 1px solid var(--gbt-border);
   background: var(--gbt-white);
 }
-.gbt-stop strong { overflow-wrap: anywhere; font-size: 14px; }
+.gbt-stop strong { display: block; overflow-wrap: anywhere; font-size: 14px; }
+.gbt-stop-badge { color: #2d5940; font-size: 12px; font-weight: 720; }
 .gbt-stop .material-symbols-outlined { color: var(--gbt-muted); }
 .gbt-stop-visited .material-symbols-outlined { color: #267b53; }
 .gbt-stop-visited { background: #f1f6eb; }
