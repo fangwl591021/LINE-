@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | 一般首頁 | [home-reference-theme.css](css/home-reference-theme.css)、[home-discovery-20261110.css](css/home-discovery-20261110.css)：`body.home-page:not(.business-home-v2-active)` | 薄荷底、深色文字、綠色主操作；新版滿版，只影響一般首頁 |
 | 會員專區 | [index.html](index.html) 的會員表單、[navigation.js](js/navigation.js) 的頁面切換 | 「會員註冊／資料維護」進入時展開，可手動收合。另有商城入口重用原表單 |
+| 好買鎮 | [good-buy-town.js](js/modules/good-buy-town.js)、[good-buy-town.css](css/good-buy-town.css) | 從「設定與參數」進入，街區插圖和底部導覽通往好店、交流站與散步，詳情以同頁彈窗開啟 |
 | 選用 V2 首頁 | [index.html](index.html)：`.business-home-v2-*` | 深綠與金色；保留獨立啟用條件，不套用一般首頁覆寫 |
 | 商城前台 | [store-shop.js](js/modules/store-shop.js)、[store-shop.css](css/store-shop.css)、[store-explore-view.css](css/store-explore-view.css)、[store-merchant-workbench.css](css/store-merchant-workbench.css) | 綠色頂部、淺色內容底、白色卡片。獨立探索目錄使用 `[data-shop-view="directory"]`，店家工作台使用 `.merchant-workbench` |
 | 店家／管理介面 | [store-admin.css](css/store-admin.css)、各管理元件 CSS | 保留各自的藍灰文字、表格與工具列，不批次換成首頁主題 |
@@ -37,6 +38,12 @@
 | 讀取失敗或逾時 | 保留使用者輸入與仍可使用的內容。提供重試入口，分頁失敗時保留已載入卡片。部分來源失敗時說明影響範圍 | 商盟邀約名單可重試，軍師搜尋可再次送出，網路查詢仍可點活動通連結 |
 | 送出中或結果待確認 | 保留表單，使用原流程回查結果後再決定是否重送。儲存、點數與付款成功狀態依服務回應及原有契約 | 商城儲存逾時提示重新載入確認，保留新圖片及表單內容 |
 | 需要登入或資格 | 依既有權限判斷顯示登入、補資料或可用入口。只提供目前帳號可讀、可執行的操作 | 私人收藏名片留在自己的名片冊，公開名片依公開資格呈現 |
+
+## 好買鎮
+
+「設定與參數」將好買鎮與商盟征途入口並排。小鎮地圖通往鄰里交流站、好店街與活動廣場，下方可開啟小鎮散步與找合作夥伴。好店街使用兩欄縮圖，交流站顯示公開名片並提供私人收藏入口。店家資料、電子名片、站內私訊與活動沿用現有服務及權限。
+
+小鎮散步允許自由選店。店面載入後按「完成走訪」才記錄，每家店只計一次。紀錄依 LINE 帳號保存在目前裝置。
 
 ## 商盟場景
 

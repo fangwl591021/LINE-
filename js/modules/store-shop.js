@@ -1123,7 +1123,12 @@
           if (productId) {
             if (!/^[A-Za-z0-9-]{1,80}$/.test(productId)) throw Error('商品連結格式不正確');
             await discoverDetail(productId,id);
-          } else await view(id);
+          } else {
+            const opened = await view(id);
+            if (onStoreReady && storefrontActive() && opened?.id === id && opened.status === 'active') {
+              onStoreReady(id);
+            }
+          }
         }
         catch(error) { content.replaceChildren();throw error; }
       });
