@@ -87,14 +87,33 @@ test('each town roll draws from all active shops, independently of the twelve st
     assert.equal(await page.locator('.gbt-progress').textContent(),'已拜訪 1 間店');
   }
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.evaluate(()=>{crypto.getRandomValues=values=>values.fill(0);Math.random=()=>0;});
+  await page.evaluate(()=>{
+    crypto.getRandomValues=values=>values.fill(0);
+    Math.random=()=>0;
+    const board=document.querySelector('.gbtd-board');
+    const strip=board.querySelector('.gbtd-walker-strip');
+    const poses=new Set();
+    let start;
+    new MutationObserver(()=>{
+      if (board.hasAttribute('data-moving')) start=performance.now();
+      else window.walkResult={ms:performance.now()-start,poses:poses.size};
+    }).observe(board,{attributes:true,attributeFilter:['data-moving']});
+    new MutationObserver(()=>{
+      if (strip.style.transform) poses.add(strip.style.transform);
+    }).observe(strip,{attributes:true,attributeFilter:['style']});
+  });
   await roll.tap();
   assert.equal(await name.isVisible(),false);
   await name.waitFor();
+  const walk=await page.evaluate(()=>window.walkResult);
+  t.diagnostic('Two-stop walk: '+Math.round(walk.ms)+'ms, '+walk.poses+' poses');
+  assert.ok(walk.ms>=1200,'Allow a complete stride per stop, excluding dice time');
+  assert.equal(walk.poses,4);
   assert.equal(await name.textContent(),shops[0].name);
   assert.equal(await page.locator('.gbtd-board').getAttribute('data-position'),'2');
   assert.equal(requests.length,6);
   await roll.tap();
+  await page.locator('.gbtd-board[data-moving]').waitFor();
   await page.locator('[data-walk-mode="free"]').tap();
   await page.locator('[data-walk-mode="dice"]').tap();
   assert.equal(await name.textContent(),shops[0].name);

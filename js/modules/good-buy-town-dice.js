@@ -54,19 +54,6 @@ async function loadAllShops(signal,current) {
   return [...shops.values()];
 }
 
-function pause(milliseconds,signal) {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise(resolve=>{
-    const finish = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort',finish);
-      resolve();
-    };
-    const timer = setTimeout(finish,milliseconds);
-    signal.addEventListener('abort',finish,{once:true});
-  });
-}
-
 export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state}) {
   if (typeof window.createBusinessRichmanDice !== 'function') {
     const message = element('p','骰子暫時無法載入，請重新開啟點數通。','gbtd-status');
@@ -229,6 +216,40 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
     }
   }
 
+  function walkTo(from,to,first,last) {
+    const [x,y] = route[from];
+    const dx = route[to][0]-x, dy = route[to][1]-y;
+    // Every third stop is a corner. Ease only at turns and the ends of the walk.
+    const start = first ? 1 : from%3===0 ? .55 : 0;
+    const end = last ? 1 : to%3===0 ? .55 : 0;
+    const duration = 580*Math.hypot(dx,dy)/16 + 90*(start+end);
+    faceWalker(walker,from,to);
+    return new Promise(resolve=>{
+      let frame;
+      const began = performance.now();
+      function finish() {
+        cancelAnimationFrame(frame);
+        signal.removeEventListener('abort',finish);
+        walkerStrip.style.removeProperty('transform');
+        resolve();
+      }
+      function tick(now) {
+        if (reducedMotion.matches || signal.aborted) return finish();
+        const t = Math.max(0,Math.min(1,(now-began)/duration));
+        const progress = t+t*(1-t)*(end*t-start*(1-t));
+        walker.style.setProperty('--gbtd-x',(x+dx*progress)+'%');
+        walker.style.setProperty('--gbtd-y',(y+dy*progress)+'%');
+        // One full stride per stop, starting and ending on the standing frame.
+        const pose = (1+Math.round(progress*4))%4;
+        walkerStrip.style.transform = 'translateX('+(-25*pose)+'%)';
+        if (t===1) finish();
+        else frame = requestAnimationFrame(tick);
+      }
+      signal.addEventListener('abort',finish,{once:true});
+      frame = requestAnimationFrame(tick);
+    });
+  }
+
   async function advance() {
     if (!current() || moving || loading || !state.shops.length) return;
     moving = true;
@@ -248,14 +269,10 @@ export function mountTownDice(panel,{signal,isCurrent,openShop,isVisited,state})
       status.textContent = `前進 ${steps} 站…`;
       roll.textContent = '前進中…';
       board.setAttribute('data-moving','');
-      const stepTime = 250;
-      walker.style.setProperty('--gbtd-step-ms',stepTime+'ms');
       for (let step=1; step<=steps && !reducedMotion.matches; step++) {
         const before = (state.position+step-1)%length;
         const position = (state.position+step)%length;
-        faceWalker(walker,before,position);
-        place(walker,position);
-        await pause(stepTime,signal);
+        await walkTo(before,position,step===1,step===steps);
         if (!current()) return;
         select(position);
       }
