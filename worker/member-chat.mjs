@@ -192,14 +192,37 @@ const uniqueCardMember = card => `(SELECT COUNT(*) FROM users recipient WHERE ${
 function publicDirectorySql(options) {
   const validUid = column => `COALESCE((length(${column})=33 AND substr(${column},1,1) IN ('U','u') AND substr(${column},2) NOT GLOB '*[^0-9a-fA-F]*'),0)`;
   // Keep current handles for the original card/thread endpoints, but display only a public version.
-  return `WITH current_directory AS (${directorySql(options)})
+  // For the full invite ranking, resolve both card versions in sets and count
+  // canonical owners once per ownership key. This preserves cardMemberJoin's
+  // direct and active-linked ownership semantics without a users × cards scan.
+  const ranked = options?.useRankedPublicCards === true;
+  const source = ranked ? `WITH current_directory AS MATERIALIZED (${directorySql({...options,useOriginalCardLookup:false})}),
+    public_member_keys AS MATERIALIZED (
+      SELECT k.peer,k.owner FROM (${directoryMemberKeysSql()}) k
+      JOIN users u ON u.row_id=k.peer WHERE ${REGISTERED} AND ${CURRENT_MEMBER}
+    ), owner_counts AS MATERIALIZED (
+      SELECT owner,count(*) AS owner_count FROM public_member_keys GROUP BY owner
+    ), ranked_public_cards AS MATERIALIZED (
+      SELECT p2.row_id AS handle,k.peer,ROW_NUMBER() OVER(PARTITION BY k.peer ORDER BY p2.updated_at DESC,p2.row_id DESC) AS rn
+      FROM card_contacts p2 JOIN public_member_keys k ON k.owner=${cardOwner('p2')}
+      WHERE ${ownCard('p2')} AND p2.visibility='public'
+    )` : `WITH current_directory AS (${directorySql(options)})`;
+  const publicCardJoin = ranked
+    ? `JOIN ranked_public_cards r ON r.peer=d.peer AND r.rn=1
+      JOIN card_contacts p ON p.row_id=r.handle`
+    : `JOIN card_contacts p ON p.row_id=(SELECT p2.row_id FROM card_contacts p2 WHERE ${ownCard('p2')} AND p2.visibility='public'
+      AND ${cardMemberJoin('p2', 'u')} ORDER BY p2.updated_at DESC,p2.row_id DESC LIMIT 1)`;
+  const uniqueOwners = ranked
+    ? `(SELECT owner_count FROM owner_counts WHERE owner=${cardOwner('c')})=1
+      AND (SELECT owner_count FROM owner_counts WHERE owner=${cardOwner('p')})=1`
+    : `${uniqueCardMember('c')} AND ${uniqueCardMember('p')}`;
+  return `${source}
     SELECT d.handle,d.peer,d.avatar_line_id,d.member_number,p.row_id AS public_handle,
       ${memberDisplayNameSql('p.name', 'p.english_name')} AS name,
       p.company_name,p.title,p.custom_config,p.tags,p.services
     FROM current_directory d JOIN users u ON u.row_id=d.peer JOIN card_contacts c ON c.row_id=d.handle
-    JOIN card_contacts p ON p.row_id=(SELECT p2.row_id FROM card_contacts p2 WHERE ${ownCard('p2')} AND p2.visibility='public'
-      AND ${cardMemberJoin('p2', 'u')} ORDER BY p2.updated_at DESC,p2.row_id DESC LIMIT 1)
-    WHERE ${uniqueCardMember('c')} AND ${uniqueCardMember('p')}
+    ${publicCardJoin}
+    WHERE ${uniqueOwners}
       AND ${validMemberNameSql(memberDisplayNameSql('p.name', 'p.english_name'))}
       AND (SELECT COUNT(*) FROM users same_uid WHERE same_uid.line_id=u.line_id)=1
       AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND u.line_id IN (l.old_line_id,l.new_line_id)

@@ -37,9 +37,9 @@ const visibleInvites = (alias,referrers='?1',viewer='?2') => `${alias}.referrer_
 
 async function readInviteLeaderboard(db, actor, inviterIds) {
   const {results,success} = await db.prepare(`
-    WITH candidates AS (
+    WITH candidates AS MATERIALIZED (
       SELECT peer AS row_id,avatar_line_id AS line_id,name
-      FROM (${islandVisitorDirectorySql({includeViewer:true})})
+      FROM (${islandVisitorDirectorySql({includeViewer:true,useRankedPublicCards:true})})
     ), aliases AS (
       SELECT c.row_id,c.line_id,
         CASE WHEN l.new_line_id=c.line_id THEN l.old_line_id ELSE l.new_line_id END AS linked_uid

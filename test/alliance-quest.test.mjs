@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { handleAllianceQuest } from '../worker/alliance-quest.mjs';
+import { islandVisitorDirectorySql, islandVisitorDirectoryArgs } from '../worker/member-chat.mjs';
 import { findAdvisorActivities } from '../js/modules/alliance-advisor-events.mjs';
 
 const uid = n => 'U'+n.toString(16).padStart(32,'0');
@@ -182,6 +183,30 @@ test('invite leaderboard counts direct verified invitations and displays only pu
   assert.equal((await (await api(endpoint)).json()).items.some(row=>row.name==='公開邀約者'),false);
   sql.prepare("UPDATE card_contacts SET visibility='private'").run();
   assert.deepEqual(await (await api(endpoint)).json(),{myInviteCount:5,items:[]});
+});
+
+test('set-based leaderboard directory matches the original public and canonical ownership gates',t=>{
+  const {sql,add}=fixture(t);
+  const card=sql.prepare("INSERT INTO card_contacts(row_id,line_id,profile_user_id,owner_user_id,source_type,visibility,archived_at,merged_into_row_id,updated_at,name,english_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+  const put=(id,owner,name,visibility='public',stamp='2026-12-02',extra={})=>card.run(id,extra.lineId||owner,extra.profileId||'',extra.ownerId||'','self_profile',visibility,extra.archive||'',extra.merge||'',stamp,name,'');
+  add(60,'最新私人版本');put('public-60',uid(60),'對外名字');put('private-60',uid(60),'私人名稱','private','2026-12-05');
+  add(61,'私人與空名');put('public-61',uid(61),'合法公開');put('private-61',uid(61),'未命名','private','2026-12-05');
+  add(62,'會員舊身分');add(63,'會員新身分');sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active')").run(uid(62),uid(63));put('old-public-62',uid(62),'舊號公開');
+  add(64,'重複LINE身分');add(65,'身分衝突');sql.prepare("UPDATE users SET line_id=? WHERE row_id='row-65'").run(uid(64));put('duplicate-64',uid(64),'重複帳號');
+  add(66,'拒絕聯繫');sql.prepare('INSERT INTO member_chat_preferences VALUES (?,0)').run('row-66');put('declined-66',uid(66),'拒絕聯繫');
+  add(67,'公開版本已封存');put('archived-67',uid(67),'封存','public','2026-12-06',{archive:'2026-12-06'});
+  add(68,'行聯歸屬衝突');add(69,'另一歸屬');sql.prepare("UPDATE users SET row_id=? WHERE line_id=?").run(uid(68),uid(69));put('ambiguous-68',uid(68),'歧義歸屬');
+  add(70,'非本人卡歸屬');add(71,'實際名片主');put('profile-priority',uid(70),'歸屬採本人名片','public','2026-12-02',{profileId:uid(71)});
+  add(72,'新舊衝突');add(73,'第一個連結');add(74,'第二個連結');sql.prepare("INSERT INTO user_identity_links VALUES (?,?,'active'),(?,?,'active')").run(uid(72),uid(73),uid(72),uid(74));put('conflict-72',uid(72),'未確認公開');
+  put('actor-own',uid(1),'本人公開名稱');put('blocked-peer',uid(6),'不顯示');
+  const actor={memberId:'row-1',ids:[uid(1),uid(11),'row-1'],user:{line_id:uid(1)}};
+  const read=ranked=>sql.prepare('SELECT handle,peer,public_handle,name FROM ('+islandVisitorDirectorySql({includeViewer:true,useRankedPublicCards:ranked})+') ORDER BY peer,handle,public_handle').all(...islandVisitorDirectoryArgs(actor)).map(row=>({...row}));
+  const expected=read(false),actual=read(true);
+  assert.deepEqual(actual,expected);
+  assert.ok(actual.some(x=>x.name==='對外名字'));
+  assert.ok(actual.some(x=>x.name==='舊號公開'));
+  assert.ok(actual.some(x=>x.name==='本人公開名稱'));
+  assert.ok(actual.every(x=>!['歧義歸屬','重複帳號','未確認公開','合法公開','封存','不顯示','拒絕聯繫'].includes(x.name)));
 });
 
 test('advisor event matching needs the requested city, day and topic in Taiwan time', () => {
