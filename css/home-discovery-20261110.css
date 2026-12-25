@@ -21,19 +21,16 @@ body.home-page:not(.business-home-v2-active) #page-home>* {order:50}
 body.home-page:not(.business-home-v2-active) #home-media-container {order:-1}
 body.home-page:not(.business-home-v2-active) #home-promo-carousel {order:0}
 #home-promo-carousel {position:relative;margin:6px max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left))}
-#home-film-play,#home-film-play img {display:block;width:100%;height:auto;padding:0;border:none;border-radius:3% / 10%;background:white}
-#home-film-play:focus-visible,#home-promo-carousel #home-mall-banner:focus-visible {outline:3px solid #006451;outline-offset:-3px}
-/* Keep the yellow storefront target separate from the play area on the supplied cover. */
-#home-promo-carousel #home-mall-banner {position:absolute;left:54%;bottom:0;width:34%;height:29%;min-height:44px;margin:0;background:transparent;box-shadow:none;border:0}
-#home-film-dialog {position:fixed;inset:0;width:min(94vw,840px);max-width:94vw;max-height:96vh;max-height:96dvh;margin:auto;padding:0;border:0;border-radius:18px;background:#fff;color:#073b36;box-shadow:0 14px 54px #00192566}
-#home-film-dialog::backdrop {background:#00151bd9}
-.home-film-bar {display:flex;align-items:center;justify-content:space-between;padding:6px 8px 6px 16px}
-#home-film-close {width:44px;height:44px;border-radius:50%;background:#b92231;color:white;font-size:30px;line-height:1}
-#home-film-dialog video {display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:calc(96vh - 125px);max-height:calc(96dvh - 125px);object-fit:contain;background:#000}
-#home-film-shops {display:block;width:calc(100% - 24px);min-height:44px;margin:10px auto;border-radius:12px;background:#00795f;color:white;font-weight:800}
+#home-film-play {display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:14px;background:#092f31}
+@media(min-width:972px){
+  #home-promo-carousel {width:960px;max-width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 12px);align-self:center}
+}
+.home-film-bar {display:flex;align-items:center;gap:6px;margin-top:5px}
+.home-film-bar button {min-height:44px;font-size:14px;font-weight:800;border-radius:12px}
+#home-film-sound {flex:1;background:#e0f4f0;color:#006450}
+#home-promo-carousel #home-mall-banner {flex:2;width:auto;margin:0;background:linear-gradient(#ffe579,#ffca27);color:#103764;box-shadow:none;border-radius:12px}
 #home-film-error {text-align:center;font-size:14px;padding:4px}
 #home-film-error button {min-height:44px;color:#00644c;text-decoration:underline}
-body:has(#home-film-dialog[open]) {overflow:hidden}
 body.home-page:not(.business-home-v2-active) #home-system-ticker {order:1;margin:6px 6px 0;border:1px solid #ffcf75;border-radius:8px}
 #home-system-ticker>div {padding:3px 10px;gap:8px}
 body.home-page:not(.business-home-v2-active) #home-shop-categories {order:5;margin:9px 0 0;border-radius:0;padding-left:max(7px,env(safe-area-inset-left));padding-right:max(7px,env(safe-area-inset-right))}
@@ -248,11 +245,11 @@ body.home-page:not(.business-home-v2-active) #home-recent-activity #user-activit
     display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;
   }
   #user-activities-list.grid>* {flex:0 0 100%;scroll-snap-align:start}
-  #user-activities-list.grid>:is(.home-public-activity-card,.me-home-card) {flex-basis:max(184px,calc(50% - 4.5px))}
+  #user-activities-list.grid>:is(.home-public-activity-card,.me-home-card) {flex-basis:min(84%,340px)}
 }
 #home-recent-activity #user-activities-list>.col-span-2 {grid-column:1/-1}
 #home-recent-activity :is(.home-public-activity-card,.me-home-card) {position:relative;min-width:0;border:1px solid #d9e3ec;border-radius:15px;box-shadow:0 2px 5px #0b295009}
-body.home-page:not(.business-home-v2-active) #home-recent-activity :is(.home-public-activity-cover,.me-home-card .me-thumbnail) {height:auto;aspect-ratio:2.05;flex-shrink:0}
+body.home-page:not(.business-home-v2-active) #home-recent-activity :is(.home-public-activity-cover,.me-home-card .me-thumbnail) {height:auto;aspect-ratio:4/3;flex-shrink:0}
 #home-recent-activity .home-public-activity-cover {background:#125462}
 #home-recent-activity .home-public-activity-cover span {position:absolute;top:6px;left:7px;z-index:1;border-radius:6px;transform:rotate(-6deg);font-weight:900;font-size:12px;background:#7437af;color:#fff;padding:3px 8px}
 #home-recent-activity .home-public-activity-cover[data-kind*="課程"] span {color:#162e50;background:#ffce27}
