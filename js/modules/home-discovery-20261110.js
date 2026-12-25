@@ -8,6 +8,7 @@
     const sound=document.getElementById('home-film-sound');
     const error=document.getElementById('home-film-error');
     film.dataset.ready='1';
+    film.muted=true;
     let visible=false, inView=false, resume=true;
     function updateSound(){
       sound.textContent=film.muted||film.volume===0?'開啟聲音':'關閉聲音';
@@ -40,7 +41,13 @@
       film.pause();
     }
     function sync(){
-      if(!inView||document.hidden||page.classList.contains('hidden')||!film.getClientRects().length)return suspend();
+      if(page.classList.contains('hidden')){
+        suspend();
+        film.muted=true;
+        updateSound();
+        return;
+      }
+      if(!inView||document.hidden||!film.getClientRects().length)return suspend();
       if(visible)return;
       visible=true;
       updateSound();
@@ -66,7 +73,11 @@
     new MutationObserver(sync).observe(page,{attributes:true,attributeFilter:['class']});
     new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;sync();}).observe(film);
     document.addEventListener('visibilitychange',sync);
-    window.addEventListener('pagehide',suspend);
+    window.addEventListener('pagehide',()=>{
+      suspend();
+      film.muted=true;
+      updateSound();
+    });
     window.addEventListener('pageshow',sync);
   }
   function initHomeInviteLeaderboard(){
