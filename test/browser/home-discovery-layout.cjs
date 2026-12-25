@@ -25,19 +25,20 @@ const {createHash}=require('node:crypto'),staticCache=path.resolve(__dirname,'..
     const ticker=document.getElementById('home-system-ticker');ticker.classList.remove('hidden');
     document.getElementById('home-system-ticker-text').textContent='首頁公告';
     const carousel=document.getElementById('home-promo-carousel').getBoundingClientRect();
-    const announcement=ticker.getBoundingClientRect(),categories=document.getElementById('home-shop-categories').getBoundingClientRect();
-    return {carouselBottom:carousel.bottom,tickerTop:announcement.top,tickerBottom:announcement.bottom,categoriesTop:categories.top};
+    const announcement=ticker.getBoundingClientRect(),shortcuts=document.getElementById('home-primary-shortcuts').getBoundingClientRect();
+    return {carouselBottom:carousel.bottom,tickerTop:announcement.top,tickerBottom:announcement.bottom,shortcutsTop:shortcuts.top};
    });
    assert.ok(tickerOrder.carouselBottom<=tickerOrder.tickerTop,'ticker follows the carousel');
-   assert.ok(tickerOrder.tickerBottom<=tickerOrder.categoriesTop,'categories follow the ticker');
+   assert.ok(tickerOrder.tickerBottom<=tickerOrder.shortcutsTop,'shortcuts follow the ticker');
    const state=await page.evaluate(()=>{
     window.demo=[];window.openStoreShop=(...args)=>window.demo.push(args);window.openPointsWallet=()=>window.demo.push('wallet');
     window.openHomeShopCategory('食');window.openHomeShopCategory('未知');window.userRole='user';window.openHomePointAction();window.userRole='store';window.openHomePointAction();
     const box=id=>document.getElementById(id).getBoundingClientRect();
-    return {width:document.documentElement.scrollWidth,viewport:innerWidth,hero:box('home-mall-banner').top,cats:box('home-shop-categories').top,shortcuts:box('home-primary-shortcuts').top,teaching:document.querySelector('.home-teaching-row').getBoundingClientRect().top,ai:box('home-ai-services').top,footer:getComputedStyle(document.getElementById('home-discovery-bottom')).display,calls:window.demo};
+    return {width:document.documentElement.scrollWidth,viewport:innerWidth,hero:box('home-mall-banner').top,shortcuts:box('home-primary-shortcuts').top,teaching:document.querySelector('.home-teaching-row').getBoundingClientRect().top,hiddenSections:['home-shop-categories','home-ai-services','home-feature-section'].map(id=>({display:getComputedStyle(document.getElementById(id)).display,height:box(id).height})),network:box('home-network-search-entry').top,tasks:box('home-recurring-task-panel').top,footer:getComputedStyle(document.getElementById('home-discovery-bottom')).display,calls:window.demo};
    });
    assert.equal(state.width<=state.viewport,true,'no page horizontal overflow');
-   assert.ok(state.hero<state.shortcuts&&state.shortcuts<state.teaching&&state.teaching<state.cats&&state.cats<state.ai,JSON.stringify(state));
+   assert.ok(state.hero<state.shortcuts&&state.shortcuts<state.teaching&&state.teaching<state.network&&state.network<state.tasks,JSON.stringify(state));
+   assert.ok(state.hiddenSections.every(section=>section.display==='none'&&section.height===0),'the three marked sections take no space');
    assert.equal(state.footer,'flex');assert.equal(state.calls[0][5].initialCategory,'食');assert.equal(state.calls[1][5].initialCategory,'');assert.equal(state.calls[2],'wallet');assert.equal(state.calls[3][3],'cashier');
    const shortcuts=await page.evaluate(html=>{
     const grid=document.querySelector('#home-primary-shortcuts>div'),exchange=document.getElementById('home-exchange-zone-button');
