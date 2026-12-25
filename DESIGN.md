@@ -131,7 +131,7 @@
 | 元件 | 現行數值與行為 |
 | --- | --- |
 | 一般首頁主要捷徑 | `#home-primary-shortcuts` 採滿版方角容器、格距 `6px`，單格圓角 `14px`、最小高 `64px`、內距 `6px 3px`。`600px` 以下單格左右內距為 `0`，文字可換行 |
-| 一般首頁近期活動 | 在「新手教學／AI 推進」下方，寬螢幕三欄，窄螢幕橫向滑動，每張占 84% 寬、上限 340px。縮圖為 4:3，分類與卡片操作至少 `44px` 高。任一活動來源較慢或失敗時保留另一來源的已讀卡片。詳見[近期活動契約](docs/contracts/home-activities-loading.md) |
+| 一般首頁近期活動 | 在「新手教學／AI 推進」下方，所有畫面固定兩欄，依序往下排列。縮圖為 4:3，分類與卡片操作至少 `44px` 高。任一活動來源較慢或失敗時保留另一來源的已讀卡片。詳見[近期活動契約](docs/contracts/home-activities-loading.md) |
 | 商城一般內容頁基礎主題容器 | 最大寬 `none`；內距 `20px max(12px,env(safe-area-inset-left)) calc(105px + env(safe-area-inset-bottom))`；`760px` 起左右內距 `24px`；新版目錄／工作台另依下方滿版規則 |
 | 商城獨立探索目錄 | `.shop-explore-grid` 手機兩欄、格距 `10px`，`359px` 以下格距 `8px`，`700px` 起三欄、格距 `15px` |
 | 商城共用店家／商品清單 | `.shop-discovery-grid` 店家卡圓角 `19px`，`.shop-browse-products` 商品卡圓角 `17px`。在 `.shop-lifestyle` 內格距為 `8px`，`700px` 起依 `minmax(200px,1fr)` 排列欄數 |

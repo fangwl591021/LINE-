@@ -17,7 +17,10 @@ test('home video is inline, requests audio on entry and keeps native controls an
   assert.ok(video.indexOf('moov')>0&&video.indexOf('moov')<video.indexOf('mdat'));
   assert.match(css,/#home-film-play \{[^}]*aspect-ratio:16\/9;object-fit:contain/);
 });
-test('both kinds of activity cards share the enlarged cover treatment',()=>{
+test('both kinds of activity cards share the 4:3 cover and two-column layout',()=>{
   assert.match(css,/\.home-public-activity-cover,\.me-home-card \.me-thumbnail\)[^{]*\{[^}]*aspect-ratio:4\/3/);
-  assert.match(css,/flex-basis:min\(84%,340px\)/);
+  const layout=css.match(/#home-recent-activity #user-activities-list \{([^}]+)\}/)?.[1]||'';
+  assert.match(layout,/grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(css,/#user-activities-list\.grid[^}]*display:flex/);
+  assert.match(css,/#home-platform-status \{grid-column:1\/-1\}/);
 });
