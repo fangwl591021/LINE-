@@ -95,3 +95,17 @@ test('protected thumbnail uses bearer/no-store blob and releases it on departure
   assert.equal(f.calls.length,2);assert.equal(f.calls[1].init.headers.Authorization,'Bearer test-a');assert.equal(f.calls[1].init.redirect,'error');assert.equal(f.cards()[0].children[0].children[0].src,'blob:synthetic');assert.equal(f.cards()[0].children.at(-1).children.at(-1).disabled,true);
   f.listeners.pagehide();assert.ok(f.revoked.includes('blob:synthetic'));assert.equal(f.cards().length,0);
 });
+
+test('platform errors stay outside the mobile rail with member sessions first',async()=>{
+  const f=fixture(),get=f.document.getElementById,status=new Element();
+  f.document.getElementById=id=>id==='home-platform-status'?status:get(id);
+  vm.runInContext("homeActivitiesLoadState_='failed'",f.context);
+  await f.window.loadHomeMemberEvents();
+  assert.match(status.innerHTML,/官方活動載入失敗/);
+  assert.doesNotMatch(f.list.innerHTML,/載入失敗/);
+  assert.equal(f.list.children[0],f.cards()[0]);
+  vm.runInContext("homeActivitiesLoadState_='ready'",f.context);
+  f.window.renderHomeActivities();
+  assert.equal(status.hidden,true);
+  assert.equal(f.cards().length,1);
+});

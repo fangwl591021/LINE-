@@ -12,27 +12,48 @@
     function updateSound(){
       sound.textContent=film.muted||film.volume===0?'開啟聲音':'關閉聲音';
     }
-    function play(){
+    let generation=0, startTimer;
+    async function play(){
+      const current=++generation;
       error.hidden=true;
-      film.play().catch(reason=>{
-        // Keep native controls available if autoplay is blocked by the device.
-        if(reason.name!=='NotAllowedError'&&reason.name!=='AbortError')error.hidden=false;
-      });
+      try{
+        await film.play();
+      }catch(reason){
+        if(current!==generation||!visible||reason.name==='AbortError')return;
+        if(reason.name!=='NotAllowedError'||film.muted){
+          error.hidden=reason.name==='NotAllowedError';
+          return;
+        }
+        // Some WebViews require a tap for audio. Keep the film moving until then.
+        film.muted=true;
+        updateSound();
+        try{await film.play();}
+        catch(e){if(current===generation&&!['AbortError','NotAllowedError'].includes(e.name))error.hidden=false;}
+      }
     }
     function suspend(){
       if(!visible)return;
       visible=false;
-      resume=!film.paused;
+      generation++;
+      clearTimeout(startTimer);
+      resume=!film.hasAttribute('src')||!film.paused;
       film.pause();
     }
     function sync(){
       if(!inView||document.hidden||page.classList.contains('hidden')||!film.getClientRects().length)return suspend();
       if(visible)return;
       visible=true;
-      film.muted=true;
       updateSound();
-      if(!film.hasAttribute('src'))film.src=film.dataset.src;
-      if(resume)play();
+      if(film.hasAttribute('src')){
+        if(resume)play();
+        return;
+      }
+      // Give the two activity requests a head start on mobile connections.
+      startTimer=setTimeout(()=>{
+        if(!visible)return;
+        film.src=film.dataset.src;
+        play();
+      },300);
     }
     sound.addEventListener('click',()=>{
       if(film.volume===0){film.volume=1;film.muted=false;}
