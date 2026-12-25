@@ -100,17 +100,17 @@ const primaryShortcuts = index.indexOf('id="home-primary-shortcuts"');
 const recurringTasks = index.indexOf('id="home-recurring-task-panel"');
 const promoCarousel = index.indexOf('id="home-promo-carousel"');
 if (!(memberStrip >= 0 && memberStrip < primaryShortcuts && primaryShortcuts < promoCarousel && promoCarousel < systemTicker && systemTicker < recurringTasks)) {
-  fail('system ticker must follow the promo carousel and precede recurring tasks');
+  fail('system ticker must follow the video banner and precede recurring tasks');
 }
 const mallBanner = index.indexOf('id="home-mall-banner"');
 if (!(mallBanner > quickActionsEnd && mallBanner < defaultSearchEntry)) {
   fail('mall banner must appear between the eight shortcuts and network search');
 }
 if (!/id="home-mall-banner"[^>]*type="button"[^>]*onclick="window\.openHomeShopCategory\(''\)"/.test(index)) {
-  fail('the entire mall banner must use the existing authenticated storefront entry');
+  fail('the yellow mall button must use the existing authenticated storefront entry');
 }
-if (!index.includes('src="assets/home-discover-shops-20261110.webp" width="1200" height="400"') ||
-    !fs.existsSync(path.join(root, 'assets', 'home-discover-shops-20261110.webp'))) {
+if (!index.includes('src="assets/home-explore-v1.webp" width="1020" height="292"') ||
+    !fs.existsSync(path.join(root, 'assets', 'home-explore-v1.webp'))) {
   fail('mall banner must use the supplied image with reserved dimensions');
 }
 if (defaultSearchEntry < 0 || defaultSearchEntry < quickActionsEnd || defaultSearchEntry > recurringTasks) {

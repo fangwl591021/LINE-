@@ -37,7 +37,7 @@ const {createHash}=require('node:crypto'),staticCache=path.resolve(__dirname,'..
     return {width:document.documentElement.scrollWidth,viewport:innerWidth,hero:box('home-mall-banner').top,cats:box('home-shop-categories').top,shortcuts:box('home-primary-shortcuts').top,teaching:document.querySelector('.home-teaching-row').getBoundingClientRect().top,ai:box('home-ai-services').top,footer:getComputedStyle(document.getElementById('home-discovery-bottom')).display,calls:window.demo};
    });
    assert.equal(state.width<=state.viewport,true,'no page horizontal overflow');
-   assert.ok(state.hero<state.cats&&state.cats<state.shortcuts&&state.shortcuts<state.teaching&&state.teaching<state.ai,JSON.stringify(state));
+   assert.ok(state.hero<state.shortcuts&&state.shortcuts<state.teaching&&state.teaching<state.cats&&state.cats<state.ai,JSON.stringify(state));
    assert.equal(state.footer,'flex');assert.equal(state.calls[0][5].initialCategory,'食');assert.equal(state.calls[1][5].initialCategory,'');assert.equal(state.calls[2],'wallet');assert.equal(state.calls[3][3],'cashier');
    const shortcuts=await page.evaluate(html=>{
     const grid=document.querySelector('#home-primary-shortcuts>div'),exchange=document.getElementById('home-exchange-zone-button');
