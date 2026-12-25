@@ -319,7 +319,7 @@
     }
   });
 </script>
-<link rel="stylesheet" href="css/home-discovery-20261110.css?v=18">
+<link rel="stylesheet" href="css/home-discovery-20261110.css?v=19">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
 <script>
@@ -1475,44 +1475,44 @@
             <button id="home-host-activity" type="button" class="home-activity-catalog" onclick="window.openUnifiedActivityPublishing?.()" hidden>＋ 辦活動</button>
           </div>
         </div>
-        <div class="home-activity-categories grid grid-cols-4 gap-y-8 gap-x-1 mt-6">
-          <button type="button" onclick="window.openHomeActivityCategory?.('activity')" data-home-activity-group="activity" aria-pressed="false" class="home-quick-circle group">
-            <span class="home-quick-icon material-symbols-outlined text-orange-500">groups</span>
-            <span class="home-quick-label !text-[13px]">&#27963;&#21205;</span>
-          </button>
-          <button type="button" onclick="window.openHomeActivityCategory?.('course')" data-home-activity-group="course" aria-pressed="false" class="home-quick-circle group">
-            <span class="home-quick-icon material-symbols-outlined text-pink-500">co_present</span>
-            <span class="home-quick-label !text-[13px]">&#35506;&#31243;</span>
-          </button>
-          <button type="button" onclick="window.openHomeActivityCategory?.('social')" data-home-activity-group="social" aria-pressed="false" class="home-quick-circle group">
-            <span class="home-quick-icon material-symbols-outlined text-sky-500 icon-filled">celebration</span>
-            <span class="home-quick-label !text-[13px]">&#32879;&#35516;</span>
-          </button>
-          <button type="button" onclick="window.openHomeActivityCategory?.('other')" data-home-activity-group="other" aria-pressed="false" class="home-quick-circle group">
-            <span class="home-quick-icon material-symbols-outlined text-violet-600">account_balance</span>
-            <span class="home-quick-label !text-[13px]">&#20854;&#23427;</span>
-          </button>
-        </div>
+        <details class="home-group-picker">
+          <summary>分類</summary>
+          <div class="home-activity-categories grid grid-cols-4 gap-y-8 gap-x-1 mt-6">
+            <button type="button" onclick="window.openHomeActivityCategory?.('activity')" data-home-activity-group="activity" aria-pressed="false" class="home-quick-circle group">
+              <span class="home-quick-icon material-symbols-outlined text-orange-500">groups</span>
+              <span class="home-quick-label !text-[13px]">&#27963;&#21205;</span>
+            </button>
+            <button type="button" onclick="window.openHomeActivityCategory?.('course')" data-home-activity-group="course" aria-pressed="false" class="home-quick-circle group">
+              <span class="home-quick-icon material-symbols-outlined text-pink-500">co_present</span>
+              <span class="home-quick-label !text-[13px]">&#35506;&#31243;</span>
+            </button>
+            <button type="button" onclick="window.openHomeActivityCategory?.('social')" data-home-activity-group="social" aria-pressed="false" class="home-quick-circle group">
+              <span class="home-quick-icon material-symbols-outlined text-sky-500 icon-filled">celebration</span>
+              <span class="home-quick-label !text-[13px]">&#32879;&#35516;</span>
+            </button>
+            <button type="button" onclick="window.openHomeActivityCategory?.('other')" data-home-activity-group="other" aria-pressed="false" class="home-quick-circle group">
+              <span class="home-quick-icon material-symbols-outlined text-violet-600">account_balance</span>
+              <span class="home-quick-label !text-[13px]">&#20854;&#23427;</span>
+            </button>
+          </div>
+        </details>
         <div id="user-activities-list" class="hidden"></div>
       </section>
 
-      <section id="home-promo-carousel" aria-label="首頁精選介紹" aria-roledescription="輪播">
-        <div class="home-promo-frame">
-          <button id="home-mall-banner" class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" aria-label="探索合作店家">
-            <img src="assets/home-discover-shops-20261110.webp" width="1200" height="400" alt="" decoding="async">
-            <span class="home-discovery-hero-copy"><strong>探索<span>好店</span></strong><small>找優質合作店家・用購物金更划算</small><b>⌕ 探索合作店家 ›</b></span>
-          </button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-01.jpg" width="1672" height="941" loading="lazy" decoding="async" alt="購物金的多元應用：購物、美食、運動、學習、專業服務與活動體驗；探索合作店家"></button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-02.jpg" width="1671" height="941" loading="lazy" decoding="async" alt="購物金可用於餐飲、購物、住宿、交通、生活服務與休閒娛樂；探索合作店家"></button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-03.jpg" width="1671" height="941" loading="lazy" decoding="async" alt="購物金的學習、運動、健康與 AI 應用；探索合作店家"></button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-04.jpg" width="1672" height="941" loading="lazy" decoding="async" alt="專業服務與樂齡生活的多元可能；探索合作店家"></button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-05.jpg" width="1672" height="941" loading="lazy" decoding="async" alt="購物金帶動親子、遊戲、展覽、講座、市集與活動體驗；探索合作店家"></button>
-          <button class="home-promo-slide" type="button" onclick="window.openHomeShopCategory('')" hidden><img src="assets/home-promo-peach-20261118-06.jpg" width="1671" height="941" loading="lazy" decoding="async" alt="點數通串聯跨產業、跨區域和跨品牌的合作機會；探索合作店家"></button>
-        </div>
-        <div class="home-promo-controls" aria-label="選擇輪播圖片" hidden>
-          <button type="button" data-promo-index="0" aria-label="第 1 張：探索好店"></button><button type="button" data-promo-index="1" aria-label="第 2 張：購物金多元應用"></button><button type="button" data-promo-index="2" aria-label="第 3 張：生活消費"></button><button type="button" data-promo-index="3" aria-label="第 4 張：學習運動健康"></button><button type="button" data-promo-index="4" aria-label="第 5 張：專業與樂齡"></button><button type="button" data-promo-index="5" aria-label="第 6 張：活動體驗"></button><button type="button" data-promo-index="6" aria-label="第 7 張：跨業合作"></button>
-          <button type="button" data-promo-toggle aria-label="暫停輪播">暫停</button>
-        </div>
+      <section id="home-promo-carousel" aria-label="探索好店短影片">
+        <button id="home-film-play" type="button" aria-label="播放探索好店介紹影片，約 1 分鐘" aria-haspopup="dialog" aria-controls="home-film-dialog">
+          <img src="assets/home-explore-v1.webp" width="1020" height="292" alt="探索好店・短影片專區" fetchpriority="high">
+        </button>
+        <button id="home-mall-banner" type="button" onclick="window.openHomeShopCategory('')" aria-label="點我探索合作店家"></button>
+        <dialog id="home-film-dialog" aria-labelledby="home-film-title">
+          <div class="home-film-bar">
+            <strong id="home-film-title">探索好店</strong>
+            <button type="button" id="home-film-close" aria-label="關閉影片" autofocus>×</button>
+          </div>
+          <video controls playsinline preload="none" width="1280" height="720" data-src="assets/home-explore-v1.mp4" aria-label="點數通功能介紹"></video>
+          <div id="home-film-error" role="status" hidden>影片暫時無法播放。<button type="button">重新載入</button></div>
+          <button type="button" id="home-film-shops">探索合作店家 ›</button>
+        </dialog>
       </section>
 
       <div id="home-system-ticker" class="hidden mx-0 mt-4 overflow-hidden bg-amber-50 border-y border-amber-100"><div class="flex items-center gap-3 px-5 py-3 text-[13px] font-bold text-amber-800"><span class="material-symbols-outlined shrink-0 text-[20px]">campaign</span><div class="min-w-0 flex-1 overflow-hidden"><div id="home-system-ticker-text" class="inline-block whitespace-nowrap pr-8"></div></div></div></div>
@@ -3126,8 +3126,8 @@
     <script src="js/modules/member-event-dm.js?v=2&agendaType=1&dmPicker=1&dmApply=1"></script>
 <script src="js/modules/unified-activity-publishing.js?v=1"></script>
 <script src="js/modules/member-hosted-events.js?v=8&quota=1&hosting=restricted&unified=1&agendaType=2&dmPicker=1&dmApply=1&timeCheck=1&optionalEnd=1&market=4"></script>
-<script src="js/modules/home.js?v=8.27&invite=2&ticker=2&compactActivity=1&unified=1&agendaType=2&profileFold=2&advisorEvents=1"></script>
-<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2"></script>
+<script src="js/modules/home.js?v=8.27&invite=2&ticker=2&compactActivity=1&unified=1&agendaType=2&profileFold=2&advisorEvents=1&film=1"></script>
+<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2&film=1"></script>
 <script src="js/modules/home-point-reels.js?v=3" type="module"></script>
 <script src="js/modules/activity-entry.js?v=2"></script>
 <script src="js/modules/business-networking-lab.js?v=1.9"></script>

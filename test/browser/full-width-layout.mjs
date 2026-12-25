@@ -52,7 +52,7 @@ async function measure(f,view,scenario){
   const {page}=f;await page.setViewportSize({width:scenario.width,height:scenario.height});
   const cdp=await page.context().newCDPSession(page);await cdp.send('Emulation.setSafeAreaInsetsOverride',{insets:scenario.insets});
   await settle(page);
-  const selectors=view==='home'?['#app','#main','#page-home','#home-discovery-header','#home-profile-card','#home-mall-banner','#home-shop-categories','#home-primary-shortcuts','.home-teaching-row','#home-ai-services','#home-feature-section','#home-recent-activity','#home-discovery-bottom']:
+  const selectors=view==='home'?['#app','#main','#page-home','#home-discovery-header','#home-profile-card','#home-film-play','#home-shop-categories','#home-primary-shortcuts','.home-teaching-row','#home-ai-services','#home-feature-section','#home-recent-activity','#home-discovery-bottom']:
     view==='explore'?['#main','#page-store-shop','.store-shop','.shop-toolbar','.shop-content','.shop-explore-view','.shop-explore-wallet','.shop-explore-grid','.shop-bottom-nav']:
     ['#main','#page-store-shop','.store-shop','.shop-toolbar','.shop-content','.merchant-workbench','.mw-primary-actions','.mw-secondary-actions','.mw-tools','.mw-footer-actions','.shop-bottom-nav'];
   const result=await page.evaluate(({selectors,view,insets})=>{
@@ -89,7 +89,10 @@ function validate(result,view,scenario){
   if(result.documentOverflow)failures.push('document horizontal overflow');
   if(result.appOverflow)failures.push('app horizontal overflow');
   const safeContent=view==='explore'?['.shop-explore-wallet','.shop-explore-grid']:view==='merchant'?['.mw-primary-actions','.mw-secondary-actions','.mw-tools','.mw-footer-actions']:[];
-  for(const edge of result.edges){const left=safeContent.includes(edge.selector)?scenario.insets.left:0,right=result.width-(safeContent.includes(edge.selector)?scenario.insets.right:0);if(edge.missing||!edge.visible)failures.push(edge.selector+' missing or hidden');else if(Math.abs(edge.left-left)>1||Math.abs(edge.right-right)>1)failures.push(`${edge.selector} outer edge ${edge.left.toFixed(1)}..${edge.right.toFixed(1)} / ${left}..${right}`);}
+  for(const edge of result.edges){
+    const inset=side=>edge.selector==='#home-film-play'?Math.max(6,scenario.insets[side]):safeContent.includes(edge.selector)?scenario.insets[side]:0;
+    const left=inset('left'),right=result.width-inset('right');
+    if(edge.missing||!edge.visible)failures.push(edge.selector+' missing or hidden');else if(Math.abs(edge.left-left)>1||Math.abs(edge.right-right)>1)failures.push(`${edge.selector} outer edge ${edge.left.toFixed(1)}..${edge.right.toFixed(1)} / ${left}..${right}`);}
   if(result.small.length)failures.push('touch targets below 44px: '+result.small.map(c=>`${c.name} ${c.width.toFixed(1)}x${c.height.toFixed(1)}`).join(', '));
   if(result.bottom.lastBottom>result.bottom.navTop+1)failures.push('last content overlaps fixed bottom navigation');
   if(Math.abs(result.bottom.navBottom-result.bottom.viewportHeight)>1)failures.push('bottom navigation does not meet viewport edge');

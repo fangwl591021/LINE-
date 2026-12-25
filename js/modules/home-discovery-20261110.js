@@ -1,32 +1,45 @@
 (function(){
   'use strict';
   const supported=['食','服務','購','宿','遊','行','製造'];
-  function initHomePromos(){
-    const carousel=document.getElementById('home-promo-carousel');
-    if(!carousel||carousel.dataset.ready==='1')return;
-    const slides=[...carousel.querySelectorAll('.home-promo-slide')];
-    const controls=carousel.querySelector('.home-promo-controls');
-    const dots=[...carousel.querySelectorAll('[data-promo-index]')];
-    const toggle=carousel.querySelector('[data-promo-toggle]');
-    if(slides.length!==7||dots.length!==slides.length||!controls||!toggle)return;
-    carousel.dataset.ready='1';
-    let index=0,timer=null,playing=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const render=()=>{
-      slides.forEach((slide,i)=>{slide.hidden=i!==index;});
-      dots.forEach((dot,i)=>dot.setAttribute('aria-pressed',String(i===index)));
-      toggle.textContent=playing?'暫停':'播放';
-      toggle.setAttribute('aria-label',playing?'暫停輪播':'播放輪播');
-    };
-    const restart=()=>{
-      clearInterval(timer);timer=null;
-      if(playing)timer=setInterval(()=>{
-        if(document.hidden||document.getElementById('page-home')?.classList.contains('hidden'))return;
-        index=(index+1)%slides.length;render();
-      },3000);
-    };
-    dots.forEach((dot,i)=>dot.addEventListener('click',()=>{index=i;render();restart();}));
-    toggle.addEventListener('click',()=>{playing=!playing;render();restart();});
-    controls.hidden=false;render();restart();
+  function initHomeFilm(){
+    const play=document.getElementById('home-film-play');
+    const dialog=document.getElementById('home-film-dialog');
+    if(!play||!dialog||play.dataset.ready)return;
+    const film=dialog.querySelector('video');
+    const error=dialog.querySelector('#home-film-error');
+    play.dataset.ready='1';
+    function start(){
+      error.hidden=true;
+      film.src=film.dataset.src;
+      film.play().catch(reason=>{
+        // A browser may require a second tap on its own play control.
+        if(dialog.open && !['AbortError','NotAllowedError'].includes(reason.name))error.hidden=false;
+      });
+    }
+    function stop(){
+      if(!film.hasAttribute('src'))return;
+      film.pause();
+      film.removeAttribute('src');
+      film.load();
+    }
+    function close(){
+      stop();
+      if(dialog.open)dialog.close();
+    }
+    play.addEventListener('click',()=>{
+      if(!dialog.open)dialog.showModal();
+      start();
+    });
+    film.addEventListener('error',()=>{if(dialog.open&&film.error)error.hidden=false;});
+    error.querySelector('button').addEventListener('click',start);
+    dialog.querySelector('#home-film-close').addEventListener('click',close);
+    dialog.querySelector('#home-film-shops').addEventListener('click',()=>{
+      close();
+      window.openHomeShopCategory('');
+    });
+    dialog.addEventListener('close',()=>{if(!dialog.open)stop();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open)film.pause();});
+    window.addEventListener('pagehide',close);
   }
   function initHomeInviteLeaderboard(){
     const panel=document.getElementById('home-invite-leaderboard');
@@ -60,7 +73,14 @@
   }
 
   function initHomeDiscovery(){
-    initHomePromos();
+    initHomeFilm();
+    const picker=document.querySelector?.('#home-recent-activity .home-group-picker');
+    if(picker){
+      document.addEventListener('click',event=>{
+        if(picker.open&&(!picker.contains(event.target)||event.target.closest('[data-home-activity-group]')))picker.open=false;
+      });
+      picker.addEventListener('keydown',event=>{if(event.key==='Escape')picker.open=false;});
+    }
     initHomeInviteLeaderboard();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initHomeDiscovery,{once:true});
