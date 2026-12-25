@@ -2189,7 +2189,14 @@ const HomeModule = (function() {
                     </div>
                 </div>`;
         }).join('');
-        if (homeActivitiesLoadState_ !== 'ready') list.insertAdjacentHTML('beforeend', `<div class="col-span-2">${homeActivityLoadMarkup_(homeActivitiesLoadState_ === 'failed')}</div>`);
+        const status = document.getElementById('home-platform-status');
+        const notice = homeActivitiesLoadState_ === 'ready' ? '' : homeActivityLoadMarkup_(homeActivitiesLoadState_ === 'failed');
+        if (status) {
+            status.hidden = !notice;
+            status.innerHTML = notice;
+        } else if (notice) {
+            list.insertAdjacentHTML('beforeend', '<div class="col-span-2">' + notice + '</div>');
+        }
         const memberCount = window.renderHomeMemberEvents?.(list, window.homeActivityFilter, homeActivityBrowseGroup ? matchesHomeActivityGroup : null) || 0;
         if (!activeActs.length && !memberCount && homeActivitiesLoadState_ === 'ready') {
             list.className = 'space-y-4';
@@ -2208,7 +2215,16 @@ const HomeModule = (function() {
 
     async function fetchActivitiesByFallback_(actions, payload, acceptEmpty = false) {
         for (const action of actions) {
-            const res = await window.fetchAPI(action, payload || {}, true);
+            let res = await window.fetchAPI(action, payload || {}, true);
+            if (acceptEmpty && action === 'getPublicActivities' && !res?.authRelogin &&
+                /逾時|無法連線|暫時無法|Failed to fetch|NetworkError/i.test(res?.error || '')) {
+                // Retry the member-scoped endpoint once, never broaden a timed-out request.
+                const request = homeActivitiesRequest_;
+                await new Promise(resolve => setTimeout(resolve, 600));
+                if (!request || request !== homeActivitiesRequest_ || request.scope !== homeActivitiesScope_()) return [];
+                res = await window.fetchAPI(action, payload || {}, true);
+                if (res?.error || res?.success === false) throw new Error('平台活動連線失敗');
+            }
             if (acceptEmpty && (res?.success === false || res?.error)) {
                 if (res.authRelogin) throw new Error('請重新登入後載入活動');
                 continue;
@@ -2347,8 +2363,8 @@ const HomeModule = (function() {
     }
     function homeActivityLoadMarkup_(failed) {
         return failed
-            ? '<div class="text-center py-6 text-sm"><p role="status">活動載入失敗，請重試</p><button type="button" onclick="window.loadUserActivities()" class="mt-3 rounded-xl border border-emerald-200 bg-white px-5 py-2 text-emerald-700">重新載入活動</button></div>'
-            : '<p role="status" class="text-center text-slate-500 py-6 text-sm">活動載入中…</p>';
+            ? '<div class="flex flex-wrap items-center justify-center gap-2 text-sm"><p role="status">平台活動載入失敗，請重試</p><button type="button" onclick="window.loadUserActivities({platformOnly:true})" class="min-h-11 rounded-xl border border-emerald-200 bg-white px-4 text-emerald-700">重新載入活動</button></div>'
+            : '<p role="status" class="text-center text-slate-500 py-2 text-sm">平台活動載入中…</p>';
     }
     function renderHomeActivityLoadState_(failed = false) {
         homeActivitiesLoadState_ = failed ? 'failed' : 'loading';
@@ -2359,8 +2375,8 @@ const HomeModule = (function() {
         list.className = 'space-y-4';
         list.innerHTML = homeActivityLoadMarkup_(failed);
     }
-    window.loadUserActivities = async function({openInitial = true} = {}) {
-        void window.loadHomeMemberEvents?.();
+    window.loadUserActivities = async function({openInitial = true, platformOnly = false} = {}) {
+        if (!platformOnly) void window.loadHomeMemberEvents?.();
         const scope = homeActivitiesScope_();
         if (homeActivitiesRequest_?.scope === scope) return homeActivitiesRequest_.promise;
         if (typeof window.refreshHomeProfileCard === 'function') window.refreshHomeProfileCard();
@@ -2380,7 +2396,10 @@ const HomeModule = (function() {
             homeActivitiesRenderedScope_ = scope;
             homeActivitiesLoadState_ = 'ready';
             window.renderHomeActivities();
-            if (openInitial) window.openActivityFromUrlParam();
+            if (openInitial) {
+                try { window.openActivityFromUrlParam(); }
+                catch { window.showToast?.('活動連結無法開啟，請從列表點選詳情', true); }
+            }
             return window.allActivities;
         } catch (e) {
             if (homeActivitiesRequest_ !== request || homeActivitiesScope_() !== scope) return [];

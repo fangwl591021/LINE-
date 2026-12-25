@@ -80,3 +80,20 @@ test('registration history keeps its prior fallback behavior when empty acceptan
   const result=await vm.runInContext("fetchActivitiesByFallback_(['current','old'],{})",f.context);
   assert.equal(result[0].rowId,'registration');assert.deepEqual(calls,['current','old']);
 });
+
+test('transient platform timeout retries only once and never reloads members on platform retry',async()=>{
+  for(const changesAccount of [true,false]){
+    const calls=[],f=fixture(async action=>{
+      calls.push(action);
+      return calls.length===1?{success:false,error:'系統連線逾時'}:[{activityId:'one'}];
+    });
+    let memberReads=0;f.window.loadHomeMemberEvents=()=>{memberReads++;};
+    const pending=f.window.loadUserActivities({platformOnly:true});
+    await settle();
+    if(changesAccount)f.setToken('changed');
+    [...f.timers.values()].find(v=>v.delay===600).fn();await pending;
+    assert.deepEqual(calls,Array(changesAccount?1:2).fill('getPublicActivities'));
+    assert.equal(memberReads,0);
+    assert.equal(f.window.allActivities.length,changesAccount?0:1);
+  }
+});
