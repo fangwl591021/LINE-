@@ -17,8 +17,8 @@ if (panelIndex < 0 || aiIndex < 0) {
   fail('recurring tasks and AI services must remain available');
 }
 const layout = fs.readFileSync(path.join(root, 'css', 'home-discovery-20261110.css'), 'utf8');
-if (!layout.includes('#home-ai-services {order:6}') || !layout.includes('#page-home>* {order:50}')) {
-  fail('home displays AI services first and retains the recurring task panel below');
+if (!layout.includes('#page-home>* {order:50}') || !layout.includes('#page-home>:is(#home-shop-categories,#home-ai-services,#home-feature-section) {display:none!important}')) {
+  fail('default home hides the selected sections and retains recurring tasks');
 }
 
 for (const id of [

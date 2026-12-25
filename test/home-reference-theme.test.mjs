@@ -24,6 +24,7 @@ test('the home palette keeps its readable controls and the empty-switch line box
   assert.match(rule('#home-profile-card'), /display:\s*flex;/);
   assert.match(rule('#home-profile-card'), /flex-direction:\s*column;/);
   assert.match(rule('#home-primary-shortcuts'), /margin-top:\s*6px;/);
+  assert.ok(discoveryCss.includes('body.home-page:not(.business-home-v2-active) #page-home>:is(#home-shop-categories,#home-ai-services,#home-feature-section) {display:none!important}'),'the three selected sections are hidden only on default home');
   assert.match(rule('#home-primary-shortcuts'), /padding:\s*6px;/);
   assert.match(rule('#home-primary-shortcuts > .grid'), /gap:\s*6px;/);
   assert.match(rule('#home-mall-banner'), /margin:\s*8px 0 0;/);

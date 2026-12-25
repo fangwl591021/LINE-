@@ -39,6 +39,7 @@ body.home-page:not(.business-home-v2-active) #page-home>.home-teaching-row,
 body.home-page:not(.business-home-v2-active) #home-recent-activity {order:2}
 body.home-page:not(.business-home-v2-active) #home-ai-services {order:6}
 body.home-page:not(.business-home-v2-active) #home-feature-section {order:7}
+body.home-page:not(.business-home-v2-active) #page-home>:is(#home-shop-categories,#home-ai-services,#home-feature-section) {display:none!important}
 #home-invite-leaderboard li {border-color:#e5eee8}
 #home-invite-leaderboard .invite-leaderboard-personal {background:#eff8f3}
 #home-invite-leaderboard .invite-leaderboard-action {background:#f3f9f6;border-color:#b7d4c9}
