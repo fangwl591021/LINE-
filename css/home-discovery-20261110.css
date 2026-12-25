@@ -238,15 +238,9 @@ body.home-page:not(.business-home-v2-active) #home-recent-activity .home-activit
 }
 body.home-page:not(.business-home-v2-active) #home-recent-activity #user-activities-list {
   grid-column:1/-1;min-width:0;margin-top:0;gap:9px;scroll-margin-bottom:110px;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-columns:repeat(2,minmax(0,1fr));
 }
-@media(max-width:649px){
-  body.home-page:not(.business-home-v2-active) #home-recent-activity #user-activities-list.grid {
-    display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;
-  }
-  #user-activities-list.grid>* {flex:0 0 100%;scroll-snap-align:start}
-  #user-activities-list.grid>:is(.home-public-activity-card,.me-home-card) {flex-basis:min(84%,340px)}
-}
+#home-recent-activity #home-platform-status {grid-column:1/-1}
 #home-recent-activity #user-activities-list>.col-span-2 {grid-column:1/-1}
 #home-recent-activity :is(.home-public-activity-card,.me-home-card) {position:relative;min-width:0;border:1px solid #d9e3ec;border-radius:15px;box-shadow:0 2px 5px #0b295009}
 body.home-page:not(.business-home-v2-active) #home-recent-activity :is(.home-public-activity-cover,.me-home-card .me-thumbnail) {height:auto;aspect-ratio:4/3;flex-shrink:0}
@@ -276,6 +270,10 @@ body.home-page:not(.business-home-v2-active) #home-recent-activity :is(.home-pub
 #home-recent-activity .me-home-fee::before {content:'paid';color:#ad6900}
 #home-recent-activity :is(.home-public-activity-actions,.me-home-actions) button {font-size:clamp(12px,1.45vw,16px);border-radius:10px;padding-inline:0;white-space:nowrap}
 #home-recent-activity .home-public-activity-actions .material-symbols-outlined {display:none}
+@media(max-width:359px) {
+  #home-recent-activity :is(.home-public-activity-info,.me-home-actions) {padding-inline:4px}
+  body.home-page:not(.business-home-v2-active) #home-recent-activity :is(.home-public-activity-actions,.me-home-actions) {gap:2px}
+}
 body.home-page:not(.business-home-v2-active) #home-invite-leaderboard {order:3;margin-top:5px;padding:9px 12px}
 #home-invite-leaderboard .invite-leaderboard-personal {border:1px solid #b6efda;border-radius:12px;padding:7px 14px}
 body.home-page:not(.business-home-v2-active) #home-industry-benefits {order:4;margin:7px 10px}
