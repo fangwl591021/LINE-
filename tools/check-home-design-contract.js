@@ -107,10 +107,10 @@ if (!(mallBanner > quickActionsEnd && mallBanner < defaultSearchEntry)) {
   fail('mall banner must appear between the eight shortcuts and network search');
 }
 if (!/id="home-mall-banner"[^>]*type="button"[^>]*onclick="window\.openHomeShopCategory\(''\)"/.test(index)) {
-  fail('the yellow mall button must use the existing authenticated storefront entry');
+  fail('the mall button must use the existing authenticated storefront entry');
 }
-if (!index.includes('src="assets/home-explore-v1.webp" width="1020" height="292"') ||
-    !fs.existsSync(path.join(root, 'assets', 'home-explore-v1.webp'))) {
+if (!index.includes('poster="assets/home-explore-16x9.webp" data-src="assets/home-explore-v1.mp4"') ||
+    !fs.existsSync(path.join(root, 'assets', 'home-explore-16x9.webp'))) {
   fail('mall banner must use the supplied image with reserved dimensions');
 }
 if (defaultSearchEntry < 0 || defaultSearchEntry < quickActionsEnd || defaultSearchEntry > recurringTasks) {

@@ -55,7 +55,7 @@ test('full-width home overrides the shared frame without changing the opt-in V2 
   assert.match(rule('.home-discovery-brand small'), /white-space:\s*normal/);
   assert.match(rule('#home-primary-shortcuts'), /padding:\s*7px/);
   assert.match(rule('.home-lower-panel'), /padding:\s*12px/);
-  assert.match(discoveryCss, /#home-film-play img \{display:block;width:100%;height:auto/);
+  assert.match(discoveryCss, /#home-film-play \{display:block;width:100%;height:auto/);
   for (const selector of ['.home-discovery-header', '#home-profile-card>.grid', '#home-discovery-bottom']) {
     assert.match(rule(selector), /env\(safe-area-inset-left\)/);
     assert.match(rule(selector), /env\(safe-area-inset-right\)/);
@@ -138,7 +138,7 @@ test('theme assets are local files and the existing mall banner remains a genuin
   assert.doesNotMatch(svg, /<script\b|<foreignObject\b|(?:href|src)="https?:/i);
   const banner = html.match(/<button\b[^>]*id="home-mall-banner"[\s\S]*?<\/button>/)?.[0] || '';
   assert.match(banner, /onclick="window\.openHomeShopCategory\(''\)"/);
-  assert.match(html, /id="home-film-play"[^>]*>[\s\S]*?assets\/home-explore-v1\.webp" width="1020" height="292"/);
+  assert.match(html, /id="home-film-play"[^>]*poster="assets\/home-explore-16x9\.webp"/);
 });
 
 test('network search remains the existing three-scope form with accessible focus', () => {

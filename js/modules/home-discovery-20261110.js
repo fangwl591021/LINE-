@@ -2,44 +2,51 @@
   'use strict';
   const supported=['食','服務','購','宿','遊','行','製造'];
   function initHomeFilm(){
-    const play=document.getElementById('home-film-play');
-    const dialog=document.getElementById('home-film-dialog');
-    if(!play||!dialog||play.dataset.ready)return;
-    const film=dialog.querySelector('video');
-    const error=dialog.querySelector('#home-film-error');
-    play.dataset.ready='1';
-    function start(){
+    const film=document.getElementById('home-film-play');
+    const page=document.getElementById('page-home');
+    if(!film||!page||film.dataset.ready)return;
+    const sound=document.getElementById('home-film-sound');
+    const error=document.getElementById('home-film-error');
+    film.dataset.ready='1';
+    let visible=false, inView=false, resume=true;
+    function updateSound(){
+      sound.textContent=film.muted||film.volume===0?'開啟聲音':'關閉聲音';
+    }
+    function play(){
       error.hidden=true;
-      film.src=film.dataset.src;
       film.play().catch(reason=>{
-        // A browser may require a second tap on its own play control.
-        if(dialog.open && !['AbortError','NotAllowedError'].includes(reason.name))error.hidden=false;
+        // Keep native controls available if autoplay is blocked by the device.
+        if(reason.name!=='NotAllowedError'&&reason.name!=='AbortError')error.hidden=false;
       });
     }
-    function stop(){
-      if(!film.hasAttribute('src'))return;
+    function suspend(){
+      if(!visible)return;
+      visible=false;
+      resume=!film.paused;
       film.pause();
-      film.removeAttribute('src');
-      film.load();
     }
-    function close(){
-      stop();
-      if(dialog.open)dialog.close();
+    function sync(){
+      if(!inView||document.hidden||page.classList.contains('hidden')||!film.getClientRects().length)return suspend();
+      if(visible)return;
+      visible=true;
+      film.muted=true;
+      updateSound();
+      if(!film.hasAttribute('src'))film.src=film.dataset.src;
+      if(resume)play();
     }
-    play.addEventListener('click',()=>{
-      if(!dialog.open)dialog.showModal();
-      start();
+    sound.addEventListener('click',()=>{
+      if(film.volume===0){film.volume=1;film.muted=false;}
+      else film.muted=!film.muted;
+      if(!film.muted&&film.paused)play();
     });
-    film.addEventListener('error',()=>{if(dialog.open&&film.error)error.hidden=false;});
-    error.querySelector('button').addEventListener('click',start);
-    dialog.querySelector('#home-film-close').addEventListener('click',close);
-    dialog.querySelector('#home-film-shops').addEventListener('click',()=>{
-      close();
-      window.openHomeShopCategory('');
-    });
-    dialog.addEventListener('close',()=>{if(!dialog.open)stop();});
-    document.addEventListener('visibilitychange',()=>{if(document.hidden&&dialog.open)film.pause();});
-    window.addEventListener('pagehide',close);
+    film.addEventListener('volumechange',updateSound);
+    film.addEventListener('error',()=>{error.hidden=false;});
+    error.querySelector('button').addEventListener('click',()=>{film.load();play();});
+    new MutationObserver(sync).observe(page,{attributes:true,attributeFilter:['class']});
+    new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;sync();}).observe(film);
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('pagehide',suspend);
+    window.addEventListener('pageshow',sync);
   }
   function initHomeInviteLeaderboard(){
     const panel=document.getElementById('home-invite-leaderboard');

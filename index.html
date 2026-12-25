@@ -319,7 +319,7 @@
     }
   });
 </script>
-<link rel="stylesheet" href="css/home-discovery-20261110.css?v=19">
+<link rel="stylesheet" href="css/home-discovery-20261110.css?v=20">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
 <script>
@@ -1500,19 +1500,13 @@
       </section>
 
       <section id="home-promo-carousel" aria-label="探索好店短影片">
-        <button id="home-film-play" type="button" aria-label="播放探索好店介紹影片，約 1 分鐘" aria-haspopup="dialog" aria-controls="home-film-dialog">
-          <img src="assets/home-explore-v1.webp" width="1020" height="292" alt="探索好店・短影片專區" fetchpriority="high">
-        </button>
-        <button id="home-mall-banner" type="button" onclick="window.openHomeShopCategory('')" aria-label="點我探索合作店家"></button>
-        <dialog id="home-film-dialog" aria-labelledby="home-film-title">
-          <div class="home-film-bar">
-            <strong id="home-film-title">探索好店</strong>
-            <button type="button" id="home-film-close" aria-label="關閉影片" autofocus>×</button>
-          </div>
-          <video controls playsinline preload="none" width="1280" height="720" data-src="assets/home-explore-v1.mp4" aria-label="點數通功能介紹"></video>
-          <div id="home-film-error" role="status" hidden>影片暫時無法播放。<button type="button">重新載入</button></div>
-          <button type="button" id="home-film-shops">探索合作店家 ›</button>
-        </dialog>
+        <video id="home-film-play" width="1280" height="720" muted autoplay loop playsinline controls preload="none"
+               poster="assets/home-explore-16x9.webp" data-src="assets/home-explore-v1.mp4" aria-label="點數通功能介紹"></video>
+        <div class="home-film-bar">
+          <button id="home-film-sound" type="button">開啟聲音</button>
+          <button id="home-mall-banner" type="button" onclick="window.openHomeShopCategory('')">探索好店 ›</button>
+        </div>
+        <div id="home-film-error" role="status" hidden>影片暫時無法播放。<button type="button">重新載入</button></div>
       </section>
 
       <div id="home-system-ticker" class="hidden mx-0 mt-4 overflow-hidden bg-amber-50 border-y border-amber-100"><div class="flex items-center gap-3 px-5 py-3 text-[13px] font-bold text-amber-800"><span class="material-symbols-outlined shrink-0 text-[20px]">campaign</span><div class="min-w-0 flex-1 overflow-hidden"><div id="home-system-ticker-text" class="inline-block whitespace-nowrap pr-8"></div></div></div></div>
@@ -3127,7 +3121,7 @@
 <script src="js/modules/unified-activity-publishing.js?v=1"></script>
 <script src="js/modules/member-hosted-events.js?v=8&quota=1&hosting=restricted&unified=1&agendaType=2&dmPicker=1&dmApply=1&timeCheck=1&optionalEnd=1&market=4"></script>
 <script src="js/modules/home.js?v=8.27&invite=2&ticker=2&compactActivity=1&unified=1&agendaType=2&profileFold=2&advisorEvents=1&film=1"></script>
-<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2&film=1"></script>
+<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2&film=2"></script>
 <script src="js/modules/home-point-reels.js?v=3" type="module"></script>
 <script src="js/modules/activity-entry.js?v=2"></script>
 <script src="js/modules/business-networking-lab.js?v=1.9"></script>
