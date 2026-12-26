@@ -3,6 +3,7 @@ import { hydrateMemberAvatars, lineAvatarUrl } from './member-chat-avatar.mjs';
 import { exchangeInteractionError } from './island-interaction-access.mjs';
 import { validMemberNameSql } from './member-display-name.mjs';
 import { CardLinks } from './card-links.mjs';
+import { publicExchangeMedia, verifyExchangeMedia } from './exchange-zone-media.mjs';
 
 const MAX_POSTS = 50;
 const PUBLISH_COST = 10;
@@ -165,7 +166,7 @@ export function publicCard(row) {
   };
 }
 
-function publicPost(row, detail = false, actor = null) {
+function publicPost(row, detail = false, actor = null, env = {}, wall = false) {
   const body = text(row?.body, 2000);
   const cardAvailable = Number(row?.card_available) === 1;
   const post = {
@@ -185,6 +186,8 @@ function publicPost(row, detail = false, actor = null) {
     likedByMe: row?.likedByMe === true
   };
 
+  post.media = publicExchangeMedia(row?.media_json, env, post.canEdit);
+  if (wall) post.body = body;
   if (detail) {
     post.body = body;
     post.card = publicCard(row);
@@ -195,7 +198,7 @@ function publicPost(row, detail = false, actor = null) {
 function selectColumns() {
   return `
     SELECT
-      p.post_handle, p.title, p.body, p.contact_tags_json,
+      p.post_handle, p.title, p.body, p.contact_tags_json, p.media_json,
       p.author_user_id, p.card_row_id, p.published_at, p.created_at, p.status
     FROM exchange_zone_posts p
   `;
@@ -489,7 +492,7 @@ export const ExchangeZoneModule = {
     } catch (error) {
       console.warn('Exchange zone like hydration skipped:', String(error?.message || error).slice(0, 240));
     }
-    const posts = likeHydrated.map((row) => publicPost(row, false, actor)).filter((post) => post.postHandle);
+    const posts = likeHydrated.map((row) => publicPost(row, false, actor, env, payload?.wall === true)).filter((post) => post.postHandle);
     return { success: true, access, posts, count: posts.length };
   },
 
@@ -534,7 +537,7 @@ export const ExchangeZoneModule = {
       }
     }
     return hydrated
-      ? { success: true, access, post: publicPost(hydrated, true, actor) }
+      ? { success: true, access, post: publicPost(hydrated, true, actor, env) }
       : { success: false, error: '找不到這則交流內容' };
   },
 
@@ -547,7 +550,7 @@ export const ExchangeZoneModule = {
       const userId = text(actor?.userId, 180);
       const postHandle = text(payload?.postHandle, 120);
       if (!userId || !postHandle || typeof payload.hidden !== 'boolean'
-        || payload.toggleLike || payload.coupon !== undefined || payload.title !== undefined || payload.body !== undefined) {
+        || payload.toggleLike || payload.coupon !== undefined || payload.title !== undefined || payload.body !== undefined || payload.media !== undefined) {
         return { success: false, error: '貼文顯示設定不正確，請重新登入後再試', code: 'EXCHANGE_VISIBILITY_INVALID' };
       }
       try {
@@ -590,6 +593,10 @@ export const ExchangeZoneModule = {
     const interactionError = await exchangeInteractionError(env.ACTMASTER_DB, actor?.userId);
     if (interactionError) return interactionError;
 
+    let media;
+    try { media = await verifyExchangeMedia(payload?.media, env, authorUserId); }
+    catch (error) { return { success: false, error: error.status ? error.message : '媒體確認失敗，請稍後重試', code: 'EXCHANGE_MEDIA_INVALID' }; }
+
     const review = await reviewPost(input, reviewer);
     if (!review.success) return review;
 
@@ -598,20 +605,22 @@ export const ExchangeZoneModule = {
       SET title = ?1,
           body = ?2,
           contact_tags_json = ?3,
+          media_json = COALESCE(?5, media_json),
           card_row_id = CASE WHEN ?4 = 1 THEN COALESCE((
             SELECT c.row_id FROM card_contacts c
             WHERE LOWER(COALESCE(c.source_type, '')) = 'self_profile'
               AND LOWER(COALESCE(c.visibility, '')) = 'public'
-              AND (c.line_id = ?5 OR c.owner_user_id = ?5 OR c.profile_user_id = ?5)
+              AND (c.line_id = ?6 OR c.owner_user_id = ?6 OR c.profile_user_id = ?6)
             ORDER BY c.updated_at DESC, c.row_id DESC LIMIT 1
           ), '') ELSE '' END,
           updated_at = CURRENT_TIMESTAMP
-      WHERE post_handle = ?6 AND author_user_id = ?5 AND status = 'published'
+      WHERE post_handle = ?7 AND author_user_id = ?6 AND status = 'published'
     `).bind(
       input.title,
       input.body,
       JSON.stringify(input.contactTags),
       input.attachMyCard ? 1 : 0,
+      media === undefined ? null : JSON.stringify(media),
       authorUserId,
       postHandle
     ).run();
@@ -642,6 +651,10 @@ export const ExchangeZoneModule = {
     const interactionError = await exchangeInteractionError(env.ACTMASTER_DB, actor?.userId);
     if (interactionError) return interactionError;
 
+    let media;
+    try { media = await verifyExchangeMedia(payload?.media, env, authorUserId); }
+    catch (error) { return { success: false, error: error.status ? error.message : '媒體確認失敗，請稍後重試', code: 'EXCHANGE_MEDIA_INVALID' }; }
+
     const review = await reviewPost(input, reviewer);
     if (!review.success) return review;
 
@@ -665,7 +678,7 @@ export const ExchangeZoneModule = {
       await env.ACTMASTER_DB.prepare(`
         INSERT INTO exchange_zone_posts
           (post_handle, author_user_id, title, body, contact_tags_json, card_row_id, status,
-           expires_at, point_cost, publish_operation_id, published_at)
+           expires_at, point_cost, publish_operation_id, published_at, media_json)
         VALUES (
           ?1, ?2, ?3, ?4, ?5,
           CASE WHEN ?6 = 1 THEN COALESCE((
@@ -675,7 +688,7 @@ export const ExchangeZoneModule = {
               AND (c.line_id = ?2 OR c.owner_user_id = ?2 OR c.profile_user_id = ?2)
             ORDER BY c.updated_at DESC, c.row_id DESC LIMIT 1
           ), '') ELSE '' END,
-          'draft', ?7, ?8, ?9, ''
+          'draft', ?7, ?8, ?9, '', ?10
         )
       `).bind(
         postHandle,
@@ -686,7 +699,8 @@ export const ExchangeZoneModule = {
         input.attachMyCard ? 1 : 0,
         expiresAt,
         PUBLISH_COST,
-        operationId
+        operationId,
+        JSON.stringify(media || [])
       ).run();
 
       const wallet = await points.balance(authorUserId);

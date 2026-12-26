@@ -130,6 +130,7 @@ const fullChecks = [
   'test/activity-signup-context.test.mjs',
   'test/admin-entry.test.mjs',
   'test/exchange-zone-visibility.test.mjs',
+  'test/exchange-zone-media.test.mjs',
   'test/member-chat.test.mjs',
   'test/member-chat-ui.test.mjs',
   'test/business-richman.test.mjs',

@@ -8,7 +8,7 @@ function fixture(t) {
   t.after(() => sql.close());
   sql.exec(`CREATE TABLE users(row_id TEXT PRIMARY KEY,line_id TEXT,name TEXT);
     CREATE TABLE exchange_zone_posts(post_id INTEGER PRIMARY KEY,post_handle TEXT,author_user_id TEXT,
-      card_row_id TEXT DEFAULT '',title TEXT DEFAULT '交流內容',body TEXT DEFAULT '公開介紹',contact_tags_json TEXT DEFAULT '[]',
+      card_row_id TEXT DEFAULT '',title TEXT DEFAULT '交流內容',body TEXT DEFAULT '公開介紹',contact_tags_json TEXT DEFAULT '[]',media_json TEXT DEFAULT '[]',
       published_at TEXT,created_at TEXT,status TEXT DEFAULT 'published');`);
   const queries = [];
   function prepare(query, args = []) {

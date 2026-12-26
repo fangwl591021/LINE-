@@ -31,7 +31,7 @@ try {
         chatReads.push(path);
         const endpoint = path.slice('/v1/member-chat/'.length);
         if (endpoint === 'me' && failMe) { failMe = false; await route.fulfill({ status: 503, json: { success: false, error: '合成登入讀取失敗，請重試' } }); return; }
-        if (endpoint === 'threads' && route.request().method() === 'POST' && contactBlocked) { await route.fulfill({ status: 403, json: { success: false, error: '對方目前未開放聯絡' } }); return; }
+        if ((endpoint === 'threads' && route.request().method() === 'POST' || endpoint.startsWith('members/') && endpoint.endsWith('/line-contact')) && contactBlocked) { await route.fulfill({ status: 403, json: { success: false, error: '對方目前未開放聯絡' } }); return; }
         if (endpoint.endsWith('/card') && !publicCardLinks.length) { await route.fulfill({ status: 404, json: { success: false, error: '對方目前沒有可查看的公開名片' } }); return; }
         if (endpoint.endsWith('/messages') && route.request().method() === 'POST') { await route.fulfill({ status: 503, json: { success: false, error: '合成傳送逾時，請重試' } }); return; }
         if (endpoint === 'members' && delayMembers) { delayMembers = false; await new Promise(resolve => { releaseMembers = resolve; }); }
@@ -40,11 +40,11 @@ try {
           : endpoint === 'threads' && route.request().method() === 'POST' ? { id: '00000000-0000-4000-8000-000000000001' }
           : endpoint === 'threads' && showThreads ? { items: ['合作交流', '活動討論', '商品詢問', '設計提案', '近況分享'].map((name, i) => ({ id: '00000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'), name: '合成' + name, preview: '您好！我們可以再聊聊合作細節。', createdAt: '2026-09-25 03:00:00', unread: i === 0 ? 2 : 0 })), next: '' }
           : endpoint.endsWith('/messages') ? { items: [], more: false, peer: { name: peerName }, blocked: false, blockedByMe: false, lastRead: 0 }
-          : endpoint === 'line-contact' || endpoint.endsWith('/line-contact') ? { lineContact: savedLine }
+          : endpoint === 'line-contact' || endpoint.endsWith('/line-contact') ? { lineContact: savedLine || (endpoint.startsWith('members/') ? publicCardLinks.find(button => button.url.startsWith('https://lin.ee/'))?.url || '' : '') }
           : endpoint.endsWith('/card') ? { card: { buttons: publicCardLinks } } : { items: [], next: '' };
         await route.fulfill({ json: { success: true, ...payload } }); return;
       }
-      route.fulfill({ contentType: path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html', body: path === '/' ? html : read(path.slice(1)) });
+      route.fulfill({ contentType: (path.endsWith('.js') || path.endsWith('.mjs')) ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html', body: path === '/' ? html : read(path.slice(1)) });
     });
     await page.addInitScript(() => {
       window.currentUserProfile = { userId: 'synthetic-owner' };
@@ -77,11 +77,11 @@ try {
     await page.evaluate(() => window.openExchangeZone());
     await page.evaluate(() => document.fonts.ready);
     const tabs = page.locator('.exchange-top-tabs [role=tab]');
-    assert.deepEqual(await tabs.allTextContents(), ['我的聊天', '找會員', '公開動態', '我的貼文']);
-    assert.equal(await page.locator('[role=tab][aria-selected=true]').textContent(), '公開動態');
+    assert.deepEqual(await tabs.allTextContents(), ['我的聊天', '找會員', '動態牆', '我的貼文']);
+    assert.equal(await page.locator('[role=tab][aria-selected=true]').textContent(), '動態牆');
     const intro = page.locator('.exchange-feed-intro'), compose = page.locator('#exchange-zone-compose-button');
-    assert.equal(await intro.isVisible(), false, 'public feed has no duplicated publishing intro');
-    assert.equal(await compose.isVisible(), false);
+    assert.equal(await intro.isVisible(), true, 'wall shows publishing entry');
+    assert.equal(await compose.isVisible(), true);
     await page.locator('#exchange-tab-mine').click();
     assert.equal(await intro.isVisible(), true, 'My Posts retains its publishing intro');
     assert.equal(await compose.isVisible(), true);
@@ -92,7 +92,7 @@ try {
     assert.ok(await page.locator('#exchange-zone-drawer-close').evaluate(node => node.getBoundingClientRect().top >= 0), 'post editor close stays above its scrolling form');
     await page.locator('#exchange-zone-drawer-close').click(); await page.locator('#exchange-zone-drawer').waitFor({ state: 'hidden' });
     await page.locator('#exchange-tab-public').click();
-    assert.equal(await intro.isVisible(), false, 'switching back hides the entire intro again');
+    assert.equal(await intro.isVisible(), true, 'switching back retains the wall publishing entry');
     assert.equal(await page.locator('[data-exchange-post-handle]').count(), 1, 'public posts are unchanged');
     const tabTop = await page.locator('.exchange-top-tabs').evaluate(node => node.getBoundingClientRect().top);
     await page.evaluate(() => { const list = document.querySelector('#exchange-zone-list'); list.style.minHeight = '1800px'; document.querySelector('#exchange-zone-feed').scrollTop = 400; });
@@ -192,8 +192,10 @@ try {
     assert.ok(messageRect.height >= 44 && lineRect.height >= 44 && messageRect.y === lineRect.y && lineRect.x + lineRect.width <= width, 'both contact actions fit in one row');
     contactBlocked = true;
     await addLine.click();
-    await memberRow.getByRole('status').filter({ hasText: '對方目前未開放聯絡' }).waitFor();
-    assert.equal(await page.locator('.mc-popup').count(), 0, 'denied conversation cannot look up a LINE contact');
+    const deniedPopup = page.getByRole('dialog', { name: '加 LINE 好友' });
+    await deniedPopup.getByText('對方目前未開放聯絡').waitFor();
+    await deniedPopup.getByRole('button', { name: '關閉彈窗' }).click();
+    assert.equal(await page.locator('#mc-body').isVisible(), false, 'denied LINE lookup does not open a conversation');
     assert.equal(chatReads.some(path => path.endsWith('/line-contact') && path.includes('/threads/')), false);
     contactBlocked = false;
     for (const contact of ['saved', 'public-card', 'missing']) {
@@ -202,17 +204,19 @@ try {
       await addLine.click();
       const linePopup = page.getByRole('dialog', { name: '加 LINE 好友' });
       if (contact === 'missing') {
-        await linePopup.getByRole('button', { name: '回到站內私訊' }).click();
-        await page.locator('#mc-body:focus').waitFor();
+        await linePopup.getByRole('button', { name: '改用站內私訊' }).click();
+        await page.locator('#mc-body').waitFor();
       } else {
         const link = linePopup.getByRole('link', { name: '前往 LINE 加好友' });
         await link.waitFor();
         assert.equal(await link.getAttribute('href'), savedLine || 'https://lin.ee/fixturePublic');
         await linePopup.getByRole('button', { name: '關閉彈窗' }).click();
       }
-      await page.locator('[data-action="back"]').click();
-      await page.locator('#exchange-tab-threads[aria-selected=true]').waitFor();
-      await page.locator('#exchange-tab-members').click();
+      if (contact === 'missing') {
+        await page.locator('[data-action="back"]').click();
+        await page.locator('#exchange-tab-threads[aria-selected=true]').waitFor();
+        await page.locator('#exchange-tab-members').click();
+      }
       await privateMessage.waitFor();
     }
     peerName = '合成會員・' + '超長公司名稱及職稱'.repeat(10);

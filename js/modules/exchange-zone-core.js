@@ -6,6 +6,7 @@
     listRequest: 0,
     drawerRequest: 0,
     publishing: false,
+    mediaDraft: null,
     liking: new Set(),
     access: { mode: 'private', allowed: false, canManage: false, canPublish: false, publishCost: 10, publishDays: 0, contactTags: [] },
     panelOpen: false,
@@ -176,6 +177,7 @@
     if (!state.panelOpen || !['threads', 'members', 'public', 'mine'].includes(tab)) return;
     if (window.closeExchangeMemberChat?.({ confirm: true }) === false) return;
     state.listRequest++;
+    pauseWallVideos();
     const root = document.getElementById('page-exchange-zone');
     const chat = document.getElementById('exchange-zone-chat'), feed = document.getElementById('exchange-zone-feed');
     const privateTab = ['threads', 'members'].includes(tab);
@@ -204,6 +206,7 @@
     state.panelBack = null;
     if (state.drawerOpen) window.closeExchangeZoneDrawer?.();
     state.panelOpen = false;
+    pauseWallVideos();
     state.listRequest++;
     panel.classList.add('translate-x-full');
     document.body.classList.remove('overflow-hidden');
@@ -216,6 +219,20 @@
     }, 210);
   };
 
+  function wallMediaHtml(value) {
+    const media = Array.isArray(value) ? value.filter(item => ['image', 'video'].includes(item?.type) && safeHttpsUrl(item?.url)).slice(0, 5) : [];
+    if (!media.length) return '';
+    const images = media.filter(item => item.type === 'image');
+    const video = media.find(item => item.type === 'video');
+    return `<div class="exchange-wall-media">${images.length ? `<div class="exchange-wall-photos" data-count="${images.length}">${images.map((item, index) => `<img src="${escapeHtml(safeHttpsUrl(item.url))}" alt="貼文圖片 ${index + 1}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`).join('')}</div>` : ''}${video ? `<video controls playsinline preload="none" aria-label="貼文影片" src="${escapeHtml(safeHttpsUrl(video.url))}"></video>` : ''}</div>`;
+  }
+
+  function wallCouponHtml(post) {
+    if (!post?.couponAvailable) return '';
+    const expired = post.couponStatus === 'expired';
+    return `<button class="exchange-wall-coupon" type="button" data-wall-open><span class="material-symbols-outlined" aria-hidden="true">confirmation_number</span><span><small>${expired ? '優惠券已過期' : '會員優惠券'}</small><strong>${escapeHtml(post.couponTitle || '查看優惠券')}</strong></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>`;
+  }
+
   function renderList(posts) {
     const list = document.getElementById('exchange-zone-list');
     const empty = document.getElementById('exchange-zone-empty');
@@ -227,28 +244,30 @@
     list.innerHTML = safePosts.map((post) => {
       const author = post?.author || {};
       const title = String(post?.title || '未命名交流內容');
-      const excerpt = String(post?.excerpt || '點擊查看內容');
+      const body = String(post?.body || post?.excerpt || '點擊查看內容');
       return `
-        <div role="button" tabindex="0" data-exchange-post-handle="${escapeHtml(post?.postHandle || '')}" class="w-full px-5 py-4 text-left flex items-start gap-3 bg-white active:bg-slate-50 transition-colors cursor-pointer">
-          ${avatar(author)}
-          <div class="min-w-0 flex-1">
-            <div class="flex items-start justify-between gap-3">
-              <span class="truncate text-[15px] font-black text-slate-800">${escapeHtml(title)}</span>
-              <span class="shrink-0 text-[11px] font-bold text-slate-400">${escapeHtml(formatDate(post?.publishedAt))}</span>
-            </div>
-            <div class="mt-1 truncate text-[13px] font-bold text-slate-500">${escapeHtml(author.name || '會員')}・${escapeHtml(excerpt)}</div>
-            <div class="mt-2 flex items-center gap-2">
-              ${tagsHtml(post?.contactTags)}
-              ${post?.cardAvailable ? '<span class="ml-auto shrink-0 material-symbols-outlined text-[17px] text-emerald-600" title="附電子名片">badge</span>' : ''}
-            </div>
-            <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
-              ${likeButtonHtml(post, false)}
-              <span class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400">查看內容<span class="material-symbols-outlined text-[17px]">chevron_right</span></span>
-            </div>
-          </div>
-        </div>`;
+        <article data-exchange-post-handle="${escapeHtml(post?.postHandle || '')}" class="exchange-wall-post">
+          <header class="exchange-wall-author">
+            ${avatar(author)}
+            <div><strong>${escapeHtml(author.name || '會員')}</strong><time>${escapeHtml(formatDate(post?.publishedAt))}</time></div>
+            ${post?.cardAvailable ? '<span class="material-symbols-outlined text-emerald-600" title="附電子名片">badge</span>' : ''}
+          </header>
+          <h3 class="exchange-wall-title">${escapeHtml(title)}</h3>
+          <p class="exchange-wall-copy">${escapeHtml(body)}</p>
+          <div class="exchange-wall-tags">${tagsHtml(post?.contactTags)}</div>
+          ${wallMediaHtml(post?.media)}
+          ${wallCouponHtml(post)}
+          <footer class="exchange-wall-actions">
+            ${likeButtonHtml(post, false)}
+            <button type="button" data-wall-open>查看內容 <span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+          </footer>
+        </article>`;
     }).join('');
     bindAvatarImages(list);
+  }
+
+  function pauseWallVideos() {
+    document.querySelectorAll('#exchange-zone-list video, #exchange-zone-drawer-content video').forEach(video => video.pause());
   }
 
   window.loadExchangeZone = async function() {
@@ -266,10 +285,10 @@
     renderList([]);
     document.getElementById('exchange-zone-empty')?.classList.add('hidden');
     const hint = document.getElementById('exchange-zone-scope-hint');
-    if (hint) hint.textContent = ownOnly ? '僅您可見的管理清單（最近 50 則），隱藏後可在這裡重新顯示。' : '只顯示公開貼文。';
+    if (hint) hint.textContent = ownOnly ? '僅您可見的管理清單（最近 50 則），隱藏後可在這裡重新顯示。' : '最新公開貼文';
     setStatus('正在讀取交流內容…', false);
     try {
-      const result = await window.fetchAPI('listExchangeZonePosts', { limit: ownOnly ? 50 : 30, ownOnly }, true);
+      const result = await window.fetchAPI('listExchangeZonePosts', { limit: ownOnly ? 50 : 30, ownOnly, wall: true }, true);
       if (!current()) return;
       if (result?.success !== true) throw new Error(result?.error || '交流內容讀取失敗');
       if (result?.access) applyAccess(result.access);
@@ -371,6 +390,7 @@
       </div>
       <div class="mt-5">${tagsHtml(post?.contactTags)}</div>
       <article class="mt-5 rounded-2xl border border-amber-200 bg-amber-100 px-4 py-4 whitespace-pre-wrap break-words text-[15px] leading-7 font-medium text-slate-700">${escapeHtml(post?.body || '')}</article>
+      ${wallMediaHtml(post?.media)}
       <div class="mt-4 flex items-center gap-2">
         ${likeButtonHtml(post, true)}
         ${!post?.canEdit ? `<button id="exchange-zone-inquiry-button" type="button" class="min-h-11 flex-1 rounded-full bg-[#06C755] px-4 text-[13px] font-black text-white flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98]"><span class="material-symbols-outlined text-[19px]">mail</span>有興趣・寄站內信</button>` : ''}
@@ -425,6 +445,8 @@
   }
 
   function showDrawer(trigger) {
+    clearMediaDraft();
+    pauseWallVideos();
     state.drawerRequest += 1;
     const drawer = document.getElementById('exchange-zone-drawer');
     const panel = document.getElementById('exchange-zone-drawer-panel');
@@ -451,11 +473,77 @@
     return `exchange_${Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')}`;
   }
 
+  const fileMime = Object.freeze({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4' });
+  function clearMediaDraft() {
+    const draft = state.mediaDraft;
+    if (!draft) return;
+    draft.controller.abort();
+    for (const item of draft.items) if (item.preview) URL.revokeObjectURL(item.preview);
+    state.mediaDraft = null;
+  }
+
+  function renderMediaDraft() {
+    const draft = state.mediaDraft;
+    if (!draft) return;
+    const target = draft.form.querySelector('[data-media-preview]');
+    target.innerHTML = draft.items.map((item, index) => {
+      const url = escapeHtml(item.preview || safeHttpsUrl(item.url));
+      return `<div class="exchange-media-preview">${item.type === 'video' ? `<video controls playsinline preload="metadata" src="${url}"></video>` : `<img alt="附件圖片" src="${url}">`}<button type="button" data-remove-media="${index}" aria-label="移除附件 ${index + 1}" ${state.publishing ? 'disabled' : ''}>×</button></div>`;
+    }).join('');
+  }
+
+  function setupMediaDraft(form, post) {
+    clearMediaDraft();
+    const existing = Array.isArray(post?.media) ? post.media.filter(item => item.key && safeHttpsUrl(item.url)).map(item => ({ key: item.key, type: item.type, url: item.url })) : [];
+    const draft = { form, items: existing, owner: window.currentUserProfile?.userId, controller: new AbortController() };
+    state.mediaDraft = draft;
+    form.querySelector('[data-media-input]').addEventListener('change', event => {
+      if (state.publishing) return;
+      const selected = Array.from(event.target.files || []);
+      event.target.value = '';
+      for (const file of selected) {
+        const mime = String(file.type || fileMime[file.name.split('.').pop().toLowerCase()] || '').toLowerCase();
+        const type = mime === 'video/mp4' ? 'video' : 'image';
+        if (!Object.values(fileMime).includes(mime) || file.size === 0 || file.size > (type === 'video' ? 40 : 8) * 1024 * 1024) { window.showToast?.('請選擇 8 MB 內圖片或 40 MB 內 MP4 影片', true); continue; }
+        if (draft.items.filter(item => item.type === type).length >= (type === 'video' ? 1 : 4)) { window.showToast?.('每則貼文最多 4 張圖片、1 部影片', true); continue; }
+        draft.items.push({ type, file, mime, preview: URL.createObjectURL(file) });
+      }
+      renderMediaDraft();
+    });
+    form.querySelector('[data-media-preview]').addEventListener('click', event => {
+      const button = event.target.closest('[data-remove-media]');
+      if (!button || state.publishing) return;
+      const [item] = draft.items.splice(Number(button.dataset.removeMedia), 1);
+      if (item?.preview) URL.revokeObjectURL(item.preview);
+      renderMediaDraft();
+    });
+    renderMediaDraft();
+  }
+
+  async function uploadMediaDraft(draft, button) {
+    if (!draft) return undefined;
+    if (!draft.items.some(item => !item.key)) return draft.items.map(({ key, type }) => ({ key, type }));
+    const token = window.liff?.getAccessToken?.();
+    if (!token) throw Error('請重新登入 LINE，再上傳媒體');
+    const endpoint = new URL('/v1/exchange-zone/media', window.Config?.WORKER_URL || window.WORKER_URL);
+    for (const [index, item] of draft.items.entries()) {
+      if (item.key) continue;
+      if (state.mediaDraft !== draft || draft.owner !== window.currentUserProfile?.userId) throw Error('上傳已取消');
+      if (button) button.textContent = `媒體上傳 ${index + 1}/${draft.items.length}…`;
+      const result = await fetch(endpoint, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': item.mime, 'X-Exchange-Media-Size': String(item.file.size) }, body: item.file, signal: draft.controller.signal });
+      const data = await result.json();
+      if (!result.ok || data?.success !== true || data.media?.type !== item.type || !data.media?.key) throw Error(data.error || '媒體上傳失敗，請重試');
+      item.key = data.media.key;
+      item.url = data.media.url;
+    }
+    return draft.items.map(({ key, type }) => ({ key, type }));
+  }
+
   function renderCompose(existingPost) {
     const editing = Boolean(existingPost?.canEdit && existingPost?.postHandle);
     const title = document.getElementById('exchange-zone-drawer-title');
     const content = document.getElementById('exchange-zone-drawer-content');
-    if (title) title.textContent = editing ? '編輯自我宣傳' : '新增自我宣傳';
+    if (title) title.textContent = editing ? '編輯貼文' : '新增貼文';
     if (!content) return;
     const availableTags = state.access.contactTags.length
       ? state.access.contactTags
@@ -472,9 +560,13 @@
           <input name="title" value="${escapeHtml(editing ? existingPost.title : '')}" required minlength="2" maxlength="80" autocomplete="off" inputmode="text" autocapitalize="sentences" data-form-type="other" data-1p-ignore data-lpignore="true" class="mt-2 w-full min-h-12 rounded-2xl border border-slate-200 bg-white px-4 text-[15px] font-bold text-slate-800 outline-none focus:border-emerald-400" placeholder="例如：尋找異業合作夥伴">
         </label>
         <label class="block">
-          <span class="text-[13px] font-black text-slate-700">交流內容</span>
+          <span class="text-[13px] font-black text-slate-700">貼文文案</span>
           <textarea name="body" required minlength="10" maxlength="2000" rows="7" autocomplete="off" inputmode="text" autocapitalize="sentences" data-form-type="other" data-1p-ignore data-lpignore="true" class="mt-2 w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-[15px] font-medium leading-6 text-slate-800 outline-none focus:border-emerald-400 resize-none" placeholder="請介紹您希望交流、合作或宣傳的內容">${escapeHtml(editing ? existingPost.body : '')}</textarea>
         </label>
+        <section class="exchange-media-compose">
+          <label class="exchange-media-upload"><span class="material-symbols-outlined" aria-hidden="true">add_photo_alternate</span><span>新增圖片／影片<small>最多 4 張圖片（各 8 MB）、1 部 MP4（40 MB）</small></span><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,.mp4" multiple data-media-input aria-label="上傳圖片或影片"></label>
+          <div data-media-preview class="exchange-media-preview-grid"></div>
+        </section>
         <fieldset>
           <legend class="text-[13px] font-black text-slate-700">聯絡標籤（最多 3 個）</legend>
           <div class="mt-2 flex flex-wrap gap-2">
@@ -488,7 +580,7 @@
         <div class="rounded-2xl border border-blue-100 bg-blue-50/70 px-4 py-3">
           <div class="flex items-start gap-2.5">
             <span class="material-symbols-outlined mt-0.5 text-[20px] text-blue-600" aria-hidden="true">auto_awesome</span>
-            <span><span class="block text-[13px] font-black text-slate-800">AI 審核與建議</span><span class="mt-1 block text-[11px] font-bold leading-5 text-slate-500">送出後由 AI 做最後審核；疑似犯罪內容不會上架，其餘內容通過後發布並提供文案建議。</span></span>
+            <span><span class="block text-[13px] font-black text-slate-800">AI 審核與建議</span><span class="mt-1 block text-[11px] font-bold leading-5 text-slate-500">送出後由 AI 審核文案；通過後發布並提供文案建議。</span></span>
           </div>
         </div>
         <div id="exchange-zone-ai-review-status" role="status" class="hidden rounded-2xl border px-4 py-3 text-[13px] font-bold"></div>
@@ -498,6 +590,7 @@
           ${editing ? 'AI 審核並儲存（不扣點）' : `AI 審核並發布・${state.access.publishCost} 點`}
         </button>
       </form>`;
+    setupMediaDraft(content.querySelector('#exchange-zone-compose-form'), existingPost);
   }
 
   window.openExchangeZoneCompose = function(trigger) {
@@ -523,7 +616,11 @@
     }
     const data = new FormData(form);
     const button = document.getElementById('exchange-zone-publish-button');
+    const draft = state.mediaDraft;
+    const owner = window.currentUserProfile?.userId;
     state.publishing = true;
+    form.querySelector('[data-media-input]').disabled = true;
+    renderMediaDraft();
     if (button) {
       button.disabled = true;
       button.textContent = 'AI 審核中…';
@@ -532,13 +629,17 @@
     if (reviewBox) reviewBox.classList.add('hidden');
     try {
       const editing = Boolean(String(data.get('postHandle') || ''));
+      const media = await uploadMediaDraft(draft, button);
+      if (owner !== window.currentUserProfile?.userId || !form.isConnected || state.mediaDraft !== draft) return;
+      if (button) button.textContent = 'AI 審核中…';
       const result = await window.fetchAPI(editing ? 'updateExchangeZonePost' : 'publishExchangeZonePost', {
         postHandle: String(data.get('postHandle') || ''),
         title: String(data.get('title') || ''),
         body: String(data.get('body') || ''),
         contactTags: selectedTags,
         attachMyCard: data.get('attachMyCard') === 'on',
-        idempotencyKey: String(data.get('idempotencyKey') || '')
+        idempotencyKey: String(data.get('idempotencyKey') || ''),
+        media
       }, true);
       if (result?.success === false) {
         if (reviewBox && result?.aiReview) {
@@ -548,8 +649,9 @@
         }
         throw new Error(result.error || '刊登失敗');
       }
+      if (owner !== window.currentUserProfile?.userId || !form.isConnected) return;
       await window.loadExchangeZone?.();
-      renderPublishSuccess(result, editing);
+      if (owner === window.currentUserProfile?.userId && form.isConnected) renderPublishSuccess(result, editing);
     } catch (error) {
       if (errorBox) {
         errorBox.textContent = error?.message || '刊登失敗，請稍後再試';
@@ -557,6 +659,7 @@
       }
     } finally {
       state.publishing = false;
+      if (form.isConnected) { form.querySelector('[data-media-input]').disabled = false; renderMediaDraft(); }
       if (button) {
         button.disabled = false;
         const editing = Boolean(String(new FormData(form).get('postHandle') || ''));
@@ -566,6 +669,7 @@
   }
 
   function renderPublishSuccess(result, editing) {
+    clearMediaDraft();
     const title = document.getElementById('exchange-zone-drawer-title');
     const content = document.getElementById('exchange-zone-drawer-content');
     if (title) title.textContent = editing ? '更新完成' : '刊登完成';
@@ -591,6 +695,8 @@
     const panel = document.getElementById('exchange-zone-drawer-panel');
     if (!drawer || !panel || !state.drawerOpen) return;
     state.drawerOpen = false;
+    clearMediaDraft();
+    pauseWallVideos();
     state.drawerRequest += 1;
     panel.classList.add('translate-x-full');
     if (!state.panelOpen) document.body.classList.remove('overflow-hidden');
@@ -644,12 +750,13 @@
         toggleLike(like.dataset.exchangeLike, like);
         return;
       }
+      if (event.target.closest('video, a')) return;
       const trigger = event.target.closest('[data-exchange-post-handle]');
       if (trigger) window.openExchangeZonePost(trigger.dataset.exchangePostHandle, trigger);
     });
     document.getElementById('exchange-zone-list')?.addEventListener('keydown', (event) => {
       if (!['Enter', ' '].includes(event.key)) return;
-      if (event.target.closest('[data-exchange-like]')) return;
+      if (event.target.closest('button, video, a')) return;
       const trigger = event.target.closest('[data-exchange-post-handle]');
       if (!trigger) return;
       event.preventDefault();
