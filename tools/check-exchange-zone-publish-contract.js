@@ -66,8 +66,8 @@ ok(!moduleSource.includes('Math.random'), 'opaque handles use Web Crypto, not Ma
 
 includesAll(html, [
   'id="exchange-zone-compose-button"',
-  '新增自我宣傳・10 點',
-  '刊登一則文字交流內容 10 點，內容由您自行管理。'
+  '新增貼文・10 點',
+  '發布後可自行編輯或隱藏貼文。'
 ], 'right-side exchange panel contains a 10-point compose entry');
 includesAll(frontend, [
   "window.fetchAPI(editing ? 'updateExchangeZonePost' : 'publishExchangeZonePost'",

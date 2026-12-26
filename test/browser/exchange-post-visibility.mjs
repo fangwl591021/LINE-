@@ -44,7 +44,7 @@ try {
           : endpoint.endsWith('/card') ? { card: { buttons: publicCardLinks } } : { items: [], next: '' };
         await route.fulfill({ json: { success: true, ...payload } }); return;
       }
-      route.fulfill({ contentType: path.endsWith('.js') ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html', body: path === '/' ? html : read(path.slice(1)) });
+      route.fulfill({ contentType: (path.endsWith('.js') || path.endsWith('.mjs')) ? 'application/javascript' : path.endsWith('.css') ? 'text/css' : 'text/html', body: path === '/' ? html : read(path.slice(1)) });
     });
     await page.addInitScript(() => {
       window.currentUserProfile = { userId: 'synthetic-owner' };
@@ -77,11 +77,11 @@ try {
     await page.evaluate(() => window.openExchangeZone());
     await page.evaluate(() => document.fonts.ready);
     const tabs = page.locator('.exchange-top-tabs [role=tab]');
-    assert.deepEqual(await tabs.allTextContents(), ['我的聊天', '找會員', '公開動態', '我的貼文']);
-    assert.equal(await page.locator('[role=tab][aria-selected=true]').textContent(), '公開動態');
+    assert.deepEqual(await tabs.allTextContents(), ['我的聊天', '找會員', '動態牆', '我的貼文']);
+    assert.equal(await page.locator('[role=tab][aria-selected=true]').textContent(), '動態牆');
     const intro = page.locator('.exchange-feed-intro'), compose = page.locator('#exchange-zone-compose-button');
-    assert.equal(await intro.isVisible(), false, 'public feed has no duplicated publishing intro');
-    assert.equal(await compose.isVisible(), false);
+    assert.equal(await intro.isVisible(), true, 'wall shows publishing entry');
+    assert.equal(await compose.isVisible(), true);
     await page.locator('#exchange-tab-mine').click();
     assert.equal(await intro.isVisible(), true, 'My Posts retains its publishing intro');
     assert.equal(await compose.isVisible(), true);
@@ -92,7 +92,7 @@ try {
     assert.ok(await page.locator('#exchange-zone-drawer-close').evaluate(node => node.getBoundingClientRect().top >= 0), 'post editor close stays above its scrolling form');
     await page.locator('#exchange-zone-drawer-close').click(); await page.locator('#exchange-zone-drawer').waitFor({ state: 'hidden' });
     await page.locator('#exchange-tab-public').click();
-    assert.equal(await intro.isVisible(), false, 'switching back hides the entire intro again');
+    assert.equal(await intro.isVisible(), true, 'switching back retains the wall publishing entry');
     assert.equal(await page.locator('[data-exchange-post-handle]').count(), 1, 'public posts are unchanged');
     const tabTop = await page.locator('.exchange-top-tabs').evaluate(node => node.getBoundingClientRect().top);
     await page.evaluate(() => { const list = document.querySelector('#exchange-zone-list'); list.style.minHeight = '1800px'; document.querySelector('#exchange-zone-feed').scrollTop = 400; });

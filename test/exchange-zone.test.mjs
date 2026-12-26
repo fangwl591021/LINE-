@@ -290,6 +290,7 @@ function publishEnv(options = {}) {
         expires_at: call.bindings[6],
         point_cost: call.bindings[7],
         publish_operation_id: call.bindings[8],
+        media_json: call.bindings[9],
         status: 'draft'
       });
     } else if (normalized.startsWith('UPDATE exchange_zone_publish_operations')) {
@@ -466,5 +467,24 @@ const publishPayload = {
   assert.equal(points.adjustments.length, 0);
   assert.equal(env.operations.length, 0);
   assert.equal(env.posts.length, 0);
+}
+{
+  const env = publishEnv();
+  const points = pointsService(100);
+  const key = 'exchange-media/11111111-1111-4111-8111-111111111111.png';
+  const bytes = new TextEncoder().encode(JSON.stringify([admin.userId, key]));
+  const proof = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2,'0')).join('');
+  env.IMG_BUCKET = { head: async () => ({ size: 34, httpMetadata: {contentType: 'image/png'}, customMetadata: {media: 'exchange-wall-v1', owner_proof: proof} }) };
+  const payload = {...publishPayload, media: [{key,type:'image'}]};
+  const invalid = await ExchangeZoneModule.publish({...payload,media:[{key:'exchange-media/22222222-2222-4222-8222-222222222222.png',type:'image'}]},env,admin,points,allowReviewer);
+  assert.equal(invalid.code,'EXCHANGE_MEDIA_INVALID');
+  assert.equal(points.adjustments.length,0);
+  assert.equal(env.operations.length,0);
+  const result = await ExchangeZoneModule.publish(payload,env,admin,points,allowReviewer);
+  assert.equal(result.success,true);
+  assert.deepEqual(JSON.parse(env.posts[0].media_json),payload.media);
+  const duplicate = await ExchangeZoneModule.publish(payload,env,admin,points);
+  assert.equal(duplicate.alreadyPublished,true);
+  assert.equal(points.adjustments.length,1);
 }
 console.log('Exchange zone access, privacy, feed, detail and 10-point publish tests passed.');

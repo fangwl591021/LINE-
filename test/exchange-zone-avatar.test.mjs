@@ -16,7 +16,7 @@ function fixture(t) {
     CREATE TABLE card_contacts(row_id TEXT,name TEXT,company_name TEXT,title TEXT,department TEXT,services TEXT,
       mobile TEXT,office_phone TEXT,fax TEXT,email TEXT,website TEXT,socials TEXT,address TEXT,image_url TEXT,custom_config TEXT,
       source_type TEXT,visibility TEXT,line_id TEXT,owner_user_id TEXT,profile_user_id TEXT);
-    CREATE TABLE exchange_zone_posts(post_id INTEGER PRIMARY KEY,post_handle TEXT,title TEXT,body TEXT,contact_tags_json TEXT,
+    CREATE TABLE exchange_zone_posts(post_id INTEGER PRIMARY KEY,post_handle TEXT,title TEXT,body TEXT,contact_tags_json TEXT,media_json TEXT DEFAULT '[]',
       author_user_id TEXT,card_row_id TEXT,published_at TEXT,created_at TEXT,status TEXT);
     CREATE TABLE line_oa_threads(thread_id TEXT,user_id TEXT,source_type TEXT,picture_url TEXT,updated_at TEXT,private_message TEXT);
   `);
@@ -42,7 +42,7 @@ function fixture(t) {
     if (card) sql.prepare('INSERT INTO card_contacts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
       cardId, '名片姓名' + n, '合成公司', '顧問', '', '合成服務', '', '', '', '', '', '', '', cover, '{}',
       'self_profile', visibility, lineId, lineId, lineId);
-    sql.prepare('INSERT INTO exchange_zone_posts VALUES(?,?,?,?,?,?,?,?,?,?)').run(n, handle, '合成交流' + n,
+    sql.prepare('INSERT INTO exchange_zone_posts(post_id,post_handle,title,body,contact_tags_json,author_user_id,card_row_id,published_at,created_at,status) VALUES(?,?,?,?,?,?,?,?,?,?)').run(n, handle, '合成交流' + n,
       '合成貼文內容，不涉及正式會員', '["合作邀約"]', authorId, card ? cardId : null, '2026-10-25', '2026-10-25', status);
     return { lineId, rowId, handle, cardId, cover };
   }
@@ -153,7 +153,7 @@ test('all fifty distinct selected authors hydrate, including those after the dir
 
 test('repeated posts by one author share one profile lookup and denied access does no avatar work', async t => {
   const f = fixture(t), a = f.add(1, { card: false });
-  for (let i = 2; i <= 40; i++) f.sql.prepare('INSERT INTO exchange_zone_posts VALUES(?,?,?,?,?,?,?,?,?,?)')
+  for (let i = 2; i <= 40; i++) f.sql.prepare('INSERT INTO exchange_zone_posts(post_id,post_handle,title,body,contact_tags_json,author_user_id,card_row_id,published_at,created_at,status) VALUES(?,?,?,?,?,?,?,?,?,?)')
     .run(i, 'repeat-' + i, '合成重複作者', '合成內容', '[]', a.lineId, null, '2026-10-25', '2026-10-25', 'published');
   f.env.LINE_CHANNEL_ACCESS_TOKEN = 'synthetic-bot-token';
   const requests = [];

@@ -89,7 +89,7 @@ test('integration stays lazy and isolated from existing public feed/inbox/points
   const root = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
   const loader = root('js/modules/exchange-zone.js'), ui = root('js/modules/member-chat.js'), entry = root('worker-entry.mjs');
   assert.match(loader, /openExchangeMemberChat = async/); assert.match(loader, /await import\(new URL\('member-chat/);
-  assert.match(root('index.html'), /新增自我宣傳・10 點/); assert.match(root('index.html'), /我的聊天/);
+  assert.match(root('index.html'), /新增貼文・10 點/); assert.match(root('index.html'), /我的聊天/);
   assert.match(entry, /handleMemberChat\(request, env\)/);
   assert.match(ui, /document.hidden/); assert.match(ui, /clearTimeout\(timer\)/); assert.match(ui, /pagehide/);
   assert.match(ui, /英文名/); assert.match(ui, /已建立本人名片並接受新聯絡/);
@@ -125,7 +125,7 @@ test('member industry selection is below text search, resets paging and versions
   assert.match(ui, /generation\+\+; busy = false; next = ''; list.replaceChildren\(\)/);
   assert.match(ui, /member-chat.css\?v=13/);
   assert.equal((read('js/modules/exchange-zone.js').match(/member-chat.js\?v=20/g) || []).length, 1, 'both entry points share the same lazy chat loader');
-  assert.match(read('index.html'), /exchange-zone.js\?v=1\.31/);
+  assert.match(read('index.html'), /exchange-zone.js\?v=1\.32/);
 });
 
 test('exchange navigation is a single fixed top tablist with an optional embedded private-chat container', () => {
@@ -143,10 +143,10 @@ test('exchange navigation is a single fixed top tablist with an optional embedde
   assert.match(chat, /closeActive = null/); assert.match(chat, /popups.close\(\); client.close\(\)/);
 });
 
-test('exchange publishing intro is restricted to My Posts, including before a tab is selected', () => {
+test('exchange publishing entry is available on the wall and My Posts', () => {
   const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  assert.ok(read('css/exchange-zone.css').includes('#page-exchange-zone:not([data-exchange-tab="mine"]) .exchange-feed-intro{display:none}'));
-  assert.match(read('index.html'), /css\/exchange-zone\.css\?v=4/);
+  assert.ok(read('css/exchange-zone.css').includes('#page-exchange-zone:not([data-exchange-tab="public"]):not([data-exchange-tab="mine"]) .exchange-feed-intro{display:none}'));
+  assert.match(read('index.html'), /css\/exchange-zone\.css\?v=5/);
 });
 
 test('member search hides duplicate preferences and notification copy without changing values', () => {

@@ -9,7 +9,7 @@ const owner = { userId: 'owner', role: 'user' };
 const other = { userId: 'other', role: 'admin' };
 function fixture(t) {
   const sql = new DatabaseSync(':memory:'); t.after(() => sql.close());
-  for (const file of ['0021_exchange_zone_foundation.sql', '0022_exchange_zone_publish.sql', '0023_exchange_zone_likes.sql', '0024_exchange_zone_coupons.sql']) {
+  for (const file of ['0021_exchange_zone_foundation.sql', '0022_exchange_zone_publish.sql', '0023_exchange_zone_likes.sql', '0024_exchange_zone_coupons.sql', '0110_exchange_zone_media.sql']) {
     sql.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
   }
   sql.exec("CREATE TABLE users(row_id TEXT,line_id TEXT,name TEXT); INSERT INTO users VALUES('owner','owner','合成作者'),('other','other','合成讀者')");
@@ -111,3 +111,15 @@ test('failed writes never return successful visibility changes', async () => {
     assert.equal((await zone.update({ postHandle: 'post', hidden: true }, env, owner)).success, false);
   }
 });
+
+ test('wall returns full text and media only for permitted posts, preserving legacy summary and coupon',async t=>{
+  const f=fixture(t), key='exchange-media/11111111-1111-4111-8111-111111111111.png';
+  f.sql.prepare('UPDATE exchange_zone_posts SET media_json=? WHERE post_handle=?').run(JSON.stringify([{key,type:'image'}]),'post');
+  const legacy=(await zone.list({},f.env,other)).posts[0];
+  assert.equal('body' in legacy,false);
+  const wall=(await zone.list({wall:true},f.env,other)).posts[0];
+  assert.equal(wall.body,f.row().body);assert.equal(wall.media[0].type,'image');assert.equal('key' in wall.media[0],false);
+  const hydrated=await coupons.hydrateList([wall],f.env,other);assert.equal(hydrated[0].couponTitle,'測試券');
+  await f.set(true);assert.deepEqual((await zone.list({wall:true},f.env,other)).posts,[]);
+  const own=(await zone.get({ownOnly:true,postHandle:'post'},f.env,owner)).post;assert.equal(own.media[0].key,key);
+ });

@@ -4,6 +4,9 @@ import { CustomerTagAnalysisModule } from './worker/customer-tag-analysis.mjs';
 import { CardFateTagAnalysisModule } from './worker/card-fate-tag-analysis.mjs';
 import { CardUploaderMatchModule } from './worker/card-uploader-match.mjs';
 import { ExchangeZoneCouponModule } from './worker/exchange-zone-coupon.mjs';
+import { ExchangeZoneModule } from './worker/exchange-zone.mjs';
+import { handleExchangeMediaUpload } from './worker/exchange-zone-media.mjs';
+import { exchangeInteractionError } from './worker/island-interaction-access.mjs';
 import { createCardImageJob, saveCardImageResult } from './worker/a-kaffit-card-image-processing.mjs';
 import { findOwnedCollectionImageCard, readCollectionCardImage } from './worker/collection-card-image.mjs';
 import { recognizeAkaffitBusinessCard } from './worker/a-kaffit-card-recognize.mjs';
@@ -479,6 +482,16 @@ async function storeVenueQrApi(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === '/v1/exchange-zone/media') {
+      return handleExchangeMediaUpload(request, env, async () => {
+        const userId = await lineUserId(request, {}, env, { useCache: false });
+        if (!userId) return null;
+        const actor = await actorScope(userId, env);
+        if (!ExchangeZoneModule.accessFor(actor, env).canPublish) return { error: '目前無法刊登交流內容' };
+        const denied = await exchangeInteractionError(env.ACTMASTER_DB, userId);
+        return denied || actor;
+      });
+    }
     if (requestUrl.pathname === CARD_VIDEO_UPLOAD_PATH || requestUrl.pathname === CARD_VIDEO_PREVIEW_PATH) {
       return handleCardVideoRequest(request, env, requestUrl.pathname, () => lineUserId(request, {}, env, { useCache: false }));
     }
