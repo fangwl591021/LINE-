@@ -13,7 +13,7 @@ const worker = fs.readFileSync(path.join(root, 'workerbackup.js'), 'utf8');
 assert.match(indexHtml, /openBusinessRichman/);
 assert.match(indexHtml, /id="page-business-richman"/);
 assert.match(indexHtml, /js\/modules\/business-richman\.js\?v=1\.5/);
-assert.match(indexHtml, /js\/navigation\.js\?v=8\.04/);
+assert.match(indexHtml, /js\/navigation\.js\?v=8\.05/);
 assert.match(navigation, /page === 'business-richman'.*initBusinessRichman/);
 assert.match(indexHtml, /id="page-business-island"/);
 assert.match(indexHtml, /aria-label="開啟人脈島"/);
