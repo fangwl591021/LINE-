@@ -286,7 +286,10 @@ body.home-page:not(.business-home-v2-active) #home-ai-match-interest-note {margi
 
 /* Match the home film's margins while keeping the collection tools' padding. */
 body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #app {width:100%;max-width:none}
-body.shared-front-banner-page:not(.home-page) #page-card:not(.hidden) {margin-top:0!important}
+/* Keep the collection page directly after the shared navigation, independent of the main stack's spacing and auxiliary panels. */
+body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #main {display:flex;flex-direction:column;gap:0;padding-top:0}
+body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #main > #home-profile-card {order:-2;flex:none;margin-block:0!important;box-shadow:none}
+body.shared-front-banner-page:not(.home-page) #main > #page-card:not(.hidden) {order:-1;flex:none;margin-block:0!important;padding-top:0}
 #page-card #collection-film-banner {
   box-sizing:border-box;position:relative;width:calc(100% + 2rem);margin:0 -1rem;
   padding:6px max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left));max-width:none
