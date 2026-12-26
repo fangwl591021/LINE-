@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { applyVerifiedCardReview, reviewCardWithReceipt, cardReviewProjection, cardReviewFingerprint } from '../worker/card-review-receipt.mjs';
 import { prepareCardSafetyReview, normalizeCardSafetyReview } from '../worker/card-safety-review.mjs';
 import { CardLinks } from '../worker/card-links.mjs';
+import { ExchangeZoneModule } from '../worker/exchange-zone.mjs';
+import { exchangeInteractionError } from '../worker/island-interaction-access.mjs';
 const A = 'U' + 'a'.repeat(32), B = 'U' + 'b'.repeat(32), NOW = 1800000000000;
 const actor = { userId: A, token: 'verified-login-token', role: 'user', networkId: 'admin' };
 const base = () => ({ row_id: 'card', line_id: A, profile_user_id: A, creator_id: A, owner_user_id: A, source_type: 'self_profile', ai_review_status: 'pending',
@@ -29,6 +31,65 @@ function fixture() {
   const review = (target = row, as = actor, model = evaluate) => reviewCardWithReceipt({ card: input(target), clientOpenAIKey: 'not-a-real-secret' }, env, as, model, NOW);
   return { env, row, values, writes, evaluations, review, evaluate, failGet() { failGet = true; }, failPut() { failPut = true; } };
 }
+function wallFixture(t) {
+  const f = fixture(), sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  const row = { ...f.row, archived_at: '', merged_into_row_id: '', updated_at: '2026-11-01', network_id: 'admin', visibility: 'private', pool_eligible: '0' };
+  sql.exec(`CREATE TABLE users(row_id,line_id,name,role);
+    CREATE TABLE user_identity_links(old_line_id,new_line_id,status);
+    CREATE TABLE card_contacts(${Object.keys(row).map(k=>k+' TEXT').join(',')});`);
+  sql.prepare("INSERT INTO users VALUES ('member',?,'test','user')").run(A);
+  const insert = data => sql.prepare('INSERT INTO card_contacts VALUES (' + Object.keys(row).map(()=>'?').join(',') + ')').run(...Object.values({...row,...data}));
+  insert({});
+  insert({row_id:'other', line_id:B,profile_user_id:B,owner_user_id:B,updated_at:'2026-12-01'});
+  insert({row_id:'video',source_type:'video_profile',updated_at:'2026-12-01'});
+  insert({row_id:'old',ai_review_status:'passed',updated_at:'2026-07-01'});
+  f.env.EXCHANGE_ZONE_ACCESS_MODE = 'open';
+  f.env.ACTMASTER_DB = {prepare(query) {
+    const stmt = sql.prepare(query);
+    return {bind(...args) {
+      const params = query.includes('?1') ? [{'1':args[0]}] : args;
+      return {all:async()=>({results:stmt.all(...params)}),first:async()=>stmt.get(...params),run:async()=>({meta:stmt.run(...params)})};
+    }};
+  }};
+  const review = (evaluate=f.evaluate, as=actor) => reviewCardWithReceipt({reviewOwnExchangeCard:true,card:{rowId:'other',title:'forged'}},f.env,as,evaluate);
+  return {...f,review,sql,insert,read:()=>sql.prepare("SELECT * FROM card_contacts WHERE row_id='card'").get()};
+}
+test('wall reviews the current stored profile and unlocks interaction without changing privacy or matching', async t => {
+  const f = wallFixture(t);
+  const check = () => ExchangeZoneModule.access({checkOwnCard:true},f.env,actor);
+  assert.equal((await check()).cardIssue,'REVIEW_REQUIRED');
+  assert.equal((await f.review()).data.exchangeCardReady,true);
+  assert.equal(f.evaluations[0].card.rowId,'card');
+  assert.equal(f.evaluations[0].card.title,'品牌設計顧問');
+  assert.equal(await exchangeInteractionError(f.env.ACTMASTER_DB,A),null);
+  assert.equal((await check()).cardIssue,'');
+  assert.equal(f.read().visibility,'private');
+  assert.equal(f.read().pool_eligible,'0');
+  assert.equal(JSON.parse(f.read().custom_config).safetyReview.status,'passed');
+  assert.equal((await f.review()).data.exchangeCardReady,true);
+  assert.equal(f.evaluations.length,1);
+});
+test('wall rejects fallback auth, incomplete card, failed AI, missing receipt and concurrent edits', async t => {
+  const f=wallFixture(t);
+  assert.equal((await f.review(undefined,{...actor,source:'d1_identity_fallback'})).success,false);
+  assert.equal((await f.review(async()=>({success:false,error:'offline'}))).success,false);
+  assert.equal((await f.review(async p=>{ f.sql.exec("UPDATE card_contacts SET name='edited'"); return f.evaluate(p); })).errorCode,'CARD_CHANGED');
+  f.failGet();
+  assert.equal((await f.review()).errorCode,'AI_REVIEW_RECEIPT_REQUIRED');
+  f.sql.exec("UPDATE card_contacts SET custom_config='{}'");
+  assert.equal((await f.review()).errorCode,'CARD_INCOMPLETE');
+  assert.equal(f.read().ai_review_status,'pending');
+});
+test('wall returns AI feedback and never authorizes a rejected or superseded card',async t=>{
+  const f=wallFixture(t);
+  const result=await f.review(async()=>({success:true,data:{status:'failed',pass:false,reasons:['內容需修改'],suggestions:['更新說明']}}));
+  assert.equal(result.data.exchangeCardReady,false);
+  assert.equal(result.data.suggestions[0],'更新說明');
+  assert.equal(f.read().ai_review_status,'failed');
+  assert.equal((await f.review(async p=>{f.insert({row_id:'latest',updated_at:'2026-12-10'});return f.evaluate(p);})).errorCode,'CARD_CHANGED');
+  assert.equal((await exchangeInteractionError(f.env.ACTMASTER_DB,A)).code,'REVIEW_REQUIRED');
+});
 test('real normalized AI result issues a server receipt and normal config save becomes approved', async () => {
   const f = fixture(), result = await f.review();
   assert.equal(result.success, true); assert.equal(result.data.status, 'passed'); assert.equal(f.evaluations.length, 1);

@@ -46,12 +46,14 @@ export function approvedIslandCardSql(idsParameter) {
     AND island_approved.row_id=(SELECT island_latest.row_id FROM card_contacts island_latest WHERE ${valid('island_latest')} ORDER BY island_latest.updated_at DESC,island_latest.row_id DESC LIMIT 1))`;
 }
 
-export async function islandInteractionState(db, actor) {
-  if (!actor?.user || !text(actor.memberId) || !Array.isArray(actor.ids)) return { stage: 'register', reviewStatus: '' };
-  const card = await statement(db, `SELECT c.row_id,c.ai_review_status FROM card_contacts c
+export const latestInteractionCardSql = fields => `SELECT ${fields} FROM card_contacts c
     WHERE c.source_type='self_profile' AND COALESCE(c.archived_at,'')='' AND COALESCE(c.merged_into_row_id,'')=''
     AND COALESCE(NULLIF(c.profile_user_id,''),NULLIF(c.line_id,''),c.owner_user_id) IN (SELECT value FROM json_each(?))
-    ORDER BY c.updated_at DESC,c.row_id DESC LIMIT 1`, JSON.stringify(actor.ids)).first();
+    ORDER BY c.updated_at DESC,c.row_id DESC LIMIT 1`;
+
+export async function islandInteractionState(db, actor) {
+  if (!actor?.user || !text(actor.memberId) || !Array.isArray(actor.ids)) return { stage: 'register', reviewStatus: '' };
+  const card = await statement(db, latestInteractionCardSql('c.row_id,c.ai_review_status'), JSON.stringify(actor.ids)).first();
   if (!card) return { stage: 'card', reviewStatus: '' };
   const reviewStatus = card.ai_review_status === 'passed' ? 'passed' : card.ai_review_status === 'failed' ? 'failed' : 'pending';
   return { stage: reviewStatus === 'passed' ? 'ready' : 'review', reviewStatus };

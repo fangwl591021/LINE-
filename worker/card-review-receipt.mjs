@@ -1,5 +1,6 @@
 // Only a completed server AI response can promote new/changed profile content.
 import { prepareCardSafetyReview } from './card-safety-review.mjs';
+import { latestInteractionCardSql, resolveIslandMember } from './island-interaction-access.mjs';
 const UID = /^U[0-9a-f]{32}$/i;
 const TTL = 3600;
 const text = value => String(value ?? '').trim();
@@ -39,6 +40,9 @@ function reviewError(code, error) {
 export async function reviewCardWithReceipt(payload, env, actor, evaluate, now = Date.now()) {
   const actorId = text(actor?.userId), rowId = text(payload?.card?.rowId);
   if (!UID.test(actorId) || !actor?.token || actor.source === 'd1_identity_fallback') return reviewError('AI_REVIEW_AUTH_REQUIRED', '請重新登入 LINE 後執行 AI 體檢');
+  if (payload?.reviewOwnExchangeCard === true) {
+    return reviewOwnExchangeCard(env, actor, evaluate, payload.clientOpenAIKey);
+  }
   if (!validRowId(rowId)) return reviewError('AI_REVIEW_CARD_REQUIRED', '請先儲存名片，再執行 AI 體檢');
   try {
     const row = await env.ACTMASTER_DB.prepare('SELECT row_id,line_id,profile_user_id,creator_id,owner_user_id,network_id FROM card_contacts WHERE row_id=? LIMIT 1').bind(rowId).first();
@@ -82,4 +86,48 @@ export async function applyVerifiedCardReview(env, card, existing, verifiedActor
   const newPassReport = incomingReport?.pass === true && JSON.stringify(incomingReport) !== JSON.stringify(config(existing?.custom_config).safetyReview);
   const rejectApproval = !receipt && status !== 'passed' && (newPassReport || (card.ai_review_status === 'passed' && existing?.ai_review_status !== 'passed'));
   return { status, customConfig: JSON.stringify(cfg), preserved: !receipt && status !== 'pending', rejectApproval };
+}
+
+// Review exactly the stored version used by the wall. Never accept a client card,
+// change the user's visibility choice, opt into matching, or submit a post here.
+async function reviewOwnExchangeCard(env, actor, evaluate, clientOpenAIKey) {
+  const db = env.ACTMASTER_DB;
+  const changed = () => reviewError('CARD_CHANGED', '名片已變更，請重新檢查最新版本。');
+  try {
+    const member = await resolveIslandMember(db, actor.userId);
+    if (!member) return reviewError('REGISTRATION_REQUIRED', '請先完成會員註冊。');
+    const ids = JSON.stringify(member.ids);
+    const fields = ['row_id','line_id','profile_user_id','owner_user_id','name','company_name','title','mobile','email','website','services','image_url','custom_config','ai_review_status'];
+    const row = await db.prepare(latestInteractionCardSql(fields.join(','))).bind(ids).first();
+    if (!row) return reviewError('OWN_CARD_REQUIRED', '請先建立本人名片。');
+    if (row.line_id && !member.ids.includes(row.line_id)) return reviewError('CARD_OWNER_CONFLICT', '名片綁定不一致，請聯絡管理員。');
+    const ready = () => ({ success: true, data: { exchangeCardReady: true } });
+    if (row.ai_review_status === 'passed') return ready();
+    const cfg = config(row.custom_config);
+    const card = { ...reviewInput(row), rowId: row.row_id };
+    const missing = [];
+    if (!/^https?:\/\//i.test(card.imageUrl) || /assets\/rental-template-cover\.png|images\.unsplash\.com\/photo-1616628188550-808682f3926d/i.test(card.imageUrl)) missing.push('圖片');
+    if (text(cfg.title || row.name || row.title).length < 2 || text(card.title) === '未命名') missing.push('標題');
+    if (text(card.service).length < 8 || cfg.templateDraft || text(card.service).startsWith('請填寫公司/店家介紹\n請填寫公司/店家服務項目')) missing.push('說明');
+    if (!card.buttons.length || card.buttons.some(b => !text(b?.l || b?.label || b?.text) || !/^(https?:\/\/|line:\/\/|tel:|mailto:)/i.test(text(b?.u || b?.url || b?.uri)))) missing.push('聯絡按鈕');
+    if (missing.length) return reviewError('CARD_INCOMPLETE', '請到「我的名片」補齊有效的' + missing.join('、') + '，儲存後再送審。');
+    const result = await reviewCardWithReceipt({ card, clientOpenAIKey }, env, actor, evaluate);
+    if (!result?.success) return result;
+    const verified = await applyVerifiedCardReview(env, row, row, actor.userId);
+    if (verified.preserved || verified.status === 'pending' || verified.status !== result.data?.status) {
+      return reviewError('AI_REVIEW_RECEIPT_REQUIRED', '暫時無法驗證審核結果，請稍後再試。');
+    }
+    // A concurrent edit, transfer, archive, or newer version invalidates this review.
+    const current = await resolveIslandMember(db, actor.userId);
+    if (!current || current.memberId !== member.memberId) return changed();
+    const saved = await db.prepare(`UPDATE card_contacts SET ai_review_status=?,custom_config=?
+      WHERE row_id=(${latestInteractionCardSql('c.row_id')}) AND ${fields.map(field => field + ' IS ?').join(' AND ')}`)
+      .bind(verified.status, verified.customConfig, JSON.stringify(current.ids), ...fields.map(field => row[field])).run();
+    if (saved.meta?.changes !== 1) return changed();
+    if (verified.status === 'passed') return ready();
+    const report = JSON.parse(verified.customConfig).safetyReview;
+    return { success: true, data: { exchangeCardReady: false, suggestions: report.suggestions, reasons: report.reasons } };
+  } catch {
+    return reviewError('AI_REVIEW_UNAVAILABLE', '暫時無法完成本人名片審核，請稍後再試。');
+  }
 }
