@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const css=readFileSync(new URL('../css/home-discovery-20261110.css',import.meta.url),'utf8');
+const js=readFileSync(new URL('../js/modules/home-discovery-20261110.js',import.meta.url),'utf8');
+
+test('collection video appears above the existing controls and downloads only on entry',()=>{
+  const collection=html.slice(html.indexOf('id="page-card"'),html.indexOf('id="page-card-detail"'));
+  assert.ok(collection.indexOf('id="collection-film-play"')<collection.indexOf('id="collected-card-camera-label"'));
+  assert.ok(collection.indexOf('id="collection-film-play"')>=0);
+  assert.match(collection,/<video\b[^>]*\bid="collection-film-play"[^>]*muted autoplay loop playsinline controls preload="none"/);
+  assert.doesNotMatch(collection,/<video[^>]+\ssrc=/);
+  assert.match(collection,/data-src="assets\/card-collection-intro-v1\.mp4"/);
+  assert.match(collection,/poster="assets\/card-collection-intro-v1\.webp"/);
+  assert.match(css,/#collection-film-play \{[^}]*aspect-ratio:16\/9;object-fit:contain/);
+  assert.match(js,/initInlineFilm\('page-card','collection-film',\{releaseOnExit:true\}\)/);
+  for(const path of ['assets/card-collection-intro-v1.mp4','assets/card-collection-intro-v1.webp'])assert.ok(existsSync(new URL('../'+path,import.meta.url)));
+  const mp4=readFileSync(new URL('../assets/card-collection-intro-v1.mp4',import.meta.url));
+  assert.ok(mp4.indexOf('moov')>0&&mp4.indexOf('moov')<mp4.indexOf('mdat'),'allow progressive streaming');
+});
