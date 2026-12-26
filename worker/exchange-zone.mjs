@@ -448,6 +448,10 @@ export const ExchangeZoneModule = {
 
   access(payload, env, actor) {
     const access = accessFor(actor, env);
+    if (payload?.checkOwnCard === true && access.canPublish && actor?.token && actor.source !== 'd1_identity_fallback') {
+      return exchangeInteractionError(env.ACTMASTER_DB, actor.userId)
+        .then(issue => ({ success: true, access, cardIssue: issue?.code || '' }));
+    }
     return { success: true, access };
   },
 

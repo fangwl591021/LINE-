@@ -321,13 +321,74 @@
     });
   }
 
+  // fetchAPI flattens some server errors to their message, including upload failures.
+  function needsCardReview(result) {
+    return result?.code === 'REVIEW_REQUIRED' || /本人名片.*AI 審核/.test(result?.error || result?.message || '');
+  }
+
+  function offerCardReview(box, owner, submit) {
+    if (!box?.isConnected || !owner || owner !== window.currentUserProfile?.userId) return;
+    box.className = 'rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-[14px] leading-6 text-emerald-900';
+    box.innerHTML = '<p class="font-black">本人名片已儲存</p><p role="status">請先完成名片 AI 審核，再發文或按讚。送審不扣點，也不會變更公開設定。</p>' +
+      '<button type="button" data-review-own-card class="mt-3 min-h-12 w-full rounded-xl bg-emerald-700 px-4 py-3 font-black text-white disabled:opacity-50">送出名片 AI 審核</button>';
+    const action = box.querySelector('button');
+    const message = box.querySelector('[role="status"]');
+    if (submit) submit.disabled = true;
+    const current = () => action.isConnected && owner === window.currentUserProfile?.userId && state.drawerOpen;
+    action.addEventListener('click', async () => {
+      if (action.disabled || !current()) return;
+      action.disabled = true;
+      action.textContent = '名片審核中…';
+      try {
+        const response = await window.fetchAPI('reviewCardSafety', { reviewOwnExchangeCard: true }, true);
+        if (!current()) return;
+        const result = response?.data || response;
+        if (response?.success === false) throw new Error(response.error);
+        if (result?.exchangeCardReady === true) {
+          box.querySelector('p').textContent = '名片 AI 審核已通過';
+          message.textContent = submit ? '可以繼續編輯及送出貼文。' : '請返回貼文，再按一次讚。';
+          action.remove();
+          if (submit) submit.disabled = false;
+          return;
+        }
+        if (result?.exchangeCardReady === false) {
+          message.textContent = ['請到「我的名片」修改後再送審。', ...(result.reasons || []), ...(result.suggestions || [])].join(' ');
+        } else throw new Error('尚未取得審核結果，請稍後重試。');
+      } catch (error) {
+        if (current()) message.textContent = /Daily AI quota/.test(error?.message) ? '今日名片審核額度已用完，請明日再試。' : error?.message || '名片審核未完成，請稍後重試。';
+      } finally {
+        if (current()) { action.disabled = false; action.textContent = '重新送審'; }
+      }
+    });
+  }
+
   async function toggleLike(postHandle, button) {
     const handle = String(postHandle || '').trim();
     if (!handle || state.liking.has(handle)) return;
     state.liking.add(handle);
+    const owner = window.currentUserProfile?.userId;
+    const request = state.drawerRequest;
     if (button) button.disabled = true;
     try {
       const result = await window.fetchAPI('updateExchangeZonePost', { postHandle: handle, toggleLike: true }, true);
+      if (owner !== window.currentUserProfile?.userId) return;
+      if (needsCardReview(result)) {
+        if (request !== state.drawerRequest || !button?.isConnected || !state.panelOpen) return;
+        if (!state.drawerOpen) showDrawer(button);
+        const content = document.getElementById('exchange-zone-drawer-content');
+        if (!button.closest('#exchange-zone-drawer-content')) {
+          document.getElementById('exchange-zone-drawer-title').textContent = '名片審核';
+          content.replaceChildren();
+        }
+        const box = content.querySelector('[data-like-review]') || document.createElement('div');
+        if (!box.isConnected) {
+          box.dataset.likeReview = '';
+          content.prepend(box);
+          offerCardReview(box, owner);
+        }
+        box.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       if (result?.success === false) throw new Error(result.error || '按讚失敗');
       updateLikeButtons(handle, result);
     } catch (error) {
@@ -550,6 +611,7 @@
       : ['合作邀約', '商品服務', '活動邀請', '人才交流', '其他'];
     content.innerHTML = `
       <form id="exchange-zone-compose-form" class="space-y-5" autocomplete="off" data-form-type="other">
+        <div data-wall-review class="hidden"></div>
         <input type="hidden" name="postHandle" value="${escapeHtml(editing ? existingPost.postHandle : '')}">
         <input type="hidden" name="idempotencyKey" value="${escapeHtml(idempotencyKey())}">
         <div class="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800">
@@ -590,7 +652,15 @@
           ${editing ? 'AI 審核並儲存（不扣點）' : `AI 審核並發布・${state.access.publishCost} 點`}
         </button>
       </form>`;
-    setupMediaDraft(content.querySelector('#exchange-zone-compose-form'), existingPost);
+    const form = content.querySelector('#exchange-zone-compose-form');
+    setupMediaDraft(form, existingPost);
+    const draft = state.mediaDraft;
+    window.fetchAPI('getExchangeZoneAccess', { checkOwnCard: true }, true).then(result => {
+      if (state.mediaDraft !== draft || state.publishing || form.querySelector('[data-wall-review] button, [data-wall-review] p')) return;
+      if (result?.cardIssue === 'REVIEW_REQUIRED') {
+        offerCardReview(form.querySelector('[data-wall-review]'), draft.owner, form.querySelector('[type="submit"]'));
+      }
+    }).catch(() => { /* Server qualification still runs before upload and publish. */ });
   }
 
   window.openExchangeZoneCompose = function(trigger) {
@@ -603,7 +673,7 @@
   };
 
   async function publishCompose(form) {
-    if (state.publishing) return;
+    if (state.publishing || form.querySelector('[data-review-own-card]')) return;
     const selectedTags = Array.from(form.querySelectorAll('[name="contactTags"]:checked')).map((input) => input.value);
     const errorBox = document.getElementById('exchange-zone-compose-error');
     const reviewBox = document.getElementById('exchange-zone-ai-review-status');
@@ -642,6 +712,7 @@
         media
       }, true);
       if (result?.success === false) {
+        if (needsCardReview(result)) throw new Error('本人名片尚未通過 AI 審核');
         if (reviewBox && result?.aiReview) {
           const suggestions = Array.isArray(result.aiReview.suggestions) ? result.aiReview.suggestions : [];
           reviewBox.className = 'rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] font-bold text-amber-800';
@@ -653,7 +724,11 @@
       await window.loadExchangeZone?.();
       if (owner === window.currentUserProfile?.userId && form.isConnected) renderPublishSuccess(result, editing);
     } catch (error) {
-      if (errorBox) {
+      if (needsCardReview(error) && state.mediaDraft === draft && owner === window.currentUserProfile?.userId) {
+        const box = form.querySelector('[data-wall-review]');
+        offerCardReview(box, owner, button);
+        box.scrollIntoView({ block: 'nearest' });
+      } else if (errorBox) {
         errorBox.textContent = error?.message || '刊登失敗，請稍後再試';
         errorBox.classList.remove('hidden');
       }
@@ -661,7 +736,7 @@
       state.publishing = false;
       if (form.isConnected) { form.querySelector('[data-media-input]').disabled = false; renderMediaDraft(); }
       if (button) {
-        button.disabled = false;
+        button.disabled = !!form.querySelector('[data-review-own-card]');
         const editing = Boolean(String(new FormData(form).get('postHandle') || ''));
         button.innerHTML = `<span class="material-symbols-outlined text-[21px]">${editing ? 'save' : 'send'}</span>${editing ? 'AI 審核並儲存（不扣點）' : `AI 審核並發布・${state.access.publishCost} 點`}`;
       }

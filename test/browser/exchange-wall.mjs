@@ -39,7 +39,12 @@ try{
    const access={mode:'open',allowed:true,canPublish:true,publishCost:10,contactTags:['合作邀約','商品服務']};
    window.posts=[{postHandle:'sample',title:'店家好康｜一起探索好店',body:'分享在地好店與會員專屬好康。\n歡迎對商品有興趣的朋友交流。',author:{name:'示範店家'},publishedAt:'2026-12-26T10:00:00Z',contactTags:['商品服務'],media:[{type:'image',url:'https://exchange.test/assets/home-explore-16x9.webp'},{type:'image',url:'https://exchange.test/assets/card-collection-intro-v1.webp'},{type:'video',url:'https://exchange.test/exchange-media/video.mp4'}],couponAvailable:true,couponTitle:'會員體驗折抵券',couponStatus:'available',coupon:{title:'會員體驗折抵券',description:'到店消費享優惠',expiresAt:'2099-12-31',canRedeem:true},canEdit:false,likeCount:3}];
    window.writes=[];window.fetchAPI=async(action,payload)=>{
-    if(action==='getExchangeZoneAccess')return{success:true,access};
+    if(action==='getExchangeZoneAccess')return{success:true,access,cardIssue:payload.checkOwnCard&&!window.cardReady?'REVIEW_REQUIRED':''};
+    if(action==='reviewCardSafety'&&payload.reviewOwnExchangeCard){
+     if(!window.tried){window.tried=true;return {success:false,error:'暫時無法驗證審核結果'};}
+     window.cardReady=true;return {exchangeCardReady:true};
+    }
+    if(payload.toggleLike&&!window.cardReady)return{success:false,error:'本人名片尚未通過 AI 審核；通過後即可開始交流'};
     if(action==='listExchangeZonePosts')return{success:true,access,posts:window.posts.filter(p=>!payload.ownOnly||p.canEdit)};
     if(action==='getExchangeZonePost')return{success:true,post:window.posts.find(p=>p.postHandle===payload.postHandle)};
     if(action==='publishExchangeZonePost'||action==='updateExchangeZonePost'){
@@ -61,6 +66,14 @@ try{
   await page.locator('[data-media-input]').setInputFiles([{name:'test.webp',mimeType:'image/webp',buffer:readFileSync(new URL('assets/home-explore-16x9.webp',root))},{name:'test.mp4',mimeType:'video/mp4',buffer:Buffer.from('synthetic test only')}]);
   assert.equal(await page.locator('[data-media-preview] .exchange-media-preview').count(),2);
   await page.locator('[name="couponEnabled"]').check();await page.locator('[name="couponTitle"]').fill('測試優惠券');await page.locator('[name="couponDescription"]').fill('合成測試優惠');await page.locator('[name="couponExpiresAt"]').fill('2099-12-31');
+  const review=page.locator('[data-review-own-card]');
+  await review.waitFor();assert.ok(await page.locator('#exchange-zone-publish-button').isDisabled());
+  await review.click();await page.getByText('暫時無法驗證審核結果').waitFor();
+  assert.ok(await page.locator('#exchange-zone-publish-button').isDisabled());
+  await review.click();await page.getByText('名片 AI 審核已通過').waitFor();
+  assert.equal(await page.locator('[name="title"]').inputValue(),'合成媒體貼文');
+  assert.equal(await page.locator('[data-media-preview] .exchange-media-preview').count(),2);
+  assert.equal(await page.evaluate(()=>window.writes.length),0);assert.equal(uploads,0);
   failUpload=true;await page.locator('#exchange-zone-publish-button').click();await page.locator('#exchange-zone-compose-error').waitFor();assert.equal(await page.evaluate(()=>window.writes.length),0);
   await page.locator('#exchange-zone-publish-button').click();await page.locator('#exchange-zone-success-close').waitFor();const [write]=await page.evaluate(()=>window.writes);
   assert.equal(write.action,'publishExchangeZonePost');assert.equal(write.payload.media.length,2);assert.equal(write.payload.coupon.title,'測試優惠券');assert.equal(uploads,3);
@@ -71,6 +84,10 @@ try{
   await page.locator('#exchange-zone-success-close').click();await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});
   assert.ok(await page.locator('[data-exchange-post-handle="new"] .exchange-wall-photos img').isVisible());assert.deepEqual(errors,[]);
   if(process.env.EXCHANGE_WALL_SCREENSHOT&&width===390)await page.screenshot({path:process.env.EXCHANGE_WALL_SCREENSHOT});
+  await page.evaluate(()=>{window.cardReady=false;});
+  await page.locator('[data-exchange-like="sample"]').first().click();await review.waitFor();
+  await review.click();await page.getByText('請返回貼文，再按一次讚。').waitFor();
+  assert.equal(await page.evaluate(()=>window.writes.length),2);
   console.log('PASS wall',width,'upload retry, publish with mixed media/coupon, edit and remove, no re-upload');await page.close();
  }
 }finally{await browser.close()}
