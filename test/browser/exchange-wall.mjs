@@ -14,19 +14,28 @@ const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
  for(const width of [390,1000]){
   const page=await browser.newPage({viewport:{width,height:950},hasTouch:width===390});
-  const errors=[];let uploads=0,failUpload=false;
+  const errors=[];let uploads=0,failUpload=false,posterBytes,posterTries=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://cdn.tailwindcss.com**',route=>route.fulfill({contentType:'application/javascript',body:tailwind}));
   await page.route('https://exchange.test/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    if(path==='/v1/exchange-zone/media'){
     assert.equal(route.request().headers()['authorization'],'Bearer synthetic-token');
+    const posterFor=new URL(route.request().url()).searchParams.get('posterFor');
+    if(posterFor){
+     assert.equal(posterFor,'exchange-media/video.mp4');
+     assert.equal(route.request().headers()['content-type'],'image/jpeg');
+     posterBytes=route.request().postDataBuffer();assert.equal(posterBytes.readUInt16BE(0),0xffd8);
+     if(++posterTries===1)return route.fulfill({status:503,json:{success:false}});
+     return route.fulfill({status:201,json:{success:true,poster:'https://exchange.test/'+posterFor+'.poster.jpg'}});
+    }
     uploads++;
     if(failUpload){failUpload=false;return route.fulfill({status:503,json:{success:false,error:'合成上傳失敗'}});}
     const type=route.request().headers()['content-type']==='video/mp4'?'video':'image';
     const key=type==='video'?'exchange-media/video.mp4':'exchange-media/photo.webp';
     return route.fulfill({status:201,json:{success:true,media:{key,type,url:'https://exchange.test/'+key}}});
    }
+   if(path==='/exchange-media/video.mp4.poster.jpg')return route.fulfill({contentType:'image/jpeg',body:posterBytes});
    if(path==='/exchange-media/photo.webp')return route.fulfill({contentType:'image/webp',body:readFileSync(new URL('assets/home-explore-16x9.webp',root))});
    if(path==='/exchange-media/video.mp4')return route.fulfill({contentType:'video/mp4',body:readFileSync(new URL('assets/card-collection-intro-v1.mp4',root))});
    if(path==='/')return route.fulfill({contentType:'text/html',body:html});
@@ -49,7 +58,7 @@ try{
     if(action==='getExchangeZonePost')return{success:true,post:window.posts.find(p=>p.postHandle===payload.postHandle)};
     if(action==='publishExchangeZonePost'||action==='updateExchangeZonePost'){
      window.writes.push({action,payload});
-     const post={postHandle:'new',title:payload.title,body:payload.body,author:{name:'合成作者'},publishedAt:'2026-12-26T10:00:00Z',contactTags:payload.contactTags,canEdit:true,cardAvailable:false,media:payload.media.map(m=>({...m,url:'https://exchange.test/'+m.key})),couponAvailable:!!payload.coupon?.enabled,couponTitle:payload.coupon?.title,couponStatus:'available',coupon:payload.coupon?.enabled?{...payload.coupon,isOwner:true,canRedeem:false}:null};
+     const post={postHandle:'new',title:payload.title,body:payload.body,author:{name:'合成作者'},publishedAt:'2026-12-26T10:00:00Z',contactTags:payload.contactTags,canEdit:true,cardAvailable:false,media:payload.media.map(m=>({...m,url:'https://exchange.test/'+m.key,poster:m.type==='video'?'https://exchange.test/'+m.key+'.poster.jpg':undefined})),couponAvailable:!!payload.coupon?.enabled,couponTitle:payload.coupon?.title,couponStatus:'available',coupon:payload.coupon?.enabled?{...payload.coupon,isOwner:true,canRedeem:false}:null};
      window.posts=[post,...window.posts.filter(p=>p.postHandle!=='new')];return {success:true,postHandle:'new',chargedPoints:action==='publishExchangeZonePost'?10:0,aiReview:{passed:true}};
     }
     return {success:true};
@@ -63,7 +72,7 @@ try{
   await page.locator('.exchange-wall-coupon').click();await page.locator('[data-exchange-coupon-detail]').waitFor();await page.locator('#exchange-zone-drawer-close').click();await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});
   await page.locator('#exchange-zone-compose-button').click();await page.locator('#exchange-zone-compose-form').waitFor();await page.locator('[name="couponEnabled"]').waitFor();
   await page.locator('[name="title"]').fill('合成媒體貼文');await page.locator('[name="body"]').fill('合成測試可同時上架圖片、影片、文案與優惠券。');
-  await page.locator('[data-media-input]').setInputFiles([{name:'test.webp',mimeType:'image/webp',buffer:readFileSync(new URL('assets/home-explore-16x9.webp',root))},{name:'test.mp4',mimeType:'video/mp4',buffer:Buffer.from('synthetic test only')}]);
+  await page.locator('[data-media-input]').setInputFiles([{name:'test.webp',mimeType:'image/webp',buffer:readFileSync(new URL('assets/home-explore-16x9.webp',root))},{name:'test.mp4',mimeType:'video/mp4',buffer:readFileSync(new URL('assets/card-collection-intro-v1.mp4',root))}]);
   assert.equal(await page.locator('[data-media-preview] .exchange-media-preview').count(),2);
   await page.locator('[name="couponEnabled"]').check();await page.locator('[name="couponTitle"]').fill('測試優惠券');await page.locator('[name="couponDescription"]').fill('合成測試優惠');await page.locator('[name="couponExpiresAt"]').fill('2099-12-31');
   const review=page.locator('[data-review-own-card]');
@@ -74,11 +83,21 @@ try{
   assert.equal(await page.locator('[name="title"]').inputValue(),'合成媒體貼文');
   assert.equal(await page.locator('[data-media-preview] .exchange-media-preview').count(),2);
   assert.equal(await page.evaluate(()=>window.writes.length),0);assert.equal(uploads,0);
+  await page.waitForFunction(()=>document.querySelector('[data-media-preview] video')?.poster.startsWith('data:image/jpeg;base64,'));
   failUpload=true;await page.locator('#exchange-zone-publish-button').click();await page.locator('#exchange-zone-compose-error').waitFor();assert.equal(await page.evaluate(()=>window.writes.length),0);
+  await page.locator('#exchange-zone-publish-button').click();await page.getByText('縮圖上傳失敗，請重試，影片已保留。').waitFor();
+  assert.equal(uploads,3);assert.equal(await page.evaluate(()=>window.writes.length),0);
   await page.locator('#exchange-zone-publish-button').click();await page.locator('#exchange-zone-success-close').waitFor();const [write]=await page.evaluate(()=>window.writes);
   assert.equal(write.action,'publishExchangeZonePost');assert.equal(write.payload.media.length,2);assert.equal(write.payload.coupon.title,'測試優惠券');assert.equal(uploads,3);
   await page.locator('#exchange-zone-success-close').click();await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});
-  await page.locator('[data-exchange-post-handle="new"] [data-wall-open]').last().click();await page.locator('#exchange-zone-edit-button').click();
+  const video=page.locator('[data-exchange-post-handle="new"] video');
+  assert.equal(posterTries,2);
+  assert.equal(await video.evaluate(async v=>{const img=new Image();img.src=v.poster;await img.decode();return v.paused&&img.width>100&&v.poster.endsWith('.mp4.poster.jpg');}),true);
+  await video.evaluate(async v=>{v.muted=true;await v.play();v.pause();});
+  await page.locator('[data-exchange-post-handle="new"] [data-wall-open]').last().click();await page.locator('#exchange-zone-edit-button').waitFor();
+  assert.match(await page.locator('#exchange-zone-drawer-content video').getAttribute('poster'),/poster[.]jpg$/);
+  await page.locator('#exchange-zone-edit-button').click();
+  assert.match(await page.locator('[data-media-preview] video').getAttribute('poster'),/poster[.]jpg$/);
   assert.equal(await page.locator('[data-media-preview] .exchange-media-preview').count(),2);await page.locator('[data-remove-media="1"]').click();
   await page.locator('#exchange-zone-publish-button').click();await page.locator('#exchange-zone-success-close').waitFor();const saved=await page.evaluate(()=>window.writes.at(-1));assert.equal(saved.action,'updateExchangeZonePost');assert.equal(saved.payload.media.length,1);assert.equal(uploads,3);assert.equal(saved.payload.coupon.title,'測試優惠券');
   await page.locator('#exchange-zone-success-close').click();await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});

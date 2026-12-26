@@ -55,7 +55,7 @@ async function uploadedFirstFrame(source){
   }
 }
 
-async function firstFrame(source){
+export async function firstFrame(source){
   const video = document.createElement('video');
   video.preload = 'auto';
   video.defaultMuted = video.muted = true;
