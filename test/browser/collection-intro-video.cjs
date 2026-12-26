@@ -14,7 +14,7 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
         const url=new URL(route.request().url());
         if(url.pathname==='/')return route.fulfill({
           contentType:'text/html; charset=utf-8',
-          body:`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/tutorial-center.css"><link rel="stylesheet" href="/css/home-discovery-20261110.css"><style>*{box-sizing:border-box}body{margin:0}#app{width:100%;max-width:448px;margin:auto}#main{padding-inline:16px}#home-profile-card{height:100px;margin-inline:-16px}#page-card{margin-top:24px}#page-card>.bg-white{padding:12px 16px}.hidden,[hidden]{display:none!important}.flex{display:flex}.relative{position:relative}</style><body class="home-page shared-front-banner-page"><div id="app"><main id="main"><div id="home-profile-card"></div><div id="page-home">${home}</div>${collection}</main></div><script src="/js/modules/home-discovery-20261110.js"></script></body>`
+          body:`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/tutorial-center.css"><link rel="stylesheet" href="/css/home-discovery-20261110.css"><style>*{box-sizing:border-box}body{margin:0}#app{width:100%;max-width:448px;margin:auto}#main{padding-inline:16px}#main.space-y-6>:not([hidden])~:not([hidden]){margin-block:24px 0}#home-profile-card{height:100px;margin-inline:-16px}body.home-page #page-home{margin-top:0!important}#auxiliary-panel{height:4px;border-top:1px solid #eee}#page-card{margin-top:24px}#page-card>.bg-white{padding:12px 16px}.hidden,[hidden]{display:none!important}.flex{display:flex}.relative{position:relative}</style><body class="home-page shared-front-banner-page"><div id="app"><main id="main" class="space-y-6"><div class="hidden"></div><div id="home-profile-card"></div><div id="page-home">${home}</div><div id="auxiliary-panel" hidden></div>${collection}</main></div><script src="/js/modules/home-discovery-20261110.js"></script></body>`
         });
         if(url.pathname.endsWith('card-collection-intro-v1.mp4'))videoRequests++;
         const path='.'+url.pathname;
@@ -32,6 +32,7 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
         document.getElementById('page-home').classList.add('hidden');
         document.getElementById('page-card').classList.remove('hidden');
         document.body.classList.remove('home-page');
+        document.getElementById('auxiliary-panel').hidden=false;
       });
       await page.waitForFunction(()=>{const v=document.getElementById('collection-film-play');return v.currentTime>.15&&!v.paused;},null,{timeout:10000});
       assert.equal(await homePlayer.evaluate(v=>v.paused),true);
@@ -41,6 +42,8 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
       const cardHeader=await page.locator('#home-profile-card').boundingBox();
       assert.ok(Math.abs(frame.x-homeFrame.x)<1&&Math.abs(frame.width-homeFrame.width)<1,'collection video has the same side margins and width as home');
       assert.ok(Math.abs((frame.y-cardHeader.y-cardHeader.height)-(homeFrame.y-homeHeader.y-homeHeader.height))<1,'collection video has the same space after the header');
+      assert.ok(Math.abs(frame.y-cardHeader.y-cardHeader.height-6)<1,'collection video starts 6px after the navigation despite the auxiliary panel');
+      assert.ok(Math.abs(cardHeader.y)<1,'collection navigation begins at the top of main');
       const scan=await page.locator('#collected-card-camera-label').boundingBox();
       assert.ok(scan&&frame.y+frame.height<=scan.y,'video precedes collection controls');
       assert.equal(await page.getByRole('button',{name:'相簿上傳'}).isVisible(),true);
