@@ -31,6 +31,30 @@ test('authenticated image and MP4 upload keeps content type and opaque ownership
   assert.deepEqual(await verifyExchangeMedia([],f.env,uid),[]);
   assert.deepEqual(publicExchangeMedia('malformed',f.env),[]);
 });
+test('poster is an immutable JPEG bound to the uploaded video owner, outside photo slots',async()=>{
+ const f=fixture();
+ const video=(await (await f.upload(mp4,'video/mp4')).json()).media;
+ const jpeg=Uint8Array.from([255,216,255,224,0,0,0,0,0,0,255,217]);
+ const send=(key,user=uid,bytes=jpeg)=>handleExchangeMediaUpload(new Request('https://worker.test/v1/exchange-zone/media?posterFor='+encodeURIComponent(key),{
+   method:'POST',headers:{'Content-Type':'image/jpeg','X-Exchange-Media-Size':String(bytes.length)},body:bytes
+ }),f.env,async()=>({userId:user}));
+ assert.equal((await send(video.key,peer)).status,403);
+ assert.equal((await send('../wrong.mp4')).status,400);
+ assert.equal((await send(video.key,uid,png)).status,400);
+ assert.equal(f.objects.size,1);
+ const result=await send(video.key);
+ assert.equal(result.status,201);
+ const poster=(await result.json()).poster;
+ assert.equal(poster,video.url+'.poster.jpg');
+ const stored=f.objects.get(video.key+'.poster.jpg');
+ assert.equal(stored.httpMetadata.contentType,'image/jpeg');
+ assert.equal((await send(video.key)).status,200);
+ assert.equal(f.objects.get(video.key+'.poster.jpg'),stored);
+ const photos=await Promise.all(Array.from({length:4},async()=> (await (await f.upload(png,'image/png')).json()).media));
+ const refs=await verifyExchangeMedia([video,...photos],f.env,uid);
+ const wall=publicExchangeMedia(JSON.stringify(refs),f.env);
+ assert.equal(wall.length,5);assert.equal(wall[0].poster,poster);assert.ok(!wall[1].poster);
+});
 test('anonymous, oversized, mismatched length, active HTML and invalid MP4 cannot write objects',async()=>{
  const f=fixture();
  for(const result of [await f.upload(png,'image/png',null),await f.upload(png,'image/png',uid,9*1024*1024),await f.upload(png,'image/png',uid,png.length+1),await f.upload(png,'text/html'),await f.upload(png,'video/mp4')])assert.ok(result.status>=400);

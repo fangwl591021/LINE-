@@ -95,7 +95,10 @@ export async function verifyExchangeMedia(value, env, uid) {
 export function publicExchangeMedia(value, env, own = false) {
   try {
     const refs = wallMediaNormalizedRefs(JSON.parse(value || '[]'));
-    return refs.map(item => ({ type: item.type, url: `${wallMediaPublicBase(env)}/${item.key}`, ...(own ? { key: item.key } : {}) }));
+    return refs.map(item => {
+      const url = `${wallMediaPublicBase(env)}/${item.key}`;
+      return { type: item.type, url, ...(item.type === 'video' ? { poster: url + '.poster.jpg' } : {}), ...(own ? { key: item.key } : {}) };
+    });
   } catch { return []; }
 }
 
@@ -111,6 +114,23 @@ export async function handleExchangeMediaUpload(request, env, authorize) {
     const size = wallMediaReadSize(request, type === 'video' ? wallMediaVIDEO_LIMIT : wallMediaIMAGE_LIMIT);
     const base = wallMediaPublicBase(env);
     if (!env.IMG_BUCKET) wallMediaFail('媒體儲存服務尚未啟用', 503);
+    const posterFor = new URL(request.url).searchParams.get('posterFor');
+    if (posterFor !== null) {
+      if (mime !== 'image/jpeg' || size > 2 * 1024 * 1024) wallMediaFail('縮圖須為 2 MB 內的 JPEG 圖片');
+      await verifyExchangeMedia([{ type: 'video', key: posterFor }], env, actor.userId);
+      const key = posterFor + '.poster.jpg';
+      const bytes = await wallMediaReadBytes(request, size);
+      if (!wallMediaCheckSignature(bytes, mime) || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) wallMediaFail('影片縮圖格式不正確');
+      // One immutable sidecar per owned MP4. A retry cannot replace an existing poster.
+      if (await env.IMG_BUCKET.head(key)) return wallMediaResponse({ success: true, poster: base + '/' + key }, 200);
+      const stored = await env.IMG_BUCKET.put(key, bytes, {
+        onlyIf: { etagDoesNotMatch: '*' },
+        httpMetadata: { contentType: mime, cacheControl: 'public, max-age=31536000, immutable' },
+        customMetadata: { media: 'exchange-poster-v1' }
+      });
+      if (!stored && !(await env.IMG_BUCKET.head(key))) wallMediaFail('縮圖儲存失敗，請重試', 503);
+      return wallMediaResponse({ success: true, poster: base + '/' + key }, stored ? 201 : 200);
+    }
     const bytes = await wallMediaReadBytes(request, size);
     if (!wallMediaCheckSignature(bytes, mime)) wallMediaFail('檔案內容與指定格式不符', 415);
     const key = `exchange-media/${crypto.randomUUID()}.${wallMediaTYPES[mime]}`;

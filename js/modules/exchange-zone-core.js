@@ -224,7 +224,33 @@
     if (!media.length) return '';
     const images = media.filter(item => item.type === 'image');
     const video = media.find(item => item.type === 'video');
-    return `<div class="exchange-wall-media">${images.length ? `<div class="exchange-wall-photos" data-count="${images.length}">${images.map((item, index) => `<img src="${escapeHtml(safeHttpsUrl(item.url))}" alt="貼文圖片 ${index + 1}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`).join('')}</div>` : ''}${video ? `<video controls playsinline preload="none" aria-label="貼文影片" src="${escapeHtml(safeHttpsUrl(video.url))}"></video>` : ''}</div>`;
+    const poster = safeHttpsUrl(video?.poster) || safeHttpsUrl(images[0]?.url);
+    return `<div class="exchange-wall-media">${images.length ? `<div class="exchange-wall-photos" data-count="${images.length}">${images.map((item, index) => `<img src="${escapeHtml(safeHttpsUrl(item.url))}" alt="貼文圖片 ${index + 1}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`).join('')}</div>` : ''}${video ? `<video controls playsinline preload="none" aria-label="貼文影片" ${poster ? `poster="${escapeHtml(poster)}"` : ''} src="${escapeHtml(safeHttpsUrl(video.url))}"></video>` : ''}</div>`;
+  }
+
+  function checkWallPosters(root) {
+    root.querySelectorAll('.exchange-wall-media video').forEach(video => {
+      const fallback = () => {
+        if (!video.isConnected || !video.paused || video.currentTime || video.readyState >= 2) return;
+        const photo = video.parentElement.querySelector('.exchange-wall-photos img')?.src;
+        if (photo && photo !== video.poster) { video.poster = photo; return; }
+        // Older uploads without a JPEG: request a paused starting frame only near the viewport.
+        video.removeAttribute('poster');
+        video.preload = 'metadata';
+        video.src = video.src.split('#')[0] + '#t=0.001';
+      };
+      const check = () => {
+        if (!video.poster) return fallback();
+        const image = new Image();
+        image.onerror = fallback;
+        image.src = video.poster;
+      };
+      if (!window.IntersectionObserver) return check();
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) { observer.disconnect(); check(); }
+      });
+      observer.observe(video);
+    });
   }
 
   function wallCouponHtml(post) {
@@ -264,6 +290,7 @@
         </article>`;
     }).join('');
     bindAvatarImages(list);
+    checkWallPosters(list);
   }
 
   function pauseWallVideos() {
@@ -461,6 +488,7 @@
       <button id="exchange-zone-visibility-button" type="button" aria-pressed="${post.isHidden ? 'true' : 'false'}" class="mt-3 w-full min-h-14 rounded-2xl border border-amber-200 bg-amber-50 px-4 text-[16px] font-black text-amber-800 flex items-center justify-center gap-2 disabled:opacity-50"><span class="material-symbols-outlined text-[22px]">${post.isHidden ? 'visibility' : 'visibility_off'}</span>${post.isHidden ? '重新顯示貼文' : '隱藏貼文'}</button>` : ''}`;
 
     bindAvatarImages(content);
+    checkWallPosters(content);
     document.getElementById('exchange-zone-visibility-button')?.addEventListener('click', async (event) => {
       const button = event.currentTarget;
       const owner = window.currentUserProfile?.userId;
@@ -549,13 +577,13 @@
     const target = draft.form.querySelector('[data-media-preview]');
     target.innerHTML = draft.items.map((item, index) => {
       const url = escapeHtml(item.preview || safeHttpsUrl(item.url));
-      return `<div class="exchange-media-preview">${item.type === 'video' ? `<video controls playsinline preload="metadata" src="${url}"></video>` : `<img alt="附件圖片" src="${url}">`}<button type="button" data-remove-media="${index}" aria-label="移除附件 ${index + 1}" ${state.publishing ? 'disabled' : ''}>×</button></div>`;
+      return `<div class="exchange-media-preview">${item.type === 'video' ? `<video controls playsinline preload="metadata" ${item.poster ? `poster="${escapeHtml(item.poster)}"` : ''} src="${url}"></video>` : `<img alt="附件圖片" src="${url}">`}<button type="button" data-remove-media="${index}" aria-label="移除附件 ${index + 1}" ${state.publishing ? 'disabled' : ''}>×</button></div>`;
     }).join('');
   }
 
   function setupMediaDraft(form, post) {
     clearMediaDraft();
-    const existing = Array.isArray(post?.media) ? post.media.filter(item => item.key && safeHttpsUrl(item.url)).map(item => ({ key: item.key, type: item.type, url: item.url })) : [];
+    const existing = Array.isArray(post?.media) ? post.media.filter(item => item.key && safeHttpsUrl(item.url)).map(item => ({ key: item.key, type: item.type, url: item.url, poster: safeHttpsUrl(item.poster) })) : [];
     const draft = { form, items: existing, owner: window.currentUserProfile?.userId, controller: new AbortController() };
     state.mediaDraft = draft;
     form.querySelector('[data-media-input]').addEventListener('change', event => {
@@ -567,7 +595,18 @@
         const type = mime === 'video/mp4' ? 'video' : 'image';
         if (!Object.values(fileMime).includes(mime) || file.size === 0 || file.size > (type === 'video' ? 40 : 8) * 1024 * 1024) { window.showToast?.('請選擇 8 MB 內圖片或 40 MB 內 MP4 影片', true); continue; }
         if (draft.items.filter(item => item.type === type).length >= (type === 'video' ? 1 : 4)) { window.showToast?.('每則貼文最多 4 張圖片、1 部影片', true); continue; }
-        draft.items.push({ type, file, mime, preview: URL.createObjectURL(file) });
+        const item = { type, file, mime, preview: URL.createObjectURL(file) };
+        draft.items.push(item);
+        if (type === 'video') {
+          item.capture = import('./store-cover-video-upload.mjs?v=4')
+            .then(module => module.firstFrame(item.preview))
+            .then(poster => {
+              if (state.mediaDraft !== draft || !draft.items.includes(item)) return;
+              item.poster = poster;
+              const preview = form.querySelector('[data-media-preview] video');
+              if (preview) preview.poster = poster;
+            }).catch(() => { /* Keep native video playback when the device cannot decode local MP4. */ });
+        }
       }
       renderMediaDraft();
     });
@@ -583,19 +622,34 @@
 
   async function uploadMediaDraft(draft, button) {
     if (!draft) return undefined;
-    if (!draft.items.some(item => !item.key)) return draft.items.map(({ key, type }) => ({ key, type }));
+    const needsPoster = item => item.type === 'video' && item.file && !item.posterSaved;
+    if (!draft.items.some(item => !item.key || needsPoster(item))) return draft.items.map(({ key, type }) => ({ key, type }));
     const token = window.liff?.getAccessToken?.();
     if (!token) throw Error('請重新登入 LINE，再上傳媒體');
     const endpoint = new URL('/v1/exchange-zone/media', window.Config?.WORKER_URL || window.WORKER_URL);
     for (const [index, item] of draft.items.entries()) {
-      if (item.key) continue;
+      if (item.key && !needsPoster(item)) continue;
       if (state.mediaDraft !== draft || draft.owner !== window.currentUserProfile?.userId) throw Error('上傳已取消');
-      if (button) button.textContent = `媒體上傳 ${index + 1}/${draft.items.length}…`;
-      const result = await fetch(endpoint, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': item.mime, 'X-Exchange-Media-Size': String(item.file.size) }, body: item.file, signal: draft.controller.signal });
-      const data = await result.json();
-      if (!result.ok || data?.success !== true || data.media?.type !== item.type || !data.media?.key) throw Error(data.error || '媒體上傳失敗，請重試');
-      item.key = data.media.key;
-      item.url = data.media.url;
+      if (!item.key) {
+        if (button) button.textContent = `媒體上傳 ${index + 1}/${draft.items.length}…`;
+        const result = await fetch(endpoint, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': item.mime, 'X-Exchange-Media-Size': String(item.file.size) }, body: item.file, signal: draft.controller.signal });
+        const data = await result.json();
+        if (!result.ok || data?.success !== true || data.media?.type !== item.type || !data.media?.key) throw Error(data.error || '媒體上傳失敗，請重試');
+        item.key = data.media.key;
+        item.url = data.media.url;
+      }
+      if (needsPoster(item)) {
+        if (button) button.textContent = '處理影片縮圖…';
+        await item.capture;
+        if (!item.poster) continue;
+        if (state.mediaDraft !== draft || draft.owner !== window.currentUserProfile?.userId) throw Error('上傳已取消');
+        const target = new URL(endpoint);
+        target.searchParams.set('posterFor', item.key);
+        const bytes = Uint8Array.from(atob(item.poster.split(',')[1]), c => c.charCodeAt(0));
+        const saved = await fetch(target, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/jpeg', 'X-Exchange-Media-Size': String(bytes.length) }, body: bytes, signal: draft.controller.signal });
+        if (!saved.ok || !(await saved.json()).poster) throw Error('縮圖上傳失敗，請重試，影片已保留。');
+        item.posterSaved = true;
+      }
     }
     return draft.items.map(({ key, type }) => ({ key, type }));
   }

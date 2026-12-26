@@ -1,6 +1,6 @@
 (function() {
   const current = document.currentScript?.src || location.href;
-  const base = new URL('exchange-zone-core.js?v=20261226-card-review&return=1', current).href;
+  const base = new URL('exchange-zone-core.js?v=20261226-first-frame&return=1', current).href;
   const overlay = new URL('exchange-zone-delete-overlay.js?v=20260814-youtube-poster', current).href;
   const coupon = new URL('exchange-zone-coupon.js?v=20260814-coupon-phase1', current).href;
   let chatModule, chatRequest = 0;
