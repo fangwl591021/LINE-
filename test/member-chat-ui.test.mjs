@@ -146,7 +146,7 @@ test('exchange navigation is a single fixed top tablist with an optional embedde
 test('exchange publishing entry is available on the wall and My Posts', () => {
   const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
   assert.ok(read('css/exchange-zone.css').includes('#page-exchange-zone:not([data-exchange-tab="public"]):not([data-exchange-tab="mine"]) .exchange-feed-intro{display:none}'));
-  assert.match(read('index.html'), /css\/exchange-zone\.css\?v=5/);
+  assert.match(read('index.html'), /css\/exchange-zone\.css\?v=6/);
 });
 
 test('member search hides duplicate preferences and notification copy without changing values', () => {

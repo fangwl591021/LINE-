@@ -69,6 +69,21 @@ try{
   assert.equal(await page.locator('#exchange-tab-public').textContent(),'動態牆');
   assert.equal(await page.locator('.exchange-wall-photos img').count(),2);assert.equal(await page.locator('.exchange-wall-media video').getAttribute('preload'),'none');
   assert.equal(await page.locator('.exchange-wall-coupon').count(),1);
+  const copy=page.locator('[data-exchange-post-handle="sample"] .exchange-wall-copy');
+  const lineCount=el=>el.getBoundingClientRect().height/parseFloat(getComputedStyle(el).lineHeight);
+  assert.ok(await copy.evaluate(lineCount)<10);
+  const originalBody=await copy.textContent();
+  for(const body of [Array.from({length:15},(_,i)=>'第'+(i+1)+'行').join('\n'),'歡迎參加交流活動，一起認識好夥伴。'.repeat(40)]){
+   await page.evaluate(async body=>{window.posts[0].body=body;await window.loadExchangeZone();},body);
+   assert.ok(Math.abs(await copy.evaluate(lineCount)-10)<0.1);
+   await page.locator('[data-exchange-post-handle="sample"] footer [data-wall-open]').click();
+   const detail=page.locator('#exchange-zone-drawer-content article').first();
+   assert.equal(await detail.textContent(),body);
+   assert.ok(await detail.evaluate(lineCount)>10);
+   await page.locator('#exchange-zone-drawer-close').click();
+   await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});
+  }
+  await page.evaluate(async body=>{window.posts[0].body=body;await window.loadExchangeZone();},originalBody);
   await page.locator('.exchange-wall-coupon').click();await page.locator('[data-exchange-coupon-detail]').waitFor();await page.locator('#exchange-zone-drawer-close').click();await page.locator('#exchange-zone-drawer').waitFor({state:'hidden'});
   await page.locator('#exchange-zone-compose-button').click();await page.locator('#exchange-zone-compose-form').waitFor();await page.locator('[name="couponEnabled"]').waitFor();
   await page.locator('[name="title"]').fill('合成媒體貼文');await page.locator('[name="body"]').fill('合成測試可同時上架圖片、影片、文案與優惠券。');

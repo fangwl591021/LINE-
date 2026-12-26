@@ -32,6 +32,7 @@
 .exchange-wall-author{display:flex;align-items:center;gap:10px}.exchange-wall-author>div{flex:1;min-width:0}.exchange-wall-author strong,.exchange-wall-author time{display:block}.exchange-wall-author strong{font-size:15px;color:#173c37}.exchange-wall-author time{font-size:12px;color:#81928c;margin-top:3px}
 .exchange-wall-title{font-size:19px;font-weight:800;color:#173a35;line-height:1.35;margin:13px 0 6px;overflow-wrap:anywhere}
 .exchange-wall-copy{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.65;color:#324b45;margin:0}
+#exchange-zone-list .exchange-wall-copy{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:10;line-clamp:10;overflow:hidden}
 .exchange-wall-tags{margin-top:10px}.exchange-wall-tags:empty{display:none}
 .exchange-wall-media{display:grid;gap:8px;margin-top:13px}.exchange-wall-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;border-radius:12px;overflow:hidden}.exchange-wall-photos[data-count="1"]{grid-template-columns:1fr}.exchange-wall-photos img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#edf4f1}.exchange-wall-photos[data-count="1"] img{aspect-ratio:auto;max-height:520px;object-fit:contain}.exchange-wall-photos[data-count="3"] img:first-child{grid-column:1/-1;aspect-ratio:16/9}
 .exchange-wall-media video{width:100%;aspect-ratio:16/9;object-fit:contain;background:#102821;border-radius:12px;display:block}
