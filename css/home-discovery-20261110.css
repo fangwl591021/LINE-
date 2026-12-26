@@ -284,24 +284,25 @@ body.home-page:not(.business-home-v2-active) :is(#home-industry-benefits,#home-a
 body.home-page:not(.business-home-v2-active) #home-ai-match-interest-title {font-size:17px}
 body.home-page:not(.business-home-v2-active) #home-ai-match-interest-note {margin:0}
 
-/* Match the home film's margins while keeping the collection tools' padding. */
-body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #app {width:100%;max-width:none}
-/* Keep the collection page directly after the shared navigation, independent of the main stack's spacing and auxiliary panels. */
-body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #main {display:flex;flex-direction:column;gap:0;padding-top:0}
-body.shared-front-banner-page:not(.home-page):has(#page-card:not(.hidden)) #main > #home-profile-card {order:-2;flex:none;margin-block:0!important;box-shadow:none}
-body.shared-front-banner-page:not(.home-page) #main > #page-card:not(.hidden) {order:-1;flex:none;margin-block:0!important;padding-top:0}
-#page-card #collection-film-banner {
-  box-sizing:border-box;position:relative;width:calc(100% + 2rem);margin:0 -1rem;
-  padding:6px max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left));max-width:none
+/* The collection film and action row are inside the shared navigation card. */
+body.collection-page #app {width:100%;max-width:none}
+body.collection-page #main {padding-top:0}
+body.collection-page #main > #home-profile-card {display:block;margin-block:0!important;box-shadow:none}
+body.collection-page #main > #page-card:not(.hidden) {margin-block:0!important;padding-top:0}
+#collection-film-banner[hidden] {display:none!important}
+#collection-film-banner {
+  box-sizing:border-box;display:block;width:100%;margin:0;
+  padding:6px max(6px,env(safe-area-inset-right)) 0 max(6px,env(safe-area-inset-left))
 }
 #collection-film-play {display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:14px;background:#092f31;max-width:960px;margin:0 auto}
-#page-card .collection-film-toolbar {gap:6px;flex-wrap:nowrap}
-#page-card .collection-film-toolbar > strong {min-width:0;white-space:nowrap;font-size:clamp(14px,4vw,16px)}
-#page-card .collection-film-toolbar > button {flex-shrink:0;white-space:nowrap;min-height:44px;padding:0 10px}
+#collection-film-banner .collection-film-toolbar {gap:6px;flex-wrap:nowrap;margin:5px auto 0;padding:0 10px;max-width:960px}
+#collection-film-banner .collection-film-toolbar > strong {min-width:0;white-space:nowrap;font-size:clamp(14px,4vw,16px)}
+#collection-film-banner .collection-film-toolbar > button {flex-shrink:0;white-space:nowrap;min-height:44px;padding:0 10px}
 #collection-film-sound {border-radius:12px;background:#e0f4f0;color:#006450;font-size:14px;font-weight:800}
 @media(max-width:359px){
-  #page-card .collection-film-toolbar {gap:4px}
-  #page-card .collection-film-toolbar > button {font-size:12px;padding:0 7px}
+  #collection-film-banner .collection-film-toolbar {gap:4px}
+  #collection-film-banner .collection-film-toolbar > button {font-size:12px;padding:0 7px}
 }
+body.collection-page #page-card > .bg-white {padding-top:5px!important;border-top:0}
 #collection-film-error {text-align:center;font-size:14px;padding:4px}
 #collection-film-error button {min-height:44px;color:#00644c;text-decoration:underline}

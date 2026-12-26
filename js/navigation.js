@@ -51,6 +51,10 @@ window.goPage = function(page, isInitLoad = false) {
   document.body.classList.toggle('store-shop-page', page === 'store-shop');
   document.body.classList.toggle('business-island-page', page === 'business-island');
   document.body.classList.toggle('shared-front-banner-page', showSharedBanner);
+  document.body.classList.toggle('collection-page', page === 'card');
+  document.getElementById('main')?.classList.toggle('space-y-6', page !== 'card');
+  const collectionFilm = document.getElementById('collection-film-banner');
+  if (collectionFilm) collectionFilm.hidden = page !== 'card';
 
   document.querySelectorAll('[id^="page"]').forEach(el => el.classList.add('hidden'));
   const targetPage = document.getElementById('page-' + page);
