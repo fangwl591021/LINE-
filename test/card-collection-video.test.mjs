@@ -12,6 +12,11 @@ test('collection video appears above the existing controls and downloads only on
   assert.ok(collection.indexOf('id="collection-film-play"')>=0);
   assert.match(collection,/<video\b[^>]*\bid="collection-film-play"[^>]*muted autoplay loop playsinline controls preload="none"/);
   assert.doesNotMatch(collection,/<video[^>]+\ssrc=/);
+  const toolbar=collection.match(/<div class="tutorial-context-row collection-film-toolbar">([\s\S]*?)<\/div>/)?.[1]||'';
+  assert.match(toolbar,/<strong>收藏名片<\/strong>/);
+  assert.match(toolbar,/id="collection-film-sound"/);
+  assert.match(toolbar,/data-tutorial-open="collection"/);
+  assert.doesNotMatch(collection,/collection-film-controls/);
   assert.match(collection,/data-src="assets\/card-collection-intro-v1\.mp4"/);
   assert.match(collection,/poster="assets\/card-collection-intro-v1\.webp"/);
   assert.match(css,/#collection-film-play \{[^}]*aspect-ratio:16\/9;object-fit:contain/);

@@ -319,7 +319,7 @@
     }
   });
 </script>
-<link rel="stylesheet" href="css/home-discovery-20261110.css?v=23">
+<link rel="stylesheet" href="css/home-discovery-20261110.css?v=24">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
 <script>
@@ -1765,13 +1765,14 @@
       <section id="collection-film-banner" aria-label="收藏名片介紹影片">
         <video id="collection-film-play" width="1280" height="720" muted autoplay loop playsinline controls preload="none"
                poster="assets/card-collection-intro-v1.webp" data-src="assets/card-collection-intro-v1.mp4" aria-label="收藏名片功能介紹"></video>
-        <div class="collection-film-controls">
-          <button id="collection-film-sound" type="button">開啟聲音</button>
-        </div>
         <div id="collection-film-error" role="status" hidden>影片暫時無法播放。<button type="button">重新載入</button></div>
       </section>
       <div class="bg-white px-4 py-3 border-y border-slate-100">
-        <div class="tutorial-context-row"><strong>收藏名片</strong><button type="button" class="tutorial-help" data-tutorial-open="collection">▶ 操作教學</button></div>
+        <div class="tutorial-context-row collection-film-toolbar">
+          <strong>收藏名片</strong>
+          <button id="collection-film-sound" type="button">開啟聲音</button>
+          <button type="button" class="tutorial-help" data-tutorial-open="collection">▶ 操作教學</button>
+        </div>
         <div class="flex gap-3 mt-0">
           <label id="collected-card-camera-label" class="flex-1 bg-blue-50 text-blue-600 py-3 rounded-2xl font-bold flex flex-col justify-center items-center gap-1.5 cursor-pointer active:scale-95 transition-transform border border-blue-100 shadow-sm">
             <span class="material-symbols-outlined text-2xl">photo_camera</span>

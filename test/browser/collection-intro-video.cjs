@@ -14,7 +14,7 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
         const url=new URL(route.request().url());
         if(url.pathname==='/')return route.fulfill({
           contentType:'text/html; charset=utf-8',
-          body:`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/home-discovery-20261110.css"><style>*{box-sizing:border-box}body{margin:0}.hidden,[hidden]{display:none!important}.flex{display:flex}.relative{position:relative}</style><body class="home-page"><div id="page-home">${home}</div>${collection}<script src="/js/modules/home-discovery-20261110.js"></script></body>`
+          body:`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/tutorial-center.css"><link rel="stylesheet" href="/css/home-discovery-20261110.css"><style>*{box-sizing:border-box}body{margin:0}#app{width:100%;max-width:448px;margin:auto}#main{padding-inline:16px}#home-profile-card{height:100px;margin-inline:-16px}#page-card{margin-top:24px}#page-card>.bg-white{padding:12px 16px}.hidden,[hidden]{display:none!important}.flex{display:flex}.relative{position:relative}</style><body class="home-page shared-front-banner-page"><div id="app"><main id="main"><div id="home-profile-card"></div><div id="page-home">${home}</div>${collection}</main></div><script src="/js/modules/home-discovery-20261110.js"></script></body>`
         });
         if(url.pathname.endsWith('card-collection-intro-v1.mp4'))videoRequests++;
         const path='.'+url.pathname;
@@ -25,6 +25,8 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
       const homePlayer=page.locator('#home-film-play');
       const video=page.locator('#collection-film-play');
       await page.waitForFunction(()=>document.getElementById('home-film-play').currentTime>.15);
+      const homeFrame=await homePlayer.boundingBox();
+      const homeHeader=await page.locator('#home-profile-card').boundingBox();
       assert.equal(videoRequests,0,'hidden collection must not download its video');
       await page.evaluate(()=>{
         document.getElementById('page-home').classList.add('hidden');
@@ -36,9 +38,22 @@ const collection=html.slice(html.indexOf('    <div id="page-card"'),html.indexOf
       assert.deepEqual(await video.evaluate(v=>[v.videoWidth,v.videoHeight,v.muted]),[1280,720,true]);
       const frame=await video.boundingBox();
       assert.ok(Math.abs(frame.width/frame.height-16/9)<.015);
+      const cardHeader=await page.locator('#home-profile-card').boundingBox();
+      assert.ok(Math.abs(frame.x-homeFrame.x)<1&&Math.abs(frame.width-homeFrame.width)<1,'collection video has the same side margins and width as home');
+      assert.ok(Math.abs((frame.y-cardHeader.y-cardHeader.height)-(homeFrame.y-homeHeader.y-homeHeader.height))<1,'collection video has the same space after the header');
       const scan=await page.locator('#collected-card-camera-label').boundingBox();
       assert.ok(scan&&frame.y+frame.height<=scan.y,'video precedes collection controls');
       assert.equal(await page.getByRole('button',{name:'相簿上傳'}).isVisible(),true);
+      const toolbar=page.locator('.collection-film-toolbar');
+      const row=await toolbar.evaluate(node=>{
+        const box=n=>{const {x,y,width,height}=n.getBoundingClientRect();return {x,y,width,height}};
+        return {row:box(node),children:[...node.children].map(box)};
+      });
+      assert.equal(row.children.length,3);
+      const center=r=>r.y+r.height/2;
+      assert.ok(row.children.every(r=>Math.abs(center(r)-center(row.row))<1));
+      assert.ok(row.children.every(r=>r.x>=row.row.x-.5&&r.x+r.width<=row.row.x+row.row.width+.5));
+      assert.ok(row.children.slice(1).every(r=>r.width>=44&&r.height>=44));
       await page.click('#collection-film-sound');
       assert.equal(await video.evaluate(v=>v.muted),false);
       await page.evaluate(()=>document.getElementById('page-card').classList.add('hidden'));
