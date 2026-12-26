@@ -283,3 +283,11 @@ body.home-page:not(.business-home-v2-active) #home-ai-match-interest-summary {pa
 body.home-page:not(.business-home-v2-active) :is(#home-industry-benefits,#home-ai-match-interest-summary) {border-radius:14px;background:linear-gradient(110deg,#ecfcf4,#dff9ee);border:1px solid #9cdec7;color:#005634}
 body.home-page:not(.business-home-v2-active) #home-ai-match-interest-title {font-size:17px}
 body.home-page:not(.business-home-v2-active) #home-ai-match-interest-note {margin:0}
+
+/* Intro above the normal collection tools. Keep the original video frame. */
+#page-card #collection-film-banner {box-sizing:border-box;position:relative;width:100%;max-width:960px;margin:0 auto;padding:8px 8px 4px}
+#collection-film-play {display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:14px;background:#092f31}
+.collection-film-controls {display:flex;justify-content:flex-end;margin-top:4px}
+#collection-film-sound {min-height:44px;padding:0 16px;border-radius:12px;background:#e0f4f0;color:#006450;font-size:14px;font-weight:800}
+#collection-film-error {text-align:center;font-size:14px;padding:4px}
+#collection-film-error button {min-height:44px;color:#00644c;text-decoration:underline}

@@ -1,12 +1,13 @@
 (function(){
   'use strict';
   const supported=['食','服務','購','宿','遊','行','製造'];
-  function initHomeFilm(){
-    const film=document.getElementById('home-film-play');
-    const page=document.getElementById('page-home');
+  function initInlineFilm(pageId,prefix,{releaseOnExit=false}={}){
+    const film=document.getElementById(prefix+'-play');
+    const page=document.getElementById(pageId);
     if(!film||!page||film.dataset.ready)return;
-    const sound=document.getElementById('home-film-sound');
-    const error=document.getElementById('home-film-error');
+    const sound=document.getElementById(prefix+'-sound');
+    const error=document.getElementById(prefix+'-error');
+    if(!sound||!error)return;
     film.dataset.ready='1';
     film.muted=true;
     let visible=false, inView=false, resume=true;
@@ -40,11 +41,19 @@
       resume=!film.hasAttribute('src')||!film.paused;
       film.pause();
     }
+    function resetOnExit(){
+      suspend();
+      film.muted=true;
+      updateSound();
+      if(releaseOnExit&&film.hasAttribute('src')){
+        film.removeAttribute('src');
+        film.load();
+        resume=true;
+      }
+    }
     function sync(){
       if(page.classList.contains('hidden')){
-        suspend();
-        film.muted=true;
-        updateSound();
+        resetOnExit();
         return;
       }
       if(!inView||document.hidden||!film.getClientRects().length)return suspend();
@@ -55,7 +64,7 @@
         if(resume)play();
         return;
       }
-      // Give the two activity requests a head start on mobile connections.
+      // Allow page data requests to start before fetching a large video.
       startTimer=setTimeout(()=>{
         if(!visible)return;
         film.src=film.dataset.src;
@@ -68,16 +77,12 @@
       if(!film.muted&&film.paused)play();
     });
     film.addEventListener('volumechange',updateSound);
-    film.addEventListener('error',()=>{error.hidden=false;});
+    film.addEventListener('error',()=>{if(visible&&film.hasAttribute('src'))error.hidden=false;});
     error.querySelector('button').addEventListener('click',()=>{film.load();play();});
     new MutationObserver(sync).observe(page,{attributes:true,attributeFilter:['class']});
     new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;sync();}).observe(film);
     document.addEventListener('visibilitychange',sync);
-    window.addEventListener('pagehide',()=>{
-      suspend();
-      film.muted=true;
-      updateSound();
-    });
+    window.addEventListener('pagehide',resetOnExit);
     window.addEventListener('pageshow',sync);
   }
   function initHomeInviteLeaderboard(){
@@ -112,7 +117,8 @@
   }
 
   function initHomeDiscovery(){
-    initHomeFilm();
+    initInlineFilm('page-home','home-film');
+    initInlineFilm('page-card','collection-film',{releaseOnExit:true});
     const picker=document.querySelector?.('#home-recent-activity .home-group-picker');
     if(picker){
       document.addEventListener('click',event=>{

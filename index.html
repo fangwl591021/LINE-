@@ -319,7 +319,7 @@
     }
   });
 </script>
-<link rel="stylesheet" href="css/home-discovery-20261110.css?v=22">
+<link rel="stylesheet" href="css/home-discovery-20261110.css?v=23">
 </head>
 <body class="font-body text-text-main min-h-screen flex flex-col items-center">
 <script>
@@ -1762,6 +1762,14 @@
     <div id="page-business-island" class="hidden animate-in fade-in -mx-4"></div>
 
     <div id="page-card" class="hidden space-y-0 animate-in fade-in">
+      <section id="collection-film-banner" aria-label="收藏名片介紹影片">
+        <video id="collection-film-play" width="1280" height="720" muted autoplay loop playsinline controls preload="none"
+               poster="assets/card-collection-intro-v1.webp" data-src="assets/card-collection-intro-v1.mp4" aria-label="收藏名片功能介紹"></video>
+        <div class="collection-film-controls">
+          <button id="collection-film-sound" type="button">開啟聲音</button>
+        </div>
+        <div id="collection-film-error" role="status" hidden>影片暫時無法播放。<button type="button">重新載入</button></div>
+      </section>
       <div class="bg-white px-4 py-3 border-y border-slate-100">
         <div class="tutorial-context-row"><strong>收藏名片</strong><button type="button" class="tutorial-help" data-tutorial-open="collection">▶ 操作教學</button></div>
         <div class="flex gap-3 mt-0">
@@ -3122,7 +3130,7 @@
 <script src="js/modules/unified-activity-publishing.js?v=1"></script>
 <script src="js/modules/member-hosted-events.js?v=8&quota=1&hosting=restricted&unified=1&agendaType=2&dmPicker=1&dmApply=1&timeCheck=1&optionalEnd=1&market=4"></script>
 <script src="js/modules/home.js?v=8.27&invite=2&ticker=2&compactActivity=1&unified=1&agendaType=2&profileFold=2&advisorEvents=1&film=1&activityStatus=2"></script>
-<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2&film=4"></script>
+<script src="js/modules/home-discovery-20261110.js?v=8&exploreCoverVideo=2&film=4&collectionFilm=1"></script>
 <script src="js/modules/home-point-reels.js?v=3" type="module"></script>
 <script src="js/modules/activity-entry.js?v=2"></script>
 <script src="js/modules/business-networking-lab.js?v=1.9"></script>
