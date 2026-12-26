@@ -219,6 +219,22 @@
     }, 210);
   };
 
+  // Backfilled frames for public videos published before poster uploads.
+  // Match the entire storage key so unrelated videos never inherit a cover.
+  const legacyWallFrames = new Map([
+    ['d4cc127f3dded55182013e7770539922aff8dd6d6a40f5cbbf2fda294886a173', 'assets/exchange-home-intro-poster-v1.jpg']
+  ]);
+  async function restoreWallFrame(post) {
+    const video = Array.isArray(post?.media) && post.media.find(item => item?.type === 'video');
+    if (!video || !window.crypto?.subtle) return;
+    try {
+      const key = new URL(video.url).pathname.slice(1);
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+      const frame = legacyWallFrames.get(Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join(''));
+      if (frame) video.poster = new URL(frame, document.baseURI).href;
+    } catch { /* Keep the regular poster and native frame fallback. */ }
+  }
+
   function wallMediaHtml(value) {
     const media = Array.isArray(value) ? value.filter(item => ['image', 'video'].includes(item?.type) && safeHttpsUrl(item?.url)).slice(0, 5) : [];
     if (!media.length) return '';
@@ -318,6 +334,8 @@
       const result = await window.fetchAPI('listExchangeZonePosts', { limit: ownOnly ? 50 : 30, ownOnly, wall: true }, true);
       if (!current()) return;
       if (result?.success !== true) throw new Error(result?.error || '交流內容讀取失敗');
+      await Promise.all((result.posts || []).map(restoreWallFrame));
+      if (!current()) return;
       if (result?.access) applyAccess(result.access);
       renderList(result?.posts || []);
       setStatus('', false);
@@ -847,6 +865,8 @@
       const result = await window.fetchAPI('getExchangeZonePost', { postHandle: handle, ownOnly: state.listScope === 'mine' }, true);
       if (!current()) return;
       if (result?.success === false || !result?.post) throw new Error(result?.error || '找不到交流內容');
+      await restoreWallFrame(result.post);
+      if (!current()) return;
       renderDrawer(result.post);
     } catch (error) {
       if (!current()) return;
