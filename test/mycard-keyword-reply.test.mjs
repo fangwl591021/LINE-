@@ -30,6 +30,7 @@ function harness({ fastTimers = false, fetchImpl, role = 'user' } = {}) {
     LineOACardCoolKeywordModule: noop, ReferralFriendKeywordModule: noop, LineOAStoreSearchKeywordModule: noop,
     LineOAKeywordRuleModule: { replyPayload: async () => null }
   });
+  vm.runInContext(source.slice(source.indexOf('export const CARD_VIDEO_UPLOAD_PATH'), source.indexOf('function cardVideoPngChunk')).replaceAll('export const ', 'const '), context);
   for (const name of ['Utils', 'D1ReadModule', 'MessagingModule', 'LineOAChatModule', 'LineOAMyVideoKeywordModule']) {
     vm.runInContext(source.match(new RegExp('^const ' + name + ' = \\{[\\s\\S]*?^\\};', 'm'))[0], context);
   }
@@ -63,8 +64,24 @@ function harness({ fastTimers = false, fetchImpl, role = 'user' } = {}) {
     }), env, { waitUntil: p => jobs.push(p) });
     return { response, jobs, body, sig };
   }
-  return { chat, env, logs, replies, forwarded, gas, saved, calls, webhook, realReply };
+  return { chat, env, logs, replies, forwarded, gas, saved, calls, webhook, realReply,
+    messaging: vm.runInContext('MessagingModule', context) };
 }
+
+test('LINE video uses the uploaded JPEG for preview and fallback with the original aspect ratio', () => {
+  const { messaging } = harness();
+  const videoUrl = 'https://example.org/clip.mp4';
+  const thumbnailUrl = 'https://example.org/frame.jpg';
+  const config = { cardType:'video', videoUrl, thumbnailUrl, videoDimensions:{url:videoUrl,width:720,height:1280} };
+  const build = cfg => messaging.buildFlex({card:{rowId:'CARD_VIDEO_test'},config:cfg}).hero;
+  const hero = build(config);
+  assert.equal(hero.url,videoUrl);
+  assert.equal(hero.previewUrl,thumbnailUrl);
+  assert.equal(hero.altContent.url,thumbnailUrl);
+  assert.equal(hero.aspectRatio,'720:1280');
+  assert.match(build({...config,thumbnailUrl:''}).previewUrl,/transparent-preview\.png\?w=720&h=1280$/);
+  assert.equal(build({...config,videoDimensions:{url:videoUrl,width:240,height:1280}}).type,'box');
+});
 
 test('keyword is acknowledged before slow card lookup and stays alive through waitUntil', async () => {
   const h = harness(), gate = pending();
