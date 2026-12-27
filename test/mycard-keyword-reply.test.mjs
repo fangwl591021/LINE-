@@ -19,7 +19,7 @@ const card = (id, version = 'standard') => ({ row_id: 'CARD_' + id, source_type:
     { l: '地圖', u: 'https://maps.google.com/?q=test', c: '#06C755' }
   ] }) });
 
-function harness({ fastTimers = false, fetchImpl } = {}) {
+function harness({ fastTimers = false, fetchImpl, role = 'user' } = {}) {
   const logs = [], replies = [], forwarded = [], gas = [], saved = [], calls = [];
   const noop = { reply: async () => false };
   const context = vm.createContext({ URL, URLSearchParams, TextEncoder, Response, Request, crypto, btoa, AbortController,
@@ -27,14 +27,17 @@ function harness({ fastTimers = false, fetchImpl } = {}) {
     console: { log: s => logs.push(JSON.parse(s)), error: s => logs.push(JSON.parse(s)) },
     fetch: fetchImpl || (() => { throw Error('unexpected external fetch'); }), CardLinks,
     cardLinksEnabled: async () => true, consumeShopKeywords, signRemainingShopEvents,consumeLineReconciliation:async events=>events,consumeIslandVideoKeywords,personalShareLink,
-    LineOAMyVideoKeywordModule: { ...noop, buildExistingVideoCardFlex: async () => ({ type: 'flex', altText: 'video' }) },
     LineOACardCoolKeywordModule: noop, ReferralFriendKeywordModule: noop, LineOAStoreSearchKeywordModule: noop,
     LineOAKeywordRuleModule: { replyPayload: async () => null }
   });
-  for (const name of ['Utils', 'D1ReadModule', 'MessagingModule', 'LineOAChatModule']) {
+  for (const name of ['Utils', 'D1ReadModule', 'MessagingModule', 'LineOAChatModule', 'LineOAMyVideoKeywordModule']) {
     vm.runInContext(source.match(new RegExp('^const ' + name + ' = \\{[\\s\\S]*?^\\};', 'm'))[0], context);
   }
   const chat = vm.runInContext('LineOAChatModule', context);
+  Object.assign(vm.runInContext('LineOAMyVideoKeywordModule', context), noop, {
+    loadActor: async () => ({ role }),
+    buildExistingVideoCardFlex: async () => ({ type: 'flex', altText: 'video' })
+  });
   const realReply = chat.replyLine.bind(chat);
   Object.assign(chat, {
     ensure: async () => { calls.push('ensure'); },
@@ -102,6 +105,39 @@ test('existing full-contact card renders without profile API; odd button remains
   visit(message.contents.footer);
   assert.equal(actions.length, 3);
   assert(actions.some(a => a.uri === 'tel:0223456789'));
+});
+
+test('first video action in the owner reply requires store or admin, never adds a fictitious card', async () => {
+  for (const role of ['admin', 'store', 'user', 'reward', 'redeem']) {
+    for (const count of [0, 1, 3]) {
+      const h = harness({ role });
+      h.chat.findMySelfCards = async () => [card('STD_1'), card('POSTER_2','poster'), card('SQUARE_3','square')].slice(0,count);
+      await Promise.all((await h.webhook([event()])).jobs);
+      assert.equal(h.replies.length, 1);
+      const message = h.replies[0].messages[0];
+      const actions = items => Array.from(items).map(i => i.action).filter(a => a?.label === '影音');
+      const links = actions(message.quickReply.items);
+      assert.equal(links.length, ['store','admin'].includes(role) ? 1 : 0);
+      assert.deepEqual(actions(message.contents.body.contents), links);
+      if (count === 3) assert.equal(message.contents.body.contents[1].text, '找到 3 張個人名片');
+      if (links.length) {
+        const url = new URL(links[0].uri);
+        assert.equal(url.host, 'liff.line.me');
+        assert.equal(url.searchParams.get('mode'), 'wysiwyg-card');
+        assert.equal(url.searchParams.get('videoCard'), '1');
+        assert.equal(url.searchParams.has('lineUserId'), false);
+      }
+    }
+  }
+});
+
+test('saved video remains one display postback, without a duplicate editor link', async () => {
+  const h = harness({ role: 'store' });
+  h.chat.findMyVideoCards = async () => [card('VIDEO_one', 'video')];
+  await Promise.all((await h.webhook([event()])).jobs);
+  const items = h.replies[0].messages[0].quickReply.items.filter(i => i.action.label === '影音');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].action.type, 'postback');
 });
 
 test('single video card and no-card template retain their paths', async () => {
