@@ -67,6 +67,24 @@ try{
   await page.goto('https://exchange.test/');await page.waitForFunction(()=>typeof window.openExchangeZone==='function');await page.evaluate(()=>window.openExchangeZone());
   await page.locator('[data-exchange-post-handle="sample"] .exchange-wall-copy').waitFor();
   assert.equal(await page.locator('#exchange-tab-public').textContent(),'動態牆');
+  const tutorial=page.locator('#exchange-wall-tutorial');
+  const playing=()=>page.waitForFunction(()=>{const v=document.querySelector('#exchange-wall-tutorial');return !v.paused&&v.currentTime>0;},null,{timeout:8000});
+  await playing();
+  assert.ok(await tutorial.evaluate(v=>{
+   const r=v.getBoundingClientRect();
+   return v.muted&&v.playsInline&&v.controls&&v.videoWidth===1280&&v.videoHeight===720&&
+    Math.abs(r.width/r.height-16/9)<.01&&r.top>=document.querySelector('#exchange-zone-title').getBoundingClientRect().bottom&&
+    r.bottom<=document.querySelector('#exchange-zone-compose-button').getBoundingClientRect().top;
+  }));
+  await page.locator('#exchange-tab-mine').click();
+  await tutorial.waitFor({state:'hidden'});
+  assert.ok(await tutorial.evaluate(v=>v.paused));
+  await page.locator('#exchange-tab-public').click();
+  await playing();
+  await page.locator('#exchange-zone-feed').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await page.waitForFunction(()=>document.querySelector('#exchange-wall-tutorial').paused,null,{timeout:3000});
+  await page.locator('#exchange-zone-feed').evaluate(el=>el.scrollTop=0);
+  console.log('PASS wall tutorial',width,'muted inline playback, placement, tab switching, scroll pause');
   assert.equal(await page.locator('.exchange-wall-photos img').count(),2);assert.equal(await page.locator('.exchange-wall-media video').getAttribute('preload'),'none');
   assert.equal(await page.locator('.exchange-wall-coupon').count(),1);
   const copy=page.locator('[data-exchange-post-handle="sample"] .exchange-wall-copy');

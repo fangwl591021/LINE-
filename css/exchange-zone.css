@@ -25,6 +25,7 @@
 /* Shared wall posts and composer media; native player only starts when tapped. */
 #exchange-zone-feed,#exchange-zone-feed>section{background:#f2f7f5}
 #exchange-zone-panel .exchange-feed-intro{background:#fff;max-width:760px;margin:auto;padding:12px 16px}
+#exchange-wall-tutorial{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#102821;border-radius:14px;margin-top:8px}
 #exchange-zone-panel .exchange-feed-intro>button{margin-top:8px;min-height:44px}
 #exchange-zone-panel #exchange-zone-scope-hint{padding:8px 16px;max-width:760px;margin:auto;color:#58726c;font-size:12px}
 #exchange-zone-list{display:grid;gap:12px;max-width:760px;margin:0 auto;padding:0 12px 18px}

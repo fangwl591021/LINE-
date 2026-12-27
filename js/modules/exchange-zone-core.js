@@ -188,6 +188,20 @@
       if (button.hasAttribute('data-exchange-scope')) button.setAttribute('aria-pressed', String(selected));
     });
     chat.hidden = !privateTab; feed.hidden = privateTab;
+    const tutorial = document.getElementById('exchange-wall-tutorial');
+    if (tutorial) {
+      tutorial.hidden = tab !== 'public';
+      if (!tutorial.hidden) {
+        if (!tutorial.src) {
+          tutorial.poster = tutorial.dataset.poster;
+          tutorial.src = tutorial.dataset.src;
+        }
+        tutorial.muted = true;
+        if (!document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          tutorial.play().catch(() => {}); // Native controls remain available if autoplay is blocked.
+        }
+      }
+    }
     (privateTab ? chat : feed).setAttribute('aria-labelledby', 'exchange-tab-' + tab);
     if (privateTab) {
       await window.openExchangeMemberChat?.(tab, options);
@@ -310,7 +324,7 @@
   }
 
   function pauseWallVideos() {
-    document.querySelectorAll('#exchange-zone-list video, #exchange-zone-drawer-content video').forEach(video => video.pause());
+    document.querySelectorAll('#exchange-wall-tutorial, #exchange-zone-list video, #exchange-zone-drawer-content video').forEach(video => video.pause());
   }
 
   window.loadExchangeZone = async function() {
@@ -880,6 +894,15 @@
   function initialize() {
     if (state.initialized) return;
     state.initialized = true;
+    const tutorial = document.getElementById('exchange-wall-tutorial');
+    if (tutorial) {
+      document.addEventListener('visibilitychange', () => { if (document.hidden) tutorial.pause(); });
+      if (window.IntersectionObserver) {
+        new IntersectionObserver(([entry]) => {
+          if (!entry.isIntersecting) tutorial.pause();
+        }, { root: document.getElementById('exchange-zone-feed') }).observe(tutorial);
+      }
+    }
     document.querySelectorAll('[data-exchange-tab]').forEach((button) => {
       button.addEventListener('click', () => window.selectExchangeZoneTab(button.dataset.exchangeTab));
     });
