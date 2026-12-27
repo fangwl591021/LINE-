@@ -2,6 +2,7 @@
 import {RETAIL_ROLES,storePlanForRole,canAccessOwnVendorPortal} from '../js/modules/store-cooperation-plans.mjs';
 import {readAdminOverviewCounts} from './admin-overview-counts.mjs';
 import {storeChatOnboarding} from './store-chat-onboarding.mjs';
+import {assistantIntent,assistantReply} from './shop-assistant.mjs';
 const merchantRoles=RETAIL_ROLES;
 const memberRoles=RETAIL_ROLES;
 const admins=['admin','總管'];
@@ -217,15 +218,17 @@ export async function consumeShopKeywords(events,env,reply){
  const remaining=[],seen=new Set();
  for(const event of events){
   const kind=shopKeyword(event);
-  if(!kind){remaining.push(event);continue;}
+  const intent=kind?null:assistantIntent(event);
+  if(!kind&&!intent){remaining.push(event);continue;}
   // Ownership is claimed even on denial/error: never fall through to mother replies.
   if(event.mode==='standby'||!event.replyToken||seen.has(event.replyToken))continue;
   seen.add(event.replyToken);
   let message;
-  try{message=await buildShopKeywordMessage(event,env);}
+  try{message=intent?await assistantReply(event,intent,env,readMallSummary):await buildShopKeywordMessage(event,env);}
   catch{
    if(kind==='dashboard')continue;
-   if(kind==='full-application')message={type:'text',text:'申請入口暫時無法開啟，請稍後再輸入 777。'};
+   if(intent)message={type:'text',text:'助理暫時無法查詢，請稍後再試。'};
+   else if(kind==='full-application')message={type:'text',text:'申請入口暫時無法開啟，請稍後再輸入 777。'};
    else if(kind==='store-management')message={type:'text',text:'店家入口暫時無法開啟，請稍後再輸入 246。'};
    else if(kind==='vendor-portal')continue;
    else message={type:'text',text:kind==='store-onboarding'?'目前無法確認店家狀態，請稍後再輸入 888。':'商城資料暫時無法讀取，請稍後再輸入「店家專區」或「儀錶板」。'};
