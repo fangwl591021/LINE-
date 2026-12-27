@@ -55,7 +55,7 @@ async function uploadedFirstFrame(source){
   }
 }
 
-export async function firstFrame(source){
+export async function firstFrame(source, {withDimensions=false}={}){
   const video = document.createElement('video');
   video.preload = 'auto';
   video.defaultMuted = video.muted = true;
@@ -83,9 +83,10 @@ export async function firstFrame(source){
         video.pause();
         if(error)return reject(error);
         try{
-          const jpeg=canvas.toDataURL('image/jpeg',0.9);
+          let jpeg=canvas.toDataURL('image/jpeg',0.9);
+          if(withDimensions && jpeg.length>1300000)jpeg=canvas.toDataURL('image/jpeg',0.72);
           if(!jpeg.startsWith('data:image/jpeg;base64,'))throw new Error('影片縮圖產生失敗');
-          resolve(jpeg);
+          resolve(withDimensions ? {jpeg,width,height} : jpeg);
         }catch(e){reject(e);}
       };
       const capture=()=>{

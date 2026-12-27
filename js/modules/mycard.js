@@ -1012,11 +1012,11 @@
       window.getVideoCardDimensions?.(Object.assign({}, cfg, { videoUrl: videoUrl })) || null;
   }
 
-  function applyMyVideoCardMedia(videoUrl, dimensions) {
+  function applyMyVideoCardMedia(videoUrl, dimensions, poster) {
     var cleanVideoUrl = String(videoUrl || '').trim();
     if (!cleanVideoUrl || !getMyVideoUploadContext()) return false;
     myVideoDimensions = dimensions ? { url: cleanVideoUrl, width: dimensions.width, height: dimensions.height } : null;
-    var thumbnailUrl = window.getVideoCardTransparentPreview({ videoUrl: cleanVideoUrl, videoDimensions: myVideoDimensions });
+    var thumbnailUrl = window.getVideoCardPreview({ videoUrl: cleanVideoUrl, videoDimensions: myVideoDimensions, thumbnailUrl: poster });
 
     var videoInput = $('#my-v1-video-url');
     var videoToggle = $('#my-v1-video-enabled');
@@ -1081,7 +1081,7 @@
     try {
       var draft = await loadMyVideoDraftForDirectEdit();
       var videoUrl = String(draft.videoUrl || '').trim();
-      var thumbnailUrl = window.getVideoCardTransparentPreview();
+      var thumbnailUrl = window.getVideoCardPreview(draft);
       if (!videoUrl) throw new Error('影片草稿缺少影片網址');
       cfg.cardType = 'video';
       cfg.videoUrl = videoUrl;
@@ -1432,9 +1432,9 @@
     var ratio = layout === 'portrait' ? (myEcardRatios.portrait || '400:600').replace(':', '/') : (layout === 'square' ? '1/1' : (myEcardRatios.landscape || '20:13').replace(':', '/'));
     var videoUrl = getVideoUrlInput() || cfg.videoUrl || '';
     var videoEnabled = isMyCardVideoEditingMode() && isVideoModeEnabled() && !!videoUrl;
-    var videoConfig = Object.assign({}, cfg, { videoUrl: videoUrl, videoDimensions: matchedMyVideoDimensions(cfg, videoUrl) });
+    var videoConfig = Object.assign({}, cfg, { videoUrl: videoUrl, videoDimensions: matchedMyVideoDimensions(cfg, videoUrl), thumbnailUrl: myEcardImgs.landscape || cfg.thumbnailUrl });
     var mediaHtml = videoEnabled
-      ? '<video class="w-full object-contain" style="aspect-ratio:auto ' + escapeHTML((window.getVideoCardAspectRatio?.(videoConfig) || ratio).replace(':', '/')) + ';" src="' + escapeHTML(videoUrl) + '" poster="' + escapeHTML(window.getVideoCardTransparentPreview(videoConfig)) + '" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline muted></video>'
+      ? '<video class="w-full object-contain" style="aspect-ratio:auto ' + escapeHTML((window.getVideoCardAspectRatio?.(videoConfig) || ratio).replace(':', '/')) + ';" src="' + escapeHTML(videoUrl) + '" poster="' + escapeHTML(window.getVideoCardPreview(videoConfig)) + '" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline muted></video>'
       : '<div class="w-full bg-slate-100 bg-cover bg-center" style="aspect-ratio:' + ratio + ';background-image:url(&quot;' + escapeHTML(imgUrl) + '&quot;);"></div>';
     var buttonHtml = myEcardButtons.map(function(button) {
       return '<div class="block py-3 rounded-xl text-white text-center text-[14px] font-black mb-2.5 shadow-sm" style="background:' + escapeHTML(button.c || '#06C755') + '">' + escapeHTML(button.l || '按鈕') + '</div>';
@@ -1533,7 +1533,7 @@
       cfg.imgRatioSquare = '1:1';
     } else {
       var landscapeUrl = targetVersion === 'video'
-        ? window.getVideoCardTransparentPreview(cfg)
+        ? window.getVideoCardPreview(Object.assign({}, cfg, {thumbnailUrl: myEcardImgs.landscape || cfg.thumbnailUrl}))
         : (myEcardImgs.landscape || cfg.imgUrl || '');
       cfg.imgUrl = landscapeUrl;
       cfg.imgRatioLandscape = String(myEcardRatios.landscape || cfg.imgRatioLandscape || '20:13').replace('/', ':');
@@ -2137,7 +2137,7 @@
     var fallbackImg = 'https://placehold.co/800x520?text=Cover';
     var heroMediaHtml = isVideoEditor || hasVideo
       ? (hasVideo
-        ? '<video class="block w-full object-cover" style="aspect-ratio:auto ' + escapeAttr(videoRatio) + ';" src="' + escapeAttr(cfg.videoUrl) + '" poster="' + escapeAttr(window.getVideoCardTransparentPreview?.(cfg) || shareImgUrl) + '" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline preload="metadata"></video>'
+        ? '<video class="block w-full object-cover" style="aspect-ratio:auto ' + escapeAttr(videoRatio) + ';" src="' + escapeAttr(cfg.videoUrl) + '" poster="' + escapeAttr(window.getVideoCardPreview?.(cfg) || shareImgUrl) + '" onloadedmetadata="window.syncVideoCardPlaybackSize?.(this)" controls playsinline preload="metadata"></video>'
         : '<div class="min-h-28 grid place-items-center text-slate-500 text-sm">請上傳 MP4 影片</div>')
       : '<img src="' + escapeAttr(imgUrl || fallbackImg) + '" data-cover-fallback="' + escapeAttr(webImgUrl && shareImgUrl ? shareImgUrl : fallbackImg) + '" class="w-full bg-slate-100" style="' + (wysiwygState.recordMode ? 'display:block;width:100%;height:auto;object-fit:contain;' : 'object-fit:cover;aspect-ratio:' + escapeAttr(ratio) + ';') + '" onerror="this.onerror=null;this.src=this.dataset.coverFallback;">';
     var buttonHtml = buttons.map(function(button, index) {
@@ -2317,7 +2317,7 @@
       if (currentWysiwygVersion(cfg) === 'video') {
         if (title) title.textContent = '上傳影音名片影片';
         panel.innerHTML =
-          '<p class="text-sm text-slate-600 mb-4">支援 100 MB 以內的 MP4。系統會自動套用透明縮圖。</p>' +
+          '<p class="text-sm text-slate-600 mb-4">支援 100 MB 以內的 MP4。系統會擷取影片的第一張畫面作為縮圖。</p>' +
           '<button type="button" onclick="window.openMyCardWysiwygVideoUpload()" class="w-full min-h-11 rounded-xl bg-blue-600 text-white font-bold">選擇 MP4 檔案</button>';
         return;
       }

@@ -7,6 +7,20 @@ const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const mycard = readFileSync(new URL('../js/modules/mycard.js', import.meta.url), 'utf8');
 const ecard = readFileSync(new URL('../js/modules/ecard.js', import.meta.url), 'utf8');
 
+test('a decoded video keeps its captured poster and a legacy placeholder cannot hide it', () => {
+  const code = readFileSync(new URL('../js/modules/cropper.js',import.meta.url),'utf8');
+  const window = {};
+  vm.runInNewContext(code.slice(code.indexOf('function validVideoCardSize'),code.indexOf('async function readVideoCardFirstFrame')), {window});
+  const frame = 'https://example.org/poster.jpeg';
+  const video = {currentSrc:'https://example.org/video.mp4',videoWidth:540,videoHeight:960,style:{},poster:frame};
+  window.syncVideoCardPlaybackSize(video);
+  assert.equal(video.poster,frame);
+  assert.equal(video.style.aspectRatio,'540 / 960');
+  const placeholder = window.getVideoCardPreview({});
+  assert.equal(window.getVideoCardPreview({thumbnailUrl:placeholder,previewUrl:frame}),frame);
+  assert.equal(window.getVideoCardPreview({thumbnailUrl:video.currentSrc,videoUrl:video.currentSrc}),placeholder);
+});
+
 test('owner entry starts hidden until the session role is known and imported card entry stays hidden', () => {
   assert.match(index, /id="btn-open-my-video-card"[^>]*hidden aria-hidden="true" tabindex="-1"/);
   assert.match(index, /id="btn-open-ecard-video-card"[^>]*hidden aria-hidden="true" tabindex="-1"/);

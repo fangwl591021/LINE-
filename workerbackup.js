@@ -8843,13 +8843,14 @@ const MessagingModule = {
       const dimensions = config.videoDimensions;
       const hasDimensions = dimensions?.url === videoUrl && validCardVideoDimensions(dimensions.width, dimensions.height);
       const videoAspectRatio = hasDimensions ? `${dimensions.width}:${dimensions.height}` : aspectRatio;
-      const previewUrl = hasDimensions ? `${CARD_VIDEO_PREVIEW_URL}?w=${dimensions.width}&h=${dimensions.height}` : CARD_VIDEO_PREVIEW_URL;
+      const placeholder = hasDimensions ? `${CARD_VIDEO_PREVIEW_URL}?w=${dimensions.width}&h=${dimensions.height}` : CARD_VIDEO_PREVIEW_URL;
       const watchVideo = { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
         { type: 'button', style: 'primary', action: { type: 'uri', label: '觀看影片', uri: badgeUrl } }
       ] };
-      const fallbackImage = [config.thumbnailUrl, config.previewUrl, imgUrl].find(url =>
-        typeof url === 'string' && /^https:\/\//i.test(url) && url.split(/[?#]/)[0] !== CARD_VIDEO_PREVIEW_URL
+      const fallbackImage = [config.thumbnailUrl, config.previewUrl, config.imgUrl, card['名片圖檔']].find(url =>
+        typeof url === 'string' && /^https:\/\//i.test(url) && url !== videoUrl && url.split(/[?#]/)[0] !== CARD_VIDEO_PREVIEW_URL
       );
+      const previewUrl = fallbackImage || placeholder;
       const altContent = fallbackImage
         ? { type: 'image', size: 'full', aspectRatio: videoAspectRatio, aspectMode: imageAspectMode, url: fallbackImage, action: { type: 'uri', uri: badgeUrl } }
         : watchVideo;

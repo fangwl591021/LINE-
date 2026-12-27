@@ -1166,7 +1166,12 @@ window.getVideoCardAspectRatio = function(config) {
   return /^[1-9]\d{0,4}[:/][1-9]\d{0,4}$/.test(ratio) ? ratio.replace('/', ':') : '20:13';
 };
 
-window.getVideoCardTransparentPreview = function(config) {
+window.getVideoCardPreview = function(config) {
+  const saved = [config?.thumbnailUrl, config?.previewUrl, config?.imgUrl].find(value =>
+    typeof value === 'string' && /^https:\/\//i.test(value) && !value.includes('/transparent-preview.png') && value !== config.videoUrl
+  );
+  if (saved) return saved;
+  // Existing cards may only have a dimension-matched transparent placeholder.
   const url = 'https://line-engine.fangwl591021.workers.dev/v1/card-videos/transparent-preview.png';
   const dimensions = window.getVideoCardDimensions(config);
   return dimensions ? url + '?w=' + dimensions.width + '&h=' + dimensions.height : url;
@@ -1176,33 +1181,18 @@ window.syncVideoCardPlaybackSize = function(video) {
   const { videoWidth: width, videoHeight: height, currentSrc: url } = video;
   if (!url || !validVideoCardSize(width, height)) return;
   video.style.aspectRatio = width + ' / ' + height;
-  const poster = window.getVideoCardTransparentPreview({ videoUrl: url, videoDimensions: { url, width, height } });
-  if (video.poster !== poster) video.poster = poster;
 };
 
-async function readVideoCardFileDimensions(file) {
-  const video = document.createElement('video');
+async function readVideoCardFirstFrame(file) {
+  const { firstFrame } = await import('./store-cover-video-upload.mjs?v=5');
   const url = URL.createObjectURL(file);
-  let timer;
   try {
-    return await new Promise((resolve, reject) => {
-      const unreadable = () => reject(new Error('無法讀取影片尺寸，請選擇可正常播放的 MP4。'));
-      timer = setTimeout(unreadable, 12000);
-      video.preload = 'metadata';
-      video.onloadedmetadata = () => {
-        const { videoWidth: width, videoHeight: height } = video;
-        if (validVideoCardSize(width, height)) resolve({ width, height });
-        else unreadable();
-      };
-      video.onerror = unreadable;
-      video.src = url;
-    });
+    const frame = await firstFrame(url, {withDimensions:true});
+    if (!validVideoCardSize(frame.width, frame.height) || frame.jpeg.length > 1300000) throw new Error('縮圖尺寸不符');
+    return frame;
+  } catch {
+    throw new Error('無法擷取影片首張畫面，請確認 MP4 可正常播放後再試。');
   } finally {
-    clearTimeout(timer);
-    video.onloadedmetadata = null;
-    video.onerror = null;
-    video.removeAttribute('src');
-    video.load();
     URL.revokeObjectURL(url);
   }
 }
@@ -1231,7 +1221,9 @@ window.uploadVideoToR2 = async function(inputEl, targetInputId) {
   targetInput.dataset.videoUploading = '1';
 
   try {
-    const dimensions = await readVideoCardFileDimensions(file);
+    window.showToast?.('正在擷取影片第一張畫面…');
+    const { jpeg, width, height } = await readVideoCardFirstFrame(file);
+    const dimensions = { width, height };
     if (!isCurrent()) return;
     window.showToast?.('影片上傳中，請勿關閉視窗...');
     const uploadUrl = workerUrl.replace(/\/$/, '') + '/v1/card-videos';
@@ -1247,11 +1239,17 @@ window.uploadVideoToR2 = async function(inputEl, targetInputId) {
     }
     const result = data.data || data;
     if (!result.url) throw new Error('影片上傳失敗：未取得網址');
+    const image = await window.fetchAPI('uploadImageToR2', {base64Image:jpeg}, true);
+    if (!isCurrent()) return;
+    const poster = image?.url || image?.data?.url;
+    if (image?.success === false || !/^https:\/\//i.test(poster || '')) {
+      throw new Error('影片縮圖上傳失敗，請重新選擇影片。');
+    }
     targetInput.value = result.url;
     if (targetInputId === 'v1-video-url' && typeof window.setECardVideoUrl === 'function') {
-      window.setECardVideoUrl(result.url, dimensions);
+      window.setECardVideoUrl(result.url, dimensions, poster);
     } else if (ownCard) {
-      window.applyMyVideoCardMedia?.(result.url, dimensions);
+      window.applyMyVideoCardMedia?.(result.url, dimensions, poster);
     }
     window.showToast?.('影片已上傳，請按「儲存」更新影音名片');
   } catch (err) {
