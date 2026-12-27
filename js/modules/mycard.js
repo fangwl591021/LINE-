@@ -633,6 +633,14 @@
     return ['admin', '總管', 'store', 'tenant', '店長', '租戶'].includes(role);
   }
 
+  // 首頁「我的名片」和收藏名片共用詳情頁。能編輯收藏資料不代表是本人名片。
+  function canOpenOwnCardVideoFromDetail(card) {
+    if (!card || card !== window.currentCard || !canUseMyCardVideoFlow() || !canEditCardRecord(card)) return false;
+    var source = getCardSourceType(card);
+    if (!source && normalizeId(card.lineId || card.line_id || card['LINE ID']) !== getCurrentOwnerUserId()) return false;
+    return isEditableOwnCard(card, isCardVersion(card, 'video') ? 'video' : 'standard');
+  }
+
   function updateMyCardVideoButtonState() {
     var allowed = canUseMyCardVideoFlow();
     var btn = $('#btn-open-my-video-card');
@@ -1739,7 +1747,8 @@
       { value: 'portrait', label: '滿版' },
       { value: 'square', label: '正方' }
     ];
-    if (!wysiwygState.recordMode && canUseMyCardVideoFlow()) options.push({ value: 'video', label: '影音' });
+    var showVideo = wysiwygState.recordMode ? canOpenOwnCardVideoFromDetail(currentCardData) : canUseMyCardVideoFlow();
+    if (showVideo) options.push({ value: 'video', label: '影音' });
     var wrapClass = inModal ? 'space-y-2' : 'max-w-[390px] mx-auto mb-3';
     var labelClass = inModal ? 'text-[13px] font-black text-slate-600' : 'text-[12px] font-black text-slate-300 mb-2';
     var shellClass = inModal ? 'grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1' : 'grid grid-cols-3 gap-1 rounded-2xl bg-white/10 p-1';
@@ -1762,7 +1771,6 @@
     var cfg = wysiwygState.cfg;
     if (!cfg) return;
     if (layout === 'video') {
-      if (wysiwygState.recordMode) return;
       return openMyCardVideoFlow();
     }
     videoOpenSequence++;
@@ -1813,23 +1821,29 @@
     '</div>';
   }
 
-  async function openMyCardVideoFlow(evt) {
+  async function openMyCardVideoFlow(evt, detailCard) {
     if (evt && evt.preventDefault) evt.preventDefault();
-    if (wysiwygState.recordMode || !canUseMyCardVideoFlow()) {
+    var sourceCard = wysiwygState.recordMode ? currentCardData : detailCard;
+    if ((wysiwygState.recordMode || detailCard) && !canOpenOwnCardVideoFromDetail(sourceCard)) return;
+    if (!canUseMyCardVideoFlow()) {
       window.showToast?.('影音名片僅限總管與雙向店家使用。', true);
       return;
     }
     var sequence = ++videoOpenSequence;
     var previous = currentCardData;
+    var owner = getCurrentOwnerUserId();
     var isCurrent = function() {
-      return sequence === videoOpenSequence && !videoCardTextSession && !wysiwygState.recordMode && canUseMyCardVideoFlow();
+      return sequence === videoOpenSequence && !videoCardTextSession && owner === getCurrentOwnerUserId() &&
+        (sourceCard ? canOpenOwnCardVideoFromDetail(sourceCard) : !wysiwygState.recordMode && canUseMyCardVideoFlow());
     };
     try {
       var videoCard = await resolveMyCardVersion('video', true);
       if (!isCurrent() || currentCardData !== previous) return;
       if (!isEditableOwnCard(videoCard, 'video') || !isCardVersion(videoCard, 'video')) throw new Error('影音名片尚未就緒');
-      if (previous && !isCardVersion(previous, 'video')) videoReturnCard = previous;
+      var returnCard = sourceCard || previous;
+      if (returnCard && !isCardVersion(returnCard, 'video')) videoReturnCard = returnCard;
       closeMyCardWysiwygEditor();
+      wysiwygState.recordMode = false;
       myVideoModeRequested = true;
       myVideoModeSuppressed = false;
       setActiveMyCard(videoCard);
@@ -1897,6 +1911,7 @@
   }
 
   async function openCardRecordWysiwyg(card, evt) {
+    videoOpenSequence++;
     if (evt && evt.preventDefault) evt.preventDefault();
     if (!canEditCardRecord(card)) {
       if (window.showToast) window.showToast('此名片已認領，您目前沒有編輯權限', true);
@@ -2970,6 +2985,7 @@
   window.generateMyCardBusinessCopy = generateMyCardBusinessCopy;
   window.openCardRecordWysiwyg = openCardRecordWysiwyg;
   window.openMyCardVideoFlow = openMyCardVideoFlow;
+  window.canOpenOwnCardVideoFromDetail = canOpenOwnCardVideoFromDetail;
   window.updateMyCardVideoButtonState = updateMyCardVideoButtonState;
   window.closeMyCardWysiwyg = closeMyCardWysiwyg;
   window.closeMyCardWysiwygEditor = closeMyCardWysiwygEditor;
