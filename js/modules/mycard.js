@@ -251,6 +251,7 @@
 
   function isEditableOwnCard(card, version) {
     if (!card) return false;
+    if (card.archivedAt || card.archived_at || card.mergedIntoRowId || card.merged_into_row_id) return false;
     var userId = getCurrentOwnerUserId();
     if (!userId) return false;
     var sourceType = getCardSourceType(card);
@@ -508,6 +509,7 @@
     if (rowId.indexOf('CARD_SQUARE_') === 0) return 'square';
     if (rowId.indexOf('CARD_STD_') === 0) return 'standard';
     if (cfg.cardVersion || cfg.card_version) return normalizeCardVersion(cfg.cardVersion || cfg.card_version);
+    if (getCardSourceType(card) === 'video_profile' && String(cfg.cardType || '').toLowerCase() === 'video') return 'video';
     if (cfg.videoCard === true || cfg.videoStorageKind === 'dedicated_video_card' || String(cfg.cardVariant || '').toLowerCase() === 'video_card') return 'video';
     return normalizeCardVersion(cfg.layoutStyle || cfg.layout || 'standard');
   }
@@ -565,6 +567,7 @@
     var userIds = getCurrentUserIdCandidates();
     if (!userIds.length) return null;
     var normalizedVersion = normalizeCardVersion(version);
+    var failure;
     for (var i = 0; i < userIds.length; i += 1) {
       var userId = userIds[i];
       var res = await window.fetchAPI('resolveMyCardVersion', {
@@ -575,11 +578,23 @@
         createIfMissing: !!createIfMissing
       }, true);
       var data = res && (res.data || res);
+      if (res && res.error) failure = res;
       var card = data && data.card;
       if (card && !card.error) {
         addLoadedMyCard(card);
         return card;
       }
+    }
+    if (normalizedVersion === 'video' && createIfMissing && failure) {
+      var message = '影音名片暫時無法載入，請稍後再試。';
+      if (failure.authRelogin || /missing or invalid LINE token|expired LINE token/i.test(failure.error)) {
+        message = 'LINE 登入已失效，請重新登入後再試。';
+      } else if (String(failure.error).includes('影音名片權限')) {
+        message = '影音名片僅限總管與雙向店家使用。';
+      } else if (failure.error === 'Card not found') {
+        message = '找不到可編輯的影音名片，請重新開啟「我的名片」。';
+      }
+      throw Object.assign(new Error(message), { videoOpenMessage: message });
     }
     return null;
   }
@@ -1850,7 +1865,7 @@
       syncMyCardVideoPanelVisibility();
       return openMyCardWysiwyg(evt, videoCard, { isCurrent: isCurrent });
     } catch (e) {
-      if (isCurrent()) window.showToast?.('無法開啟影音名片，請確認登入後再試。', true);
+      if (isCurrent()) window.showToast?.(e?.videoOpenMessage || '影音名片暫時無法載入，請稍後再試。', true);
     }
   }
 
@@ -1900,7 +1915,7 @@
         var reason = escapeHTML(e && e.message ? e.message : '未知錯誤');
         errorPreview.innerHTML = '<div class="min-h-[60vh] flex items-center justify-center p-6 text-center text-red-300 font-black leading-relaxed">名片編輯器載入失敗<br><span class="text-[13px] text-red-200">' + reason + '</span></div>';
       }
-      if (window.showToast) window.showToast('名片編輯器載入失敗', true);
+      if (window.showToast) window.showToast(e?.videoOpenMessage || '名片編輯器載入失敗', true);
     } finally {
       if (!directWysiwyg) moduleCore.showLoading(false);
     }

@@ -1498,13 +1498,16 @@ const LineOAChatModule = {
         OR owner_user_id IN (${placeholders})
         OR creator_id IN (${placeholders})
       )
-      AND row_id LIKE 'CARD_VIDEO_%'
-      ORDER BY COALESCE(updated_at, created_at) DESC, row_id DESC
+      AND (row_id GLOB 'CARD_VIDEO_*' OR source_type = 'video_profile')
+      AND TRIM(COALESCE(archived_at,'')) = '' AND TRIM(COALESCE(merged_into_row_id,'')) = ''
+      ORDER BY CASE WHEN row_id GLOB 'CARD_VIDEO_*' THEN 0 ELSE 1 END,
+        COALESCE(updated_at, created_at) DESC, row_id DESC
       LIMIT 5
     `, [...safeIds, ...safeIds, ...safeIds, ...safeIds]).catch(() => []);
     return rows.filter(row => {
       const config = this.parseLineOaMyCardConfig(row);
-      return this.isLineOaVideoCard(row) && this.text(config.videoUrl);
+      const owner = this.text(row.line_id || row.profile_user_id || row.owner_user_id || row.creator_id);
+      return safeIds.includes(owner) && this.isLineOaVideoCard(row) && this.text(config.videoUrl);
     });
   },
 
@@ -1554,6 +1557,7 @@ const LineOAChatModule = {
     if (rowId.startsWith('CARD_VIDEO_')) return true;
     if (['standard', 'poster', 'portrait', 'square'].includes(explicitVersion)) return false;
     return explicitVersion === 'video'
+      || D1ReadModule.isVideoProfile(row, config)
       || config.cardVariant === 'video_card'
       || config.videoCard === true
       || config.videoStorageKind === 'dedicated_video_card';
@@ -1681,7 +1685,7 @@ const LineOAChatModule = {
     if (rowId.startsWith('CARD_STD_')) return 'standard';
     const version = this.text(config.cardVersion || config.card_version).toLowerCase();
     const layout = this.text(config.layoutStyle || config.layout).toLowerCase();
-    if (version === 'video' || config.videoCard === true) return 'video';
+    if (version === 'video' || config.videoCard === true || D1ReadModule.isVideoProfile(card, config)) return 'video';
     if (version === 'poster' || layout === 'portrait') return 'poster';
     if (version === 'square' || layout === 'square') return 'square';
     return 'standard';
@@ -1782,7 +1786,7 @@ const LineOAChatModule = {
     if (rowId.startsWith('CARD_POSTER_')) return '滿版';
     if (rowId.startsWith('CARD_SQUARE_')) return '正方';
     if (rowId.startsWith('CARD_STD_')) return '標準';
-    if (version === 'video' || cfg.videoCard === true) return '影音';
+    if (version === 'video' || cfg.videoCard === true || D1ReadModule.isVideoProfile(card, cfg)) return '影音';
     if (version === 'poster' || layout === 'portrait') return '滿版';
     if (version === 'square' || layout === 'square') return '正方';
     if (version === 'standard' || layout === 'landscape') return '標準';
@@ -3986,7 +3990,7 @@ const LineOAMyVideoKeywordModule = {
   isDedicatedVideoCard(row) {
     const rowId = this.text(row && row.row_id);
     const config = this.parseCardConfig(row);
-    return rowId.startsWith('CARD_VIDEO_') || config.videoStorageKind === 'dedicated_video_card';
+    return rowId.startsWith('CARD_VIDEO_') || config.videoStorageKind === 'dedicated_video_card' || D1ReadModule.isVideoProfile(row, config);
   },
 
   async findDedicatedVideoCard(env, userId) {
@@ -9667,6 +9671,13 @@ const D1ReadModule = {
     const identity = [company, title].filter(Boolean).join(' / ');
     if (crmType === '待判斷') return `${name}${identity ? '（' + identity + '）' : ''}已建立，建議先補上備註與客戶類型，再安排下一步。`;
     return `${name}${identity ? '（' + identity + '）' : ''}被歸類為${crmType}，建議下一步：${nextAction}。`;
+  },
+
+  // Older video profiles predate CARD_VIDEO_ IDs and the cardVersion field.
+  isVideoProfile(row, config) {
+    return this.text(row?.source_type || row?.sourceType) === 'video_profile'
+      && this.text(config?.cardType).toLowerCase() === 'video'
+      && !/^CARD_(STD|POSTER|SQUARE)_/i.test(this.text(row?.row_id || row?.rowId));
   },
 
   cardRow(row) {
@@ -15877,6 +15888,7 @@ const CardVersionResolverModule = {
     if (rowId.startsWith('CARD_SQUARE_')) return 'square';
     if (rowId.startsWith('CARD_STD_')) return 'standard';
     if (cfg.cardVersion || cfg.card_version) return this.normalizeVersion(cfg.cardVersion || cfg.card_version);
+    if (D1ReadModule.isVideoProfile(row, cfg)) return 'video';
     if (cfg.videoCard === true || cfg.videoStorageKind === 'dedicated_video_card' || this.text(cfg.cardVariant).toLowerCase() === 'video_card') return 'video';
     return this.normalizeVersion(cfg.layoutStyle || cfg.layout || 'standard');
   },
@@ -15924,6 +15936,7 @@ const CardVersionResolverModule = {
         LOWER(COALESCE(source_type,'')) IN ('self_profile', 'video_profile')
         OR (LOWER(COALESCE(source_type,'')) = '' AND (line_id IN (${placeholders}) OR profile_user_id IN (${placeholders})))
       )
+      AND TRIM(COALESCE(archived_at,'')) = '' AND TRIM(COALESCE(merged_into_row_id,'')) = ''
       ORDER BY
         CASE
           WHEN line_id IN (${placeholders}) THEN 0
@@ -16037,7 +16050,10 @@ const CardVersionResolverModule = {
     return D1ReadModule.first(env, `
       INSERT INTO card_contacts (${columns.join(',')},updated_at)
       SELECT ${columns.map(() => '?').join(',')},CURRENT_TIMESTAMP
-      WHERE NOT EXISTS (SELECT 1 FROM card_contacts WHERE source_type='video_profile' AND profile_user_id=?)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM card_contacts WHERE source_type='video_profile' AND profile_user_id=?
+        AND TRIM(COALESCE(archived_at,'')) = '' AND TRIM(COALESCE(merged_into_row_id,'')) = ''
+      )
       RETURNING *
     `, [...Object.values(data), userId]);
   },
