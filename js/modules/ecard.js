@@ -314,12 +314,16 @@ function canUseECardVideoFlow() {
 }
 
 window.updateECardVideoButtonState = function() {
-  const allowed = canUseECardVideoFlow();
+  const allowed = !!window.canOpenOwnCardVideoFromDetail?.(window.currentCard);
   const btn = document.getElementById('btn-open-ecard-video-card');
   if (btn) {
+    btn.hidden = !allowed;
+    btn.style.display = allowed ? '' : 'none';
+    btn.tabIndex = allowed ? 0 : -1;
+    btn.setAttribute('aria-hidden', String(!allowed));
     btn.disabled = !allowed;
     btn.setAttribute('aria-disabled', allowed ? 'false' : 'true');
-    btn.title = allowed ? '開啟影音名片' : '影音名片僅 admin 或租戶店長可使用';
+    btn.title = allowed ? '開啟影音名片' : '影音名片僅限總管與雙向店家使用';
     btn.className = allowed
       ? 'flex-1 py-2 rounded-lg bg-white text-blue-600 shadow-sm font-bold text-[12px] tracking-tight flex items-center justify-center gap-1 active:scale-95 transition-all'
       : 'flex-1 py-2 rounded-lg bg-slate-200 text-slate-400 font-bold text-[12px] tracking-tight flex items-center justify-center gap-1 cursor-not-allowed opacity-70 transition-all';
@@ -336,17 +340,8 @@ window.updateECardVideoButtonState = function() {
 window.openECardVideoFlow = function(evt) {
   if (evt && evt.preventDefault) evt.preventDefault();
   window.updateECardVideoButtonState();
-  if (!canUseECardVideoFlow()) {
-    if (window.showToast) window.showToast('影音名片僅 admin 或租戶店長可使用。', true);
-    return;
-  }
-  if (!window.currentCard || !isECardVideoRecord(window.currentCard)) return;
-  ecardVideoEditCard = window.currentCard;
-  window.currentEcardVideoEnabled = true;
-  window.updateECardVideoButtonState();
-  const input = document.getElementById('v1-video-url');
-  if (input) input.focus();
-  if (typeof window.updateECardPreview === 'function') window.updateECardPreview();
+  if (!window.canOpenOwnCardVideoFromDetail?.(window.currentCard)) return;
+  return window.openMyCardVideoFlow(evt, window.currentCard);
 };
 
 window.setECardVideoUrl = function(value, dimensions) {

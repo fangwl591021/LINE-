@@ -11,7 +11,7 @@ test('owner entry starts hidden until the session role is known and imported car
   assert.match(index, /id="btn-open-my-video-card"[^>]*hidden aria-hidden="true" tabindex="-1"/);
   assert.match(index, /id="btn-open-ecard-video-card"[^>]*hidden aria-hidden="true" tabindex="-1"/);
   assert.match(index, /id="btn-open-my-video-card"[^>]*style="display:none"/);
-  assert.match(index, /id="btn-open-ecard-video-card"[^>]*style="display:none!important"/);
+  assert.match(index, /id="btn-open-ecard-video-card"[^>]*style="display:none"/);
   assert.match(index, /id="my-video-card-settings"/);
   assert.match(index, /id="ecard-video-card-settings"/);
   assert.match(mycard, /function openMyCardVideoFlow/);
@@ -28,7 +28,7 @@ test('only eligible personal card editors show video, regardless of page text or
   for (const role of ['admin','store','tenant','user','reward','redeem','', 'store_owner']) {
     const btn = {style:{},setAttribute(){}};
     const state = {recordMode:false};
-    const context = vm.createContext({window:{currentUser:{role,title:'總管'}}, wysiwygState:state,
+    const context = vm.createContext({window:{currentUser:{role,title:'總管'}}, wysiwygState:state, currentCardData:null,
       $:()=>btn, currentWysiwygVersion:()=>'standard',layoutToCardVersion:v=>v, syncMyCardVideoPanelVisibility(){}});
     vm.runInContext(mycard.slice(mycard.indexOf('  function canUseMyCardVideoFlow'), mycard.indexOf('  function init()')) +
       mycard.slice(mycard.indexOf('  function renderWysiwygLayoutSelector'),mycard.indexOf('  async function setMyCardWysiwygLayout')),context);
@@ -40,4 +40,40 @@ test('only eligible personal card editors show video, regardless of page text or
     state.recordMode=true;
     assert.doesNotMatch(context.renderWysiwygLayoutSelector({},true),/影音/);
   }
+});
+
+test('home detail editor offers video for an editable personal card only, including the cover dialog', () => {
+  const button = {style:{},setAttribute(){}};
+  const window = {currentUser:{role:'store'},canEditCardRecord:()=>true};
+  const context = vm.createContext({window,document:{getElementById:id=>id==='btn-open-ecard-video-card'?button:null},
+    wysiwygState:{recordMode:true},getCurrentOwnerUserId:()=>'me',normalizeId:x=>String(x||'').trim(),
+    isCardVersion:()=>false,normalizeCardVersion:v=>v,currentWysiwygVersion:()=>'standard',layoutToCardVersion:v=>v});
+  const part=(start,end)=>mycard.slice(mycard.indexOf(start),mycard.indexOf(end,mycard.indexOf(start)));
+  vm.runInContext(part('  function getCardSourceType','  function getCurrentOwnerUserId') +
+    part('  function isEditableOwnCard','  function parseMyCardSocials') +
+    part('  function canUseMyCardVideoFlow','  function updateMyCardVideoButtonState') +
+    part('  function canEditCardRecord','  async function openCardRecordWysiwyg') +
+    part('  function renderWysiwygLayoutSelector','  async function setMyCardWysiwygLayout') +
+    'window.canOpenOwnCardVideoFromDetail = canOpenOwnCardVideoFromDetail;\n' +
+    ecard.slice(ecard.indexOf('window.updateECardVideoButtonState ='),ecard.indexOf('window.setECardVideoUrl =')),context);
+  const own = {sourceType:'self_profile',lineId:'me'};
+  for (const [role,card,allowed] of [
+    ['store',own,true],['admin',own,true],['user',own,false],['reward',own,false],
+    ['store',{lineId:'me'},true],['store',{...own,lineId:'other'},false],
+    ['store',{sourceType:'private_import',ownerUserId:'me'},false],
+    ['admin',{ownerUserId:'me',creatorId:'me'},false]
+  ]) {
+    window.currentUser.role=role;
+    window.currentCard=context.currentCardData=card;
+    window.updateECardVideoButtonState();
+    assert.equal(button.hidden,!allowed);
+    let opened=null;
+    window.openMyCardVideoFlow=(_,source)=>{opened=source;};
+    window.openECardVideoFlow();
+    assert.equal(opened,allowed?card:null);
+    for (const modal of [true,false]) assert.equal(context.renderWysiwygLayoutSelector({},modal).includes('影音'),allowed);
+  }
+  window.currentCard=context.currentCardData=own;
+  window.canEditCardRecord=()=>false;
+  assert.equal(window.canOpenOwnCardVideoFromDetail(own),false);
 });
