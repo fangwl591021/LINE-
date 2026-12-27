@@ -164,7 +164,7 @@ test('personal WYSIWYG saves 15 buttons and new title, adopts server revision, a
       return{success:true,data:{customConfig:JSON.stringify(links.saveConfig(legacy,sent,true))}};
     }}, currentCardData:card,wysiwygState:{cfg:draft,recordMode:false},myEcardButtons:buttons(15),
     syncButtonEditorDrafts(){},$:()=>null,checkCardLinksSaveMode:async()=>{},syncCurrentImageInput(){},getActiveMyCardLayout:()=> 'landscape',selectMyECardLayout(){},
-    isMyCardVideoContext:()=>false,layoutToCardVersion:()=> 'standard',isCardVersion:()=>true,parseCardConfig:c=>links.project(c.customConfig,{},true),
+    isMyCardVideoContext:()=>false,layoutToCardVersion:()=> 'standard',isCardVersion:(_,v)=>v==='standard',parseCardConfig:c=>links.project(c.customConfig,{},true),
     applyCurrentVersionMediaToConfig(){},normalizeMyCardButtonsForSave:b=>links.normalize(b,true),syncVideoConfig(){},ensureCurrentCardRowId:async()=> 'own',activeImageForCardVersion:()=>legacy.imgUrl,setActiveMyCard(){},
     resolveCurrentUserCard:()=>{throw new Error('Must not refresh away a stale revision');}
   });

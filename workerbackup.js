@@ -2100,11 +2100,20 @@ const LineOAChatModule = {
         const profile = {};
         const existingCards = await this.myCardSelectorRows(env, userId);
         trace('cards_loaded', { count: existingCards.length });
+        // A first-use editor link is an owner action, never a saved card or a postback.
+        const videoAccess = existingCards.some(row => this.isLineOaVideoCard(row))
+          ? null
+          : this.myCardDeadline(LineOAMyVideoKeywordModule.loadActor(env, userId), 1000).catch(() => null);
         message = existingCards.length > 1
           ? this.buildMyCardSelectorFlex(existingCards, userId, env)
           : (existingCards.length === 1
             ? (messageCardRow = existingCards[0], (this.isLineOaVideoCard(existingCards[0]) && typeof LineOAMyVideoKeywordModule !== 'undefined' ? await LineOAMyVideoKeywordModule.buildExistingVideoCardFlex(existingCards[0], userId, env) : await this.buildExistingMyCardFlex(existingCards[0], userId, env)))
             : this.buildSimpleMyCardFlex(profile, userId, env));
+        if (videoAccess && LineOAMyVideoKeywordModule.canUse(await videoAccess)) {
+          const action = { type: 'uri', label: '影音', uri: LineOAMyVideoKeywordModule.buildVideoEditUrl('', env) };
+          message.quickReply.items.push({ type: 'action', action });
+          message.contents.body?.contents?.push({ type: 'button', style: 'secondary', height: 'sm', action });
+        }
       }
       // Likes are decorative; a stalled count must not suppress the card itself.
       if (messageCardRow) message = await this.myCardDeadline(
@@ -4057,7 +4066,7 @@ const LineOAMyVideoKeywordModule = {
       if (!this.canUse(await this.loadActor(env, userId))) {
         const result = await LineOAChatModule.replyLine({
           replyToken,
-          messages: [{ type: 'text', text: '影片名片目前僅開放付費租戶、店長與管理員使用。' }]
+          messages: [{ type: 'text', text: '影音名片目前僅開放總管與雙向店家使用。' }]
         }, env);
         if (!result.success) console.error('My video permission reply failed', result);
         return true;

@@ -53,6 +53,8 @@
   var myVideoDraftCache = null;
   var myVideoDimensions = null;
   var myVideoModeRequested = false;
+  var videoReturnCard = null;
+  var videoOpenSequence = 0;
   var myVideoModeSuppressed = false;
   var introTemplate = '請填寫公司/店家介紹\n請填寫公司/店家服務項目\n請填寫公司/店家特色\n請填寫優惠資訊\n建議 4-5 行，每行 16 字內';
   var templateCoverUrl = 'assets/rental-template-cover.png';
@@ -483,6 +485,7 @@
   }
 
   function isMyCardVideoContext() {
+    if (myVideoModeSuppressed) return false;
     if (myVideoModeRequested) return true;
     try {
       var params = new URLSearchParams(window.location.search || '');
@@ -624,63 +627,23 @@
     return cardLinksConfig({}, source);
   }
 
-  function getMyCardRoleText() {
-    var profile = (moduleAuth && typeof moduleAuth.getUserProfile === 'function' && moduleAuth.getUserProfile()) || window.currentUserProfile || {};
-    var current = window.currentUser || {};
-    var candidates = [
-      window.userRole,
-      window.currentUserRole,
-      profile.role,
-      profile.userRole,
-      profile.accountRole,
-      profile.memberRole,
-      profile.type,
-      profile.identity,
-      profile.permission,
-      profile.roleLabel,
-      profile.roleName,
-      profile.title,
-      current.role,
-      current.userRole,
-      current.accountRole,
-      current.memberRole,
-      current.type,
-      current.identity,
-      current.permission,
-      current.roleLabel,
-      current.roleName,
-      current.title,
-      profile.isTenant ? 'tenant' : '',
-      current.isTenant ? 'tenant' : '',
-      profile.isStoreManager ? 'store manager' : '',
-      current.isStoreManager ? 'store manager' : '',
-      profile.isStoreOwner ? 'store owner' : '',
-      current.isStoreOwner ? 'store owner' : ''
-    ];
-    var roleBadge = document.querySelector('.role-badge, #role-badge, [data-role-badge], #tenant-role-badge');
-    if (roleBadge) candidates.push(roleBadge.textContent || '');
-    var adminBadge = Array.prototype.slice.call(document.querySelectorAll('span, div, button'))
-      .map(function(el) { return String(el.textContent || '').trim(); })
-      .filter(function(text) { return text === 'ADMIN' || text === '總管' || text === '店長' || text === '租戶'; })
-      .slice(0, 3)
-      .join(' ');
-    if (adminBadge) candidates.push(adminBadge);
-    return candidates.filter(function(value) { return value !== null && value !== undefined && value !== ''; }).join(' ').toLowerCase();
-  }
-
   function canUseMyCardVideoFlow() {
-    var text = getMyCardRoleText();
-    if (!text) return false;
-    return /admin|administrator|superadmin|tenant|store|shop|manager|merchant|vendor|dealer|owner|總管|管理員|租戶|店長|店家|商家|經銷商/.test(text);
+    // Same role aliases as SecurityModule.normalizeRole. The server checks the LINE actor.
+    var role = String(window.currentUser?.role || window.userRole || '').trim().toLowerCase();
+    return ['admin', '總管', 'store', 'tenant', '店長', '租戶'].includes(role);
   }
 
   function updateMyCardVideoButtonState() {
     var allowed = canUseMyCardVideoFlow();
     var btn = $('#btn-open-my-video-card');
     if (btn) {
+      btn.hidden = !allowed;
+      btn.style.display = allowed ? '' : 'none';
+      btn.tabIndex = allowed ? 0 : -1;
+      btn.setAttribute('aria-hidden', String(!allowed));
       btn.disabled = !allowed;
       btn.setAttribute('aria-disabled', allowed ? 'false' : 'true');
-      btn.title = allowed ? '開啟影音名片' : '影音名片僅 admin 或租戶店長可使用';
+      btn.title = allowed ? '開啟影音名片' : '影音名片僅限總管與雙向店家';
       btn.className = allowed
         ? 'flex-1 py-2 rounded-lg bg-white text-blue-600 shadow-sm font-bold text-[12px] tracking-tight flex items-center justify-center gap-1 active:scale-95 transition-all'
         : 'flex-1 py-2 rounded-lg bg-slate-200 text-slate-400 font-bold text-[12px] tracking-tight flex items-center justify-center gap-1 cursor-not-allowed opacity-70 transition-all';
@@ -1001,6 +964,20 @@
     var tries = 0;
     var timer = setInterval(function() {
       tries += 1;
+      if (isWysiwygMyCardRequest() && isMyCardVideoEditingMode()) {
+        if (modal?.classList.contains('hidden')) return clearInterval(timer);
+        if (!moduleAuth.getUserId() || !window.currentUser?.role) {
+          if (tries < 60) return;
+          clearInterval(timer);
+          if (preview) preview.textContent = '尚未取得 LINE 登入資料，請重新開啟影音名片。';
+          return;
+        }
+        if (!canUseMyCardVideoFlow()) {
+          clearInterval(timer);
+          if (preview) preview.textContent = '影音名片僅限總管與雙向店家使用。';
+          return;
+        }
+      }
       if (typeof window.goPage === 'function' && document.getElementById('details-my-ecard')) {
         clearInterval(timer);
         if (isWysiwygMyCardRequest()) {
@@ -1603,6 +1580,10 @@
           setActiveMyCard(versionCard);
         }
       }
+      if (targetVersion === 'video' && (!canUseMyCardVideoFlow() || !isEditableOwnCard(currentCardData, 'video') || !isCardVersion(currentCardData, 'video'))) {
+        throw new Error('請重新開啟本人的影音名片');
+      }
+      if (targetVersion !== 'video' && isCardVersion(currentCardData, 'video')) throw new Error('請重新選擇圖片名片');
       var cfg = parseCardConfig(currentCardData);
       if (wysiwygState.cfg && !wysiwygState.recordMode) cfg = Object.assign({}, wysiwygState.cfg);
       cfg.cardVersion = targetVersion;
@@ -1758,9 +1739,11 @@
       { value: 'portrait', label: '滿版' },
       { value: 'square', label: '正方' }
     ];
+    if (!wysiwygState.recordMode && canUseMyCardVideoFlow()) options.push({ value: 'video', label: '影音' });
     var wrapClass = inModal ? 'space-y-2' : 'max-w-[390px] mx-auto mb-3';
     var labelClass = inModal ? 'text-[13px] font-black text-slate-600' : 'text-[12px] font-black text-slate-300 mb-2';
     var shellClass = inModal ? 'grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1' : 'grid grid-cols-3 gap-1 rounded-2xl bg-white/10 p-1';
+    if (options.length === 4) shellClass = shellClass.replace('grid-cols-3', 'grid-cols-4');
     var html = '<div class="' + wrapClass + '">' +
       '<div class="' + labelClass + '">名片版型</div>' +
       '<div class="' + shellClass + '">';
@@ -1779,30 +1762,10 @@
     var cfg = wysiwygState.cfg;
     if (!cfg) return;
     if (layout === 'video') {
-      if (!canUseMyCardVideoFlow()) {
-        if (window.showToast) window.showToast('影音名片僅 admin 或租戶店長可使用。', true);
-        return;
-      }
-      myVideoModeRequested = true;
-      myVideoModeSuppressed = false;
-      var videoCard = await resolveMyCardVersion('video', false) || findLoadedMyCardByVersion('video');
-      if (!isEditableOwnCard(videoCard, 'video')) {
-        if (window.showToast) window.showToast('尚未找到影音名片', true);
-        return;
-      }
-      setActiveMyCard(videoCard);
-      hydrateMyECardStateFromCurrentCard();
-      cfg = parseCardConfig(videoCard);
-      wysiwygState.cfg = cfg;
-      syncVideoFieldsFromConfig(cfg);
-      var videoImgInput = $('#my-v1-img-url');
-      if (videoImgInput) videoImgInput.value = currentWysiwygImage(cfg);
-      updateMyCardVideoButtonState();
-      updatePreview();
-      renderMyCardWysiwyg();
-      if (wysiwygState.field === 'image') renderWysiwygEditor('image', wysiwygState.buttonIndex);
-      return;
+      if (wysiwygState.recordMode) return;
+      return openMyCardVideoFlow();
     }
+    videoOpenSequence++;
     myVideoModeRequested = false;
     myVideoModeSuppressed = true;
     layout = normalizeWysiwygLayout(layout);
@@ -1852,23 +1815,29 @@
 
   async function openMyCardVideoFlow(evt) {
     if (evt && evt.preventDefault) evt.preventDefault();
-    updateMyCardVideoButtonState();
-    if (!canUseMyCardVideoFlow()) {
-      if (window.showToast) window.showToast('影音名片僅 admin 或租戶店長可使用。', true);
+    if (wysiwygState.recordMode || !canUseMyCardVideoFlow()) {
+      window.showToast?.('影音名片僅限總管與雙向店家使用。', true);
       return;
     }
-    myVideoModeRequested = true;
-    myVideoModeSuppressed = false;
+    var sequence = ++videoOpenSequence;
+    var previous = currentCardData;
+    var isCurrent = function() {
+      return sequence === videoOpenSequence && !videoCardTextSession && !wysiwygState.recordMode && canUseMyCardVideoFlow();
+    };
     try {
-      var videoCard = await resolveMyCardVersion('video', true) || findLoadedMyCardByVersion('video');
-      if (videoCard) {
-        setActiveMyCard(videoCard);
-        myEcardStateLoaded = false;
-      }
+      var videoCard = await resolveMyCardVersion('video', true);
+      if (!isCurrent() || currentCardData !== previous) return;
+      if (!isEditableOwnCard(videoCard, 'video') || !isCardVersion(videoCard, 'video')) throw new Error('影音名片尚未就緒');
+      if (previous && !isCardVersion(previous, 'video')) videoReturnCard = previous;
+      closeMyCardWysiwygEditor();
+      myVideoModeRequested = true;
+      myVideoModeSuppressed = false;
+      setActiveMyCard(videoCard);
+      syncMyCardVideoPanelVisibility();
+      return openMyCardWysiwyg(evt, videoCard, { isCurrent: isCurrent });
     } catch (e) {
-      console.warn('[mycard] create video card failed:', e);
+      if (isCurrent()) window.showToast?.('無法開啟影音名片，請確認登入後再試。', true);
     }
-    return openMyCardWysiwyg(evt);
   }
 
   async function openMyCardWysiwyg(evt, resolvedCard, options) {
@@ -1882,10 +1851,16 @@
     try {
       await refreshCardLinksMode();
       if(!editorCurrent())return;
-      currentCardData = resolvedCard || await resolveCurrentUserCard(true);
+      if (isMyCardVideoEditingMode() && !canUseMyCardVideoFlow()) throw new Error('影音名片僅限總管與雙向店家使用');
+      var selectedCard = resolvedCard || await resolveCurrentUserCard(true);
+      if (!editorCurrent()) return;
+      currentCardData = selectedCard;
       if (!currentCardData && isMyCardVideoEditingMode() && canUseMyCardVideoFlow()) {
         var newVideoCard = await resolveMyCardVersion('video', true);
         if (editorCurrent() && isEditableOwnCard(newVideoCard, 'video')) setActiveMyCard(newVideoCard);
+      }
+      if (isMyCardVideoEditingMode() && currentCardData && (!isEditableOwnCard(currentCardData, 'video') || !isCardVersion(currentCardData, 'video'))) {
+        throw new Error('請重新開啟本人的影音名片');
       }
       if(!editorCurrent())return;
       if (!currentCardData) {
@@ -1898,6 +1873,7 @@
       }
       myEcardStateLoaded = false;
       hydrateMyECardStateFromCurrentCard();
+      syncMyCardVideoPanelVisibility();
       wysiwygState.cfg = await applyMyVideoDraftToWysiwyg(getWysiwygConfig());
       if(!editorCurrent())return;
       writeCurrentCardConfig(wysiwygState.cfg);
@@ -2407,6 +2383,18 @@
     closeMyCardWysiwygEditor();
     wysiwygState.recordMode = false;
     wysiwygState.cfg = null;
+    videoOpenSequence++;
+    if (myVideoModeRequested && videoReturnCard) {
+      myVideoModeRequested = false;
+      myVideoModeSuppressed = true;
+      if (isEditableOwnCard(videoReturnCard, 'standard')) {
+        setActiveMyCard(videoReturnCard);
+        hydrateMyECardStateFromCurrentCard();
+        syncMyCardVideoPanelVisibility();
+        updatePreview();
+      }
+    }
+    videoReturnCard = null;
     if (isWysiwygMyCardRequest() && typeof liff !== 'undefined' && liff && typeof liff.closeWindow === 'function') {
       try { liff.closeWindow(); } catch (e) {}
     }
