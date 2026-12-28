@@ -547,7 +547,7 @@ window.shareCardFromLink = async function(card, options = {}) {
 
   try {
     const flexMsg = await buildFlexForCardLink(card, { referrerId, networkId });
-    const shared = await window.triggerFlexSharing(flexMsg, card['姓名'] || '數位名片');
+    const shared = await window.triggerFlexSharing(flexMsg, card['姓名'] || '數位名片', {nativeCardVideo: true});
     if (shared === false) {
       window.showToast?.('此環境無法開啟 LINE 通訊錄，請在 LINE 內重新開啟', true);
       return false;
