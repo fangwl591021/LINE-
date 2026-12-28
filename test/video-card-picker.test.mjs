@@ -63,16 +63,25 @@ test('cancelling cannot send a second copy or fall back to a web link',async()=>
   assert.equal(env.__autoSharingCardFromLink,false);
 });
 
-for(const helper of [true,false]) test('red share transmits one native video and the same contact card in one picker call, helper='+helper,async()=>{
+function buildOA(config) {
+  const source=read('workerbackup.js');
+  const ctx=vm.createContext({CardLinks:{project:cfg=>cfg},Utils:{cleanURI:u=>u}});
+  vm.runInContext(source.slice(source.indexOf('export const CARD_VIDEO_UPLOAD_PATH'),source.indexOf('function cardVideoPngChunk')).replaceAll('export const ','const '),ctx);
+  const messaging=vm.runInContext(source.match(/^const MessagingModule = \{[\s\S]*?^\};/m)[0]+';MessagingModule',ctx);
+  return JSON.parse(JSON.stringify(messaging.buildFlex({card:{rowId:'CARD_VIDEO_sample'},config,referrerId:'referrer',networkId:'network',liffId:'1234-test'})));
+}
+for(const helper of [true,false]) test('red share keeps exactly one OA-compatible video bubble in one picker call, helper='+helper,async()=>{
   const {share,calls}=harness({helper});
   const messages=await share(video);
   assert.equal(calls.length,1);
-  assert.equal(messages.length,2);
-  assert.deepEqual(messages[0],{type:'video',originalContentUrl:videoUrl,previewImageUrl:thumbnailUrl});
-  assert.equal(messages[1].type,'flex');
-  const card=messages[1].contents;
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].type,'flex');
+  const card=messages[0].contents;
+  const oa=buildOA(video);
   assert.equal(card.type,'bubble');
-  assert.equal(card.hero,undefined);
+  assert.equal(card.size,oa.size);
+  assert.equal(card.hero.type,'video');
+  assert.deepEqual(card.hero,oa.hero);
   assert.equal(card.body.contents[0].text,'測試名片');
   assert.equal(card.body.contents[1].text,'服務內容');
   assert.equal(card.footer.contents[0].action.uri,'https://example.org/contact');
@@ -83,17 +92,16 @@ for(const helper of [true,false]) test('red share transmits one native video and
   assert.equal(params.get('ref'),'referrer');
   assert.equal(params.get('net'),'network');
 });
-test('default sharing and invalid native video pairs keep the original bubble unchanged',async()=>{
-  const {env,calls}=harness();
-  const bubble=env.buildLocalECardFlexMessage({rowId:'CARD_VIDEO_demo'},video,'https://example.org/card');
-  await env.triggerFlexSharing(bubble,'影片');
-  assert.equal(calls[0].length,1);
-  assert.equal(calls[0][0].contents.hero.type,'video');
-  await env.triggerFlexSharing(bubble,'影片',{nativeCardVideo:true});
-  assert.equal(calls[1].length,2);
-  assert.equal(bubble.hero.url,videoUrl);
-  bubble.hero.previewUrl='';
-  await env.triggerFlexSharing(bubble,'影片',{nativeCardVideo:true});
-  assert.equal(calls[2].length,1);
-  assert.equal(calls[2][0].contents.hero.url,videoUrl);
+test('old transparent poster retains OA watch action without replacing the video',async()=>{
+  const {share}=harness();
+  const legacy={...video,thumbnailUrl:''};
+  const messages=await share(legacy);
+  assert.equal(messages.length,1);
+  assert.deepEqual(messages[0].contents.hero,buildOA(legacy).hero);
+});
+test('missing movie on an identified video card must not silently share a static web image',async()=>{
+  const {share,calls,env}=harness();
+  await share({cardType:'video',imgUrl:thumbnailUrl});
+  assert.equal(calls.length,0);
+  assert.equal(env.__autoSharingCardFromLink,false);
 });

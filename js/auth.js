@@ -547,7 +547,16 @@ window.shareCardFromLink = async function(card, options = {}) {
 
   try {
     const flexMsg = await buildFlexForCardLink(card, { referrerId, networkId });
-    const shared = await window.triggerFlexSharing(flexMsg, card['姓名'] || '數位名片', {nativeCardVideo: true});
+    // Never silently send a static link for a video profile with missing media.
+    if (flexMsg?.hero?.type === 'image') {
+      const cfg = buildCardShareConfig(card);
+      if (cfg.cardType === 'video' || cfg.cardVersion === 'video' || cfg.videoCard === true ||
+          card.sourceType === 'video_profile' || card.source_type === 'video_profile' ||
+          String(card.rowId || card.id || '').startsWith('CARD_VIDEO_')) {
+        throw new Error('影音名片未載入影片，請重新開啟名片再分享。');
+      }
+    }
+    const shared = await window.triggerFlexSharing(flexMsg, card['姓名'] || '數位名片');
     if (shared === false) {
       window.showToast?.('此環境無法開啟 LINE 通訊錄，請在 LINE 內重新開啟', true);
       return false;
