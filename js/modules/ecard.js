@@ -625,19 +625,6 @@ function buildLocalECardFlexMessageLegacy(card, config, shareUrl) {
   }));
 }
 
-function buildECardVideoWatchUrl(cardUrl, videoUrl) {
-  try {
-    const url = new URL(cardUrl);
-    if (!url.searchParams.has('shareCardId') && !url.searchParams.has('webCardId')) return videoUrl;
-    url.searchParams.set('web', '1');
-    url.searchParams.delete('share');
-    url.searchParams.delete('send');
-    return url.toString();
-  } catch {
-    return videoUrl;
-  }
-}
-
 function buildLocalECardFlexMessage(card, config, shareUrl) {
   const savedConfig = parseStoredECardConfig(card);
   config = Object.assign({}, savedConfig, config || {});
@@ -693,6 +680,8 @@ function buildLocalECardFlexMessage(card, config, shareUrl) {
   if (cleanVideoUrl) {
     const videoRatio = window.getVideoCardAspectRatio?.(config) || aspectRatio;
     const [width, height] = videoRatio.split(':').map(Number);
+    const previewUrl = getECardVideoPreview(config) || imgUrl;
+    const hasFrame = previewUrl !== cleanVideoUrl && !previewUrl.includes('/transparent-preview.png');
     const watchButton = {
       type: 'box',
       layout: 'vertical',
@@ -700,16 +689,19 @@ function buildLocalECardFlexMessage(card, config, shareUrl) {
       contents: [{
         type: 'button',
         style: 'primary',
-        height: 'sm',
-        action: { type: 'uri', label: '觀看影片', uri: buildECardVideoWatchUrl(badgeUrl, cleanVideoUrl) }
+        action: { type: 'uri', label: '觀看影片', uri: badgeUrl || cleanVideoUrl }
       }]
     };
     hero = height > width * 3 ? watchButton : {
       type: 'video',
       url: cleanVideoUrl,
-      previewUrl: getECardVideoPreview(config) || imgUrl,
+      previewUrl,
       aspectRatio: videoRatio,
-      altContent: watchButton
+      // Match the OA video hero, including the same still and crop on older clients.
+      altContent: hasFrame ? {
+        type: 'image', size: 'full', aspectRatio: videoRatio, aspectMode: imageAspectMode,
+        url: previewUrl, action: { type: 'uri', uri: badgeUrl || cleanVideoUrl }
+      } : watchButton
     };
   }
   const bubble = {
