@@ -393,7 +393,7 @@ const Core = (function() {
     };
 
     // === 5. LIFF 分享 ===
-    window.triggerFlexSharing = async function(flexMsg, altText) {
+    window.triggerFlexSharing = async function(flexMsg, altText, {nativeCardVideo = false} = {}) {
         window.__lastFlexShareFailureReason = '';
         try {
             if (typeof liff === 'undefined' || !liff) {
@@ -417,12 +417,25 @@ const Core = (function() {
                 }
                 return null;
             }
+            const card = { type: 'flex', altText: altText || '您收到一則訊息', contents: flexMsg };
+            const messages = [card];
+            // Only the card's red share action opts in. One picker, one submission.
+            if (nativeCardVideo && flexMsg?.type === 'bubble' && flexMsg.hero?.type === 'video' && flexMsg.body) {
+                const {hero, ...contact} = flexMsg;
+                const validUrl = value => {
+                    if (typeof value !== 'string' || value.length > 2000) return false;
+                    try {
+                        const url = new URL(value);
+                        return url.protocol === 'https:' && !url.username && !url.password;
+                    } catch { return false; }
+                };
+                if (validUrl(hero.url) && validUrl(hero.previewUrl) && hero.url !== hero.previewUrl) {
+                    messages.unshift({type:'video', originalContentUrl:hero.url, previewImageUrl:hero.previewUrl});
+                    card.contents = contact;
+                }
+            }
             if (typeof window.actmasterShareTargetPicker === 'function') {
-                const result = await window.actmasterShareTargetPicker([{
-                    type: "flex",
-                    altText: altText || "您收到一則訊息",
-                    contents: flexMsg
-                }]);
+                const result = await window.actmasterShareTargetPicker(messages);
                 if (!result.ok) {
                     window.__lastFlexShareFailureReason = result.reason || 'share_failed';
                     const reasonText = result.reason === 'share_unavailable'
@@ -439,12 +452,7 @@ const Core = (function() {
                 window.showToast('您的環境不支援分享功能', true);
                 return false;
             }
-            const message = {
-                type: "flex",
-                altText: altText || "您收到一則訊息",
-                contents: flexMsg
-            };
-            const result = await liff.shareTargetPicker([message]);
+            const result = await liff.shareTargetPicker(messages);
             if (result === false) {
                 window.__lastFlexShareFailureReason = 'cancelled_or_not_opened';
                 window.showToast('尚未完成分享，請重新點選分享並選擇好友', true);
