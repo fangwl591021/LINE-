@@ -59,8 +59,11 @@
     const go=key=>run(()=>load(key),'載入中…');
     function navigation(){
       tab.replaceChildren();
-      for(const [key,text] of [['draw','抽紅包'],['records','我的紀錄'],['manage',data.admin?'總管管理':'店家管理']]){
-        if(key==='manage'&&!data.shop&&!data.admin)continue;
+      const tabs=[['draw','抽紅包'],['records','我的紀錄']];
+      if(data.admin){
+        if(manage)tabs.push(['manage','總管管理']);
+      }else if(data.shop)tabs.push(['manage','店家管理']);
+      for(const [key,text] of tabs){
         const b=button(tab,text,()=>go(key));
         b.setAttribute('aria-pressed',String(mode===key));
       }
