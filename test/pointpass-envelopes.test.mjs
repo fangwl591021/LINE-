@@ -121,6 +121,59 @@ test('moderation, identity, position replay, shop-scoped redemption, last item a
   await call('d',draw(id),400);
   assert.equal(db.prepare('SELECT count(*) n FROM pp_envelope_draws').get().n,2);
 });
+test('only original providers see masked winners, with redemption, expiry and store scope enforced on every page',async t=>{
+  const {call,db}=setup(t);
+  const make=async owner=>{
+    const p=game();await call(owner,p);await call('a',publish(p.id));
+    return p.id;
+  };
+  const first=await make('c'),other=await make('d');
+  db.prepare("UPDATE users SET name='羅小芸' WHERE line_id=?").run(uid('b'));
+  const {record}=await call('b',draw(first));
+  await call('e',draw(first));
+  await call('b',draw(other));
+  const shop='?winners=shop',byId=shop+'&campaign='+first,admin='?winners=admin&campaign='+first;
+  await call('',byId,401);await call('b',byId,403);await call('c',admin,403);
+  await call('d',byId,403);await call('c',shop+'&campaign='+other,403);
+  await call('c',shop+'&before=bad',400);await call('a',shop,403);
+  const result=await call('c',shop+'&shop=d');
+  assert.deepEqual(result.stats,{total:2,redeemed:0,expired:0});
+  assert.equal(result.records.length,2);
+  assert.equal(result.records[1].name,'羅○芸');
+  assert.equal(result.records[1].tail,record.code.slice(-4));
+  assert.equal(result.records[1].prize,record.prize.name);
+  for(const value of [record.code,record.id,uid('b'),'羅小芸','wallet','phone'])assert(!JSON.stringify(result).includes(value));
+  assert.equal((await call('a',admin)).stats.total,2);
+  await call('c',{action:'redeem',code:record.code,id:record.id});
+  db.prepare('UPDATE pp_envelope_campaigns SET starts=1,ends=2,expires=3 WHERE id=?').run(first);
+  const list=await call('c',byId);
+  assert.deepEqual(list.stats,{total:2,redeemed:1,expired:1});
+  assert.deepEqual(list.records.map(r=>r.status),['已過期','已核銷']);
+  assert.equal((await call('d',shop)).stats.total,1);
+  db.prepare("UPDATE store_shop_stores SET status='draft' WHERE id='c'").run();
+  await call('c',byId,403);
+  db.prepare("UPDATE store_shop_stores SET status='active',owner_uid=? WHERE id='c'").run(uid('a'));
+  await call('a',byId,403);await call('c',shop,403);
+});
+
+test('winner pagination includes only winning store vouchers, never misses or platform awards',async t=>{
+  const {call,db}=setup(t),p=game();
+  p.prizes[0].quantity=32;
+  await call('c',p);await call('a',publish(p.id));
+  db.prepare(`WITH RECURSIVE series(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM series WHERE n<31)
+    INSERT INTO pp_envelope_draws(id,campaign,member,position,drawn,prize_index,code)
+    SELECT 'd'||n,?,'u'||n,1,1,n,printf('%016d',n) FROM series`).run(p.id);
+  db.prepare("INSERT INTO pp_envelope_draws(id,campaign,member,position,drawn) VALUES('miss',?,'a',1,1)").run(p.id);
+  const global={...game(),id:crypto.randomUUID(),scope:'platform'};
+  await call('a',global);await call('a',publish(global.id));await call('b',draw(global.id));
+  const page=await call('c','?winners=shop');
+  assert.equal(page.stats.total,32);assert.equal(page.records.length,30);
+  const page2=await call('c','?winners=shop&before='+page.next);
+  assert.equal(page2.records.length,2);assert.equal(page2.next,null);
+  assert.equal(new Set([...page.records,...page2.records].map(x=>x.tail)).size,32);
+  await call('c','?winners=shop&campaign='+global.id,403);
+});
+
 test('credit goes once to canonical wallet, timeout is reconciled and never resent',async t=>{
   const calls=[];let proof=[];
   const {call}=setup(t,{

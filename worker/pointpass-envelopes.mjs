@@ -22,7 +22,7 @@ const stock='(SELECT count(*) FROM pp_envelope_draws w WHERE w.campaign=c.id AND
 const open=`c.state='active' AND c.starts<=? AND c.ends>? AND ${shopLive}`;
 const campaignFields=`c.id,c.title,c.store_name,c.starts,c.ends,c.expires,c.chance,c.attempts,c.state,c.revision,c.prizes,
   CASE WHEN ${unlimitedSql} THEN NULL ELSE json_array_length(c.prize_order)-${stock} END AS remaining,
-  CASE WHEN ${unlimitedSql} THEN 1 ELSE 0 END AS unlimited`;
+  (c.shop_id IS NOT NULL) AS sponsored, CASE WHEN ${unlimitedSql} THEN 1 ELSE 0 END AS unlimited`;
 const receiptFields=`d.id,d.position,d.drawn,d.code,d.redeemed,d.award_state,c.id AS campaign,c.title,c.store_name,c.expires,
   CASE WHEN d.prize_index IS NULL THEN NULL
     WHEN ${unlimitedSql} THEN json_extract(c.prizes,'$['||(d.prize_index%10)||']')
@@ -70,6 +70,31 @@ async function overview({sql,member,now,admin,shop},manage,before){
     result.pending=await list(sql(`SELECT d.id,c.title,d.drawn ${receiptJoin} WHERE d.award_state='pending' ORDER BY drawn LIMIT 100`));
   }
   return json(result);
+}
+
+// A store must still be owned by the original provider. Never use a shop ID
+// supplied by the browser. Only physical goods and coupon wins have a code.
+async function sponsorWinners({sql,member,admin,shop,now},params,before){
+  const manager=params.get('winners')==='admin';
+  const campaign=params.get('campaign')||'';
+  if(manager?(!admin||!campaign):(!shop||params.get('winners')!=='shop'))denied();
+  const gate=manager?admin:{sql:`c.shop_id=? AND c.creator=? AND ${shopLive}`,args:[shop.id,member]};
+  const scope=`c.shop_id IS NOT NULL AND ${gate.sql}${campaign?' AND c.id=?':''}`;
+  const args=[...gate.args,...(campaign?[campaign]:[])];
+  if(campaign&&!await sql(`SELECT 1 FROM pp_envelope_campaigns c WHERE ${scope}`,...args).first())denied();
+  const filter=`${receiptJoin} WHERE ${scope} AND d.prize_index IS NOT NULL AND d.code IS NOT NULL`;
+  const stats=await sql(`SELECT count(*) total,count(d.redeemed) redeemed,
+    count(CASE WHEN d.redeemed IS NULL AND c.expires<=? THEN 1 END) expired ${filter}`,now,...args).first();
+  const rows=await list(sql(`SELECT d.rowid cursor,c.title,c.store_name,c.expires,d.drawn,d.redeemed,
+    substr(d.code,-4) tail,(SELECT u.name FROM users u WHERE u.line_id=d.member LIMIT 1) winner,
+    json_extract(c.prizes,'$['||json_extract(c.prize_order,'$['||d.prize_index||']')||'].name') prize
+    ${filter} AND d.rowid<? ORDER BY d.rowid DESC LIMIT 31`,...args,before));
+  const records=rows.slice(0,30).map(({winner,cursor,...row})=>{
+    const letters=Array.from(String(winner||'').trim());
+    const name=letters.length?letters[0]+'○'+(letters.length>2?letters.at(-1):''):'會員';
+    return {...row,name,status:row.redeemed!=null?'已核銷':row.expires<=now?'已過期':'待核銷'};
+  });
+  return json({success:true,stats,records,next:rows.length>30?rows[29].cursor:null});
 }
 
 async function create(c,p){
@@ -189,6 +214,7 @@ export async function handleEnvelopes(request,env,profileMapper,points,fetcher=f
     if(request.method==='GET'){
       const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER);
       requireRule(Number.isSafeInteger(before)&&before>0);
+      if(url.searchParams.has('winners'))return await sponsorWinners(c,url.searchParams,before);
       return await overview(c,url.searchParams.get('manage')==='1',before);
     }
     if(request.method!=='POST')denied('不支援此操作',405);

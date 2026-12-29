@@ -1275,7 +1275,7 @@
       }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
         if(!['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用雙向完整版或總管帳號登入');
         pageKind('commerce');
-        const version=++epoch,module=await import('./store-commerce.js?v=14&orderDetail=1');
+        const version=++epoch,module=await import('./store-commerce.js?v=14&orderDetail=1&sponsor=1');
         if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),openVenueQr:openVenueQrSettings,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
         const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');
