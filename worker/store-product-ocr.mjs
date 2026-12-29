@@ -45,18 +45,14 @@ export function normalizeDmProducts(data){
     return {title:result.title,description:result.description,price_cents:price,category:p.category,price_note:result.price_note||(price===null?'未確認售價，請手動填寫':'請核對圖片上的售價與優惠條件')};
   });
 }
-async function boundedJson(response){
+export async function boundedJson(response){
   const reader=response.body?.getReader();if(!reader)fail('AI 未回傳辨識結果',502);
   const chunks=[];let size=0;
   while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>262144){await reader.cancel();fail('AI 回傳資料過大，請改用較單純的 DM',502);}chunks.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   try{return JSON.parse(new TextDecoder().decode(bytes));}catch{fail('AI 回傳資料不完整，請重試',502);}
 }
-export async function recognizeProductDm(data,env,shopId,fetcher=fetch){
-  const image=validateDmImage(data.base64Image);
-  // Never accept a client API key, provider, endpoint or model.
-  const openai=String(env.OPENAI_API_KEY||'').trim(),gemini=String(env.GEMINI_API_KEY||'').trim();
-  if(!openai&&!gemini)fail('商品 AI 辨識尚未設定，請先手動輸入或聯絡管理員',503);
+export async function reserveStoreScan(env,shopId){
   const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   const allowance=await env.ACTMASTER_DB.prepare(`INSERT INTO store_product_ocr_usage(shop_id,usage_day,attempts,next_allowed_at) VALUES(?,?,1,?)
     ON CONFLICT(shop_id) DO UPDATE SET usage_day=excluded.usage_day,
@@ -64,6 +60,13 @@ export async function recognizeProductDm(data,env,shopId,fetcher=fetch){
     next_allowed_at=excluded.next_allowed_at
     WHERE next_allowed_at<=? AND (usage_day!=excluded.usage_day OR attempts<60)`).bind(shopId,day,now+15000,now).run();
   if(!allowance.meta.changes)fail('辨識太頻繁或已達每日 60 次上限；請至少隔 15 秒再試，或手動輸入',429);
+}
+export async function recognizeProductDm(data,env,shopId,fetcher=fetch){
+  const image=validateDmImage(data.base64Image);
+  // Never accept a client API key, provider, endpoint or model.
+  const openai=String(env.OPENAI_API_KEY||'').trim(),gemini=String(env.GEMINI_API_KEY||'').trim();
+  if(!openai&&!gemini)fail('商品 AI 辨識尚未設定，請先手動輸入或聯絡管理員',503);
+  await reserveStoreScan(env,shopId);
   let url,body,headers;
   if(openai){
     url='https://api.openai.com/v1/responses';

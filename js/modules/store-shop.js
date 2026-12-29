@@ -940,11 +940,11 @@
                 selected={shop:p.shop,products:[{...p,status:'active'}]};
               }else selected=viewedShop?.id===button.dataset.id?{shop:viewedShop,products:viewedProducts}:await api(`?shop=${encodeURIComponent(button.dataset.id)}`);
             }
-            const module=await import('./store-commerce.js?v=15&orderDetail=1');
+            const module=await import('./store-commerce.js?v=16&orderDetail=1');
             const isCurrent=()=>version===epoch&&(storefrontIsCurrent?storefrontActive():window.currentPage==='store-shop');
             if(storefrontIsCurrent&&!isCurrent())break;
             if(version===epoch){
-              const checkout=module.mountCommerce(content,{base,mode,shop:selected.shop,products:selected.products,selectedProductId:productId,isCurrent});
+              const checkout=module.mountCommerce(content,{base,prepareImage,mode,shop:selected.shop,products:selected.products,selectedProductId:productId,isCurrent});
               if(storefrontIsCurrent&&mode==='checkout'){
                 const back=content.querySelector('[data-do="list"]');
                 if(back){back.dataset.do='view';back.dataset.id=selected.shop.id;back.textContent='← 返回店面';}
@@ -1276,16 +1276,16 @@
       }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
         if(!['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用雙向完整版或總管帳號登入');
         pageKind('commerce');
-        const version=++epoch,module=await import('./store-commerce.js?v=15&orderDetail=1&sponsor=2');
-        if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),openVenueQr:openVenueQrSettings,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
+        const version=++epoch,module=await import('./store-commerce.js?v=16&orderDetail=1&sponsor=2');
+        if(version===epoch)await module.mountCommerce(content,{base,prepareImage,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),openVenueQr:openVenueQrSettings,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
         const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');
         if(params.getAll('commerceOrder').length!==1||!isShopId(orderId))throw new Error('訂單連結不正確');
         pageKind('commerce');
         const version=++epoch,mode=section==='online-manage'?'merchant':'orders';
         const requestedAction=mode==='merchant'&&params.getAll('commerceAction').length===1?params.get('commerceAction'):'';
-        const module=await import('./store-commerce.js?v=15&orderDetail=1');
-        if(version===epoch)await module.mountCommerce(content,{base,mode,orderId,requestedAction,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
+        const module=await import('./store-commerce.js?v=16&orderDetail=1');
+        if(version===epoch)await module.mountCommerce(content,{base,prepareImage,mode,orderId,requestedAction,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&section==='new-product'){
         await manage({openSingleProduct:true});
       }else if(!standalone&&['manage','sales','online-manage'].includes(section)){
