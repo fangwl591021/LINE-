@@ -3,12 +3,27 @@ importScripts('../vendor/postal-ocr/tesseract-core-lstm.js');
 self.onmessage=async({data:images})=>{
   try{
     const base=new URL('../vendor/postal-ocr/',self.location.href);
-    const [core,file]=await Promise.all([
-      TesseractCore({locateFile:name=>new URL(name,base).href,print(){},printErr(){}}),
-      fetch(new URL('eng.traineddata.gz',base))
+    // The site proxy serves JSON but not arbitrary binary extensions.
+    async function load(name){
+      const file=await fetch(new URL(name+'.json',base));
+      if(file.ok){
+        const encoded=await file.json();
+        const raw=atob(encoded);
+        const data=new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++)data[i]=raw.charCodeAt(i);
+        return data;
+      }
+      // A local static server can serve the original vendor files before packaging.
+      if(file.status!==404)throw Error();
+      const source=await fetch(new URL(name,base));
+      if(!source.ok)throw Error();
+      return new Uint8Array(await source.arrayBuffer());
+    }
+    const [core,model]=await Promise.all([
+      load('tesseract-core-lstm.wasm').then(wasmBinary=>TesseractCore({wasmBinary,print(){},printErr(){}})),
+      load('eng.traineddata.gz')
     ]);
-    if(!file.ok)throw Error();
-    let bytes=new Uint8Array(await file.arrayBuffer());
+    let bytes=model;
     if(bytes[0]===31&&bytes[1]===139){
       const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
       bytes=new Uint8Array(await new Response(stream).arrayBuffer());

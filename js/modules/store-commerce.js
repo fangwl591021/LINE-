@@ -159,7 +159,7 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
       status.textContent='正在處理圖片…';
       const timer=setTimeout(()=>task.abort(),82000);
       try{
-        const {prepareBankScan,reviewAccount}=await import('./bank-scan.mjs?v=1');
+        const {prepareBankScan,reviewAccount}=await import('./bank-scan.mjs?v=2');
         if(!active())return;
         const scan=await prepareBankScan(file,task.signal);
         const {base64Image}=scan;
