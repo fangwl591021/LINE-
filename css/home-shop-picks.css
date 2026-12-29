@@ -37,3 +37,13 @@ body.home-page:not(.business-home-v2-active) #page-home>#home-shop-picks {
 .picks-detail>header button {font-size:16px}
 .picks-content {max-height:calc(88vh - 44px);overflow:auto;overscroll-behavior:contain}
 .picks-content .store-shop {min-height:0}
+#home-shop-picks[aria-busy] .picks-strip button {opacity:1;cursor:default}
+#home-shop-picks[aria-busy] :is(strong,small,b) {background:linear-gradient(#edf3f2,#edf3f2) left center/80% 55% no-repeat}
+#home-shop-picks[aria-busy] :is(small,b) {background-size:55% 55%}
+
+/* Reserve one row while the activity list is empty and waiting for data. */
+body.home-page:not(.business-home-v2-active) #home-recent-activity:has(#user-activities-list:empty):has(#home-platform-status[hidden],#home-platform-status>p[role=status])::after {
+  content:"";display:block;grid-column:1/-1;height:clamp(200px,62vw,390px);
+  background:linear-gradient(to right,#eff5f4 calc(50% - 4.5px),transparent 0 calc(50% + 4.5px),#eff5f4 0);
+  border-radius:14px;pointer-events:none
+}

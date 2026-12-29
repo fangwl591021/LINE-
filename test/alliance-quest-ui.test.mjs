@@ -18,7 +18,11 @@ test('the settings entry sits above the member number and both entries load the 
   assert.ok(entry?.includes('商盟征途'));
   assert.match(index,/<div id="page-admin-settings"[^>]*>\s*<div[^>]*>\s*<h2[^>]*>設定與參數<\/h2>\s*<\/div>\s*<div class="gbt-settings-entries">\s*<button id="alliance-quest-entry"[\s\S]*?<\/button>\s*<button id="good-buy-town-entry"[\s\S]*?<\/button>\s*<\/div>\s*<div[^>]*>[\s\S]*?id="profile-member-number"/);
   assert.equal([...index.matchAll(/id="alliance-quest-entry"/g)].length,1);
-  assert.match(index,/<script type="module" src="js\/modules\/alliance-quest\.js\?v=\d+"/);
+  assert.match(index,/<script src="js\/entry-features\.js\?v=\d+"/);
+  assert.doesNotMatch(index,/<script[^>]+src="js\/modules\/alliance-quest\.js/);
+  const lazy=read('js/entry-features.js');
+  assert.match(lazy,/#alliance-quest-entry,#home-alliance-quest-entry/);
+  assert.match(lazy,/import\('\.\/modules\/alliance-quest\.js\?v=\d+'\)/);
   assert.match(index,/href="css\/alliance-quest\.css\?v=\d+"/);
   assert.match(homeServices,/<button id="home-alliance-quest-entry"[\s\S]+?商盟征途<\/span>/);
   assert.doesNotMatch(homeServices,/星座運勢/);
