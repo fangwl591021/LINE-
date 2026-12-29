@@ -1,5 +1,41 @@
-import {columns,readTable,draftFields,formatTime} from './envelope-fields.mjs';
+import {columns,readTable,draftFields,formatTime,parseTime} from './envelope-fields.mjs';
 export {formatTime,parseTime} from './envelope-fields.mjs';
+
+// The draw engine shuffles a finite pool. Ratios describe that pool, never its size.
+export function isPointRatioCopy(value){
+  const text=value.normalize('NFKC');
+  return /(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)/.test(text)&&/^\s*\d+\s*點/m.test(text)&&text.includes('%');
+}
+export function pointRatioDraft(value,shop,now=Date.now()){
+  if(!isPointRatioCopy(value))return null;
+  if(shop)throw Error('點數紅包限總管建立全站活動，店家只能提報商品或優惠券。');
+  const [title,period,...lines]=value.split(/\r\n?|\n/).map(v=>v.trim()).filter(Boolean);
+  if(!title||title.length>100)throw Error('請在第一行填寫活動名稱，最多 100 字。');
+  const match=period?.normalize('NFKC').match(/^(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)\s*(.+)$/);
+  const end=match?parseTime(match[1]):NaN;
+  if(!Number.isFinite(end))throw Error('第二行請填「即日起至2027/1/31/23:59」這樣的日期與時間。');
+  if(end<=now)throw Error('活動截止時間已過，請更新文案的截止日期。');
+  if(!lines.length||lines.length>10)throw Error('請填寫 1 至 10 種點數紅包。');
+  const prizes=lines.map((line,i)=>{
+    const m=line.normalize('NFKC').match(/^(\d+)\s*點(?:\s*[、,:/]\s*|\s+)(\d+)\s*%$/);
+    if(!m)throw Error('第 '+(i+3)+' 行請用「500點、10%」格式，每行一個獎項。');
+    const amount=Number(m[1]),percent=Number(m[2]);
+    if(amount<1||amount>10000||percent<1||percent>100)throw Error('每包限 1 至 10,000 點，比例限 1 至 100 的整數百分比。');
+    return {kind:'credit',amount,percent};
+  });
+  if(new Set(prizes.map(p=>p.amount)).size!==prizes.length)throw Error('相同點數請合併成一行。');
+  const sum=prizes.reduce((s,p)=>s+p.percent,0);
+  if(sum!==100)throw Error('目前比例合計 '+sum+'%，請調整為 100%。');
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  const step=100/prizes.reduce((d,p)=>gcd(d,p.percent),100);
+  const ends=formatTime(end);
+  return {title,starts:formatTime(now),ends,expires:ends,winChancePercent:100,drawsPerMember:1,prizes,step};
+}
+
+export function pointPool(draft,total){
+  if(!Number.isInteger(total)||total<1||total>10000||total%draft.step!==0)return null;
+  return draft.prizes.map(({amount,percent})=>({kind:'credit',amount,quantity:total*percent/100}));
+}
 
 // Use one column of the existing AI text input. Preserve line breaks and surrogate pairs.
 export function textRows(value){
