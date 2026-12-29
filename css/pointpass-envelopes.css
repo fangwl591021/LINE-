@@ -62,6 +62,9 @@ body:has(.pp-env[open]) {overflow:hidden}
 .pp-env .pp-import strong {color:#922019;font-size:17px}
 .pp-env .pp-import small {font-size:14px}
 .pp-env .pp-import .pp-row button {flex-basis:126px}
+.pp-env .pp-import textarea {display:block;width:100%;margin-top:4px;padding:9px;border:1px solid #d5b598;border-radius:9px;background:white;color:#321c17;font:16px/1.45 system-ui;resize:vertical}
+.pp-env .pp-copy-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.pp-env .pp-copy-actions button:disabled {background:#ede0d2;border-color:#dac3ab;color:#755142;cursor:default}
 .pp-env .pp-imported :is(input,select):invalid {border:2px solid #b2201d;background:#fff3ed}
 @media(prefers-reduced-motion:no-preference){
   .pp-env .opening {animation:pp-shake .32s ease-in-out 2}
