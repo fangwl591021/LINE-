@@ -58,6 +58,11 @@ body:has(.pp-env[open]) {overflow:hidden}
 .pp-env label {display:block;font-weight:650;font-size:14px;margin:8px 0}
 .pp-env input,.pp-env select {display:block;width:100%;max-width:100%;border-radius:9px;border:1px solid #d5b598;min-height:44px;font:16px system-ui;background:white;color:#321c17;padding:6px}
 .pp-env fieldset {background:#fff8ec}
+.pp-env .pp-import {margin:10px 0;padding:12px 12px 4px;background:#fff5e0;border-radius:12px}
+.pp-env .pp-import strong {color:#922019;font-size:17px}
+.pp-env .pp-import small {font-size:14px}
+.pp-env .pp-import .pp-row button {flex-basis:126px}
+.pp-env .pp-imported :is(input,select):invalid {border:2px solid #b2201d;background:#fff3ed}
 @media(prefers-reduced-motion:no-preference){
   .pp-env .opening {animation:pp-shake .32s ease-in-out 2}
   .pp-env .opening:before {transform:translateY(-60%);transition:transform .4s}

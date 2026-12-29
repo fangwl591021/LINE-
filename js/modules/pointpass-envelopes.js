@@ -39,7 +39,7 @@
       if(!valid()||!session)throw Error('請先用 LINE 登入後重新開啟。');
       const res=await fetch(base+'/v1/red-envelope'+path,{method:body?'POST':'GET',cache:'no-store',
         headers:{Authorization:'Bearer '+session,...(body?{'Content-Type':'application/json'}:{})},
-        body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});
+        body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(path==='?import=1'?60000:20000)});
       const result=await res.json();
       if(!valid())throw Error('登入身分已變更');
       if(!res.ok||!result.success)throw Error(result.error||'無法確認結果，請查看紀錄。');
@@ -200,9 +200,24 @@
       }
     }
     function editor(shop){
+      void run(async()=>{
+        const lib=await import('./envelope-import.mjs?v=1');
+        if(valid())renderEditor(shop,lib);
+      },'準備表單…');
+    }
+    function renderEditor(shop,{formatTime,parseTime,readFile,template}){
       reset();const f=el(page,'form');
       el(f,'h3',shop?'提報活動 · '+data.shop.name:'建立全站活動');
-      el(f,'p','時間採台灣時間，送出後需由總管核准。');
+      const quick=el(f,'section',null,'pp-import');
+      el(quick,'strong','AI 快速帶入');
+      el(quick,'small','圖片會送交 AI 辨識。Excel 只讀第一張工作表，範例格式在本機處理，其他格式會先詢問。');
+      const actions=el(quick,'div',null,'pp-row');
+      const file=el(quick,'input');
+      file.type='file';file.hidden=true;
+      file.accept='.jpg,.jpeg,.png,image/jpeg,image/png,.xlsx,.xls';
+      button(actions,'上傳圖片或 Excel',()=>file.click(),'pp-primary');
+      button(actions,'下載 Excel 範例',()=>run(()=>template(valid),'準備範例…'));
+      el(f,'p','台灣時間，直接輸入 2026/12/29/14:00 或 202612291400。送出後由總管核准。');
       function field(parent,name,type,value,max){
         const label=el(parent,'label',name);
         const input=el(label,'input');
@@ -213,23 +228,34 @@
         return input;
       }
       const title=field(f,'活動名稱','text','');
-      const local=days=>new Date(Date.now()+28800000+86400000*days).toISOString().slice(0,16);
-      const start=field(f,'開始','datetime-local',local(0));
-      const end=field(f,'截止','datetime-local',local(7));
-      const expiry=field(f,'兌換期限','datetime-local',local(30));
+      function dateField(label,days){
+        const input=field(f,label,'text',formatTime(Date.now()+days*86400000));
+        input.placeholder='2026/12/29/14:00';input.autocomplete='off';
+        input.onfocus=()=>input.select();
+        input.oninput=()=>input.setCustomValidity('');
+        input.onblur=()=>{
+          const ms=parseTime(input.value);
+          if(Number.isFinite(ms))input.value=formatTime(ms);
+          input.setCustomValidity(input.value&&!Number.isFinite(ms)?'請確認日期及 24 小時制時間，例如 2026/12/29/14:00':'');
+        };
+        return input;
+      }
+      const start=dateField('開始',0),end=dateField('截止',7),expiry=dateField('兌換期限',30);
       const row=el(f,'div',null,'pp-row');
       const chance=field(row,'中獎率 (%)','number',100,100);
       const attempts=field(row,'每人抽幾次','number',1,9);
       el(f,'p','中獎後依獎品數量隨機分配，送完為止。');
       const list=el(f,'div');
-      function add(){
+      function add(prize){
         if(list.children.length>=10)return;
         const panel=el(list,'fieldset'),kind=el(panel,'select');
-        kind.setAttribute('aria-label','獎品類型');
+        kind.setAttribute('aria-label','獎品類型');kind.required=true;
+        if(prize&&!prize.kind)el(kind,'option','請選擇獎品類型').value='';
         for(const k of shop?['coupon','product']:Object.keys(kinds))el(kind,'option',kinds[k]).value=k;
-        const name=field(panel,'獎品名稱及使用條件','text','');
-        const amount=field(panel,'每份購物金','number',10,10000);
-        const qty=field(panel,'份數','number',1,10000);
+        if(prize)kind.value=prize.kind;
+        const name=field(panel,'獎品名稱及使用條件','text',prize?.name||'');
+        const amount=field(panel,'每份購物金','number',prize?(prize.amount??''):10,10000);
+        const qty=field(panel,'份數','number',prize?(prize.quantity??''):1,10000);
         kind.onchange=()=>{
           name.parentNode.hidden=name.disabled=kind.value==='credit';
           amount.parentNode.hidden=amount.disabled=kind.value!=='credit';
@@ -238,13 +264,42 @@
         button(panel,'移除此獎品',()=>{if(list.children.length>1)panel.remove();});
         panel.value=()=>({kind:kind.value,quantity:Number(qty.value),...(kind.value==='credit'?{amount:Number(amount.value)}:{name:name.value})});
       }
-      add();button(f,'＋ 增加獎品',add,'pp-wide');
+      let dirty=false;
+      f.oninput=e=>{if(e.target!==file)dirty=true;};
+      add();button(f,'＋ 增加獎品',()=>{dirty=true;add();},'pp-wide');
+      file.onchange=()=>{
+        const selected=file.files[0];file.value='';
+        if(!selected||dirty&&!confirm('匯入會取代目前表單，缺少的欄位將留白。要繼續嗎？'))return;
+        void run(async()=>{
+          const active=()=>valid()&&f.isConnected;
+          const draft=await readFile(selected,shop,async payload=>{
+            if(!active())return;
+            status.textContent='AI 辨識中…';
+            return (await api({scope:shop?'shop':'platform',...payload},'?import=1')).draft;
+          },active);
+          if(!draft||!active())return;
+          for(const [input,value] of [[title,draft.title],[start,draft.starts],[end,draft.ends],
+            [expiry,draft.expires],[chance,draft.winChancePercent],[attempts,draft.drawsPerMember]]){
+            input.setCustomValidity('');input.value=value??'';
+          }
+          list.replaceChildren();
+          if(draft.prizes.length)draft.prizes.forEach(add);
+          else add({});
+          dirty=true;f.classList.add('pp-imported');page.scrollTop=0;
+          const missing=f.querySelector('input:invalid,select:invalid');
+          status.textContent='已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填標示欄位，':'')+'核對後再送審。';
+        },'讀取檔案中…');
+      };
       const id=crypto.randomUUID();
       el(f,'button','送出待審核','pp-main').type='submit';
       button(f,'取消',()=>go('manage'),'pp-wide');
       f.onsubmit=event=>{
         event.preventDefault();
-        const time=input=>Date.parse(input.value+'+08:00');
+        const time=input=>parseTime(input.value);
+        if(!(time(start)>=0&&time(start)<time(end)&&time(end)>Date.now()&&time(expiry)>=time(end))){
+          status.textContent='請確認時間格式。截止須晚於開始及現在，兌換期限不可早於截止。';
+          return;
+        }
         void run(async()=>{
           await api({action:'create',id,scope:shop?'shop':'platform',title:title.value,starts:time(start),ends:time(end),
             expires:time(expiry),winChancePercent:Number(chance.value),drawsPerMember:Number(attempts.value),
