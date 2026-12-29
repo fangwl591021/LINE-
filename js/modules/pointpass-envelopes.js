@@ -154,6 +154,18 @@
       button(page,'返回活動列表',()=>go('draw'),'pp-wide');
     }
     function management(){
+      const now=Date.now();
+      const reviewable=g=>g.state==='pending'&&g.ends>now;
+      let queue;
+      if(manage&&data.admin){
+        const count=data.campaigns.filter(reviewable).length;
+        queue=el(page,'section');
+        queue.setAttribute('aria-label','抽紅包核准區');
+        const bar=el(queue,'div',null,'pp-row');
+        el(bar,'h3','待核准活動（'+count+'）');
+        button(bar,'重新整理',()=>go('manage'));
+        if(!count)el(queue,'p','目前沒有待核准的活動。','pp-empty');
+      }
       const panel=el(page,'article');
       el(panel,'h3',data.admin?'活動管理':data.shop.name);
       const row=el(panel,'div',null,'pp-row');
@@ -180,8 +192,8 @@
       }
       const labels={pending:'待審核',active:'已上架',paused:'已暫停',closed:'已結束'};
       for(const g of data.campaigns){
-        const card=el(page,'article');
-        el(card,'small',g.store_name+' · '+(g.ends<=Date.now()?'已到期':labels[g.state]));
+        const card=el(queue&&reviewable(g)?queue:page,'article');
+        el(card,'small',g.store_name+' · '+(g.ends<=now?'已到期':labels[g.state]));
         el(card,'h3',g.title);el(card,'p',lines(g));
         el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · 剩餘 '+g.remaining+' 份');
         el(card,'small',date(g.starts)+' 至 '+date(g.ends));
@@ -195,7 +207,7 @@
             void run(async()=>{await api({action:'state',state,id:g.id,revision:g.revision});await load('manage');});
           },state==='active'?'pp-primary':'');
         }
-        if(g.ends>Date.now()){
+        if(g.ends>now){
           if(g.state==='active')change('暫停','paused');
           else change(g.state==='pending'?'核准上架':'恢復上架','active');
         }
