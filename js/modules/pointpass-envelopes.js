@@ -201,22 +201,34 @@
     }
     function editor(shop){
       void run(async()=>{
-        const lib=await import('./envelope-import.mjs?v=1');
+        const lib=await import('./envelope-import.mjs?v=2');
         if(valid())renderEditor(shop,lib);
       },'準備表單…');
     }
-    function renderEditor(shop,{formatTime,parseTime,readFile,template}){
+    function renderEditor(shop,{formatTime,parseTime,readFile,template,textRows}){
       reset();const f=el(page,'form');
       el(f,'h3',shop?'提報活動 · '+data.shop.name:'建立全站活動');
       const quick=el(f,'section',null,'pp-import');
       el(quick,'strong','AI 快速帶入');
-      el(quick,'small','圖片會送交 AI 辨識。Excel 只讀第一張工作表，範例格式在本機處理，其他格式會先詢問。');
+      el(quick,'small','圖片和送出的文案會交給 AI 辨識。Excel 只讀第一張工作表，範例格式在本機處理，其他格式會先詢問。');
       const actions=el(quick,'div',null,'pp-row');
       const file=el(quick,'input');
       file.type='file';file.hidden=true;
       file.accept='.jpg,.jpeg,.png,image/jpeg,image/png,.xlsx,.xls';
       button(actions,'上傳圖片或 Excel',()=>file.click(),'pp-primary');
       button(actions,'下載 Excel 範例',()=>run(()=>template(valid),'準備範例…'));
+      const label=el(quick,'label','活動文案');
+      const copy=el(label,'textarea');
+      copy.rows=4;copy.placeholder='直接輸入或貼上 AI 生成的活動文案，包含活動名稱、時間、中獎率、每人次數和獎品份數。';
+      const footer=el(quick,'div',null,'pp-copy-actions');
+      const counter=el(footer,'small');
+      const fill=button(footer,'AI 帶入表單',()=>importDraft(recognize=>recognize({rows:textRows(copy.value)})),'pp-primary');
+      copy.oninput=()=>{
+        const length=copy.value.trim().length;
+        fill.disabled=!length||length>8000;
+        counter.textContent=length>8000?'超過 8,000 字，請縮短文案':length.toLocaleString('zh-TW')+' / 8,000 字';
+      };
+      copy.oninput();
       el(f,'p','台灣時間，直接輸入 2026/12/29/14:00 或 202612291400。送出後由總管核准。');
       function field(parent,name,type,value,max){
         const label=el(parent,'label',name);
@@ -265,14 +277,17 @@
         panel.value=()=>({kind:kind.value,quantity:Number(qty.value),...(kind.value==='credit'?{amount:Number(amount.value)}:{name:name.value})});
       }
       let dirty=false;
-      f.oninput=e=>{if(e.target!==file)dirty=true;};
+      f.oninput=e=>{if(e.target!==file&&e.target!==copy)dirty=true;};
       add();button(f,'＋ 增加獎品',()=>{dirty=true;add();},'pp-wide');
       file.onchange=()=>{
         const selected=file.files[0];file.value='';
-        if(!selected||dirty&&!confirm('匯入會取代目前表單，缺少的欄位將留白。要繼續嗎？'))return;
+        if(selected)importDraft((recognize,active)=>readFile(selected,shop,recognize,active));
+      };
+      function importDraft(read){
+        if(dirty&&!confirm('匯入會取代目前表單，缺少的欄位將留白。要繼續嗎？'))return;
         void run(async()=>{
           const active=()=>valid()&&f.isConnected;
-          const draft=await readFile(selected,shop,async payload=>{
+          const draft=await read(async payload=>{
             if(!active())return;
             status.textContent='AI 辨識中…';
             return (await api({scope:shop?'shop':'platform',...payload},'?import=1')).draft;
@@ -288,8 +303,8 @@
           dirty=true;f.classList.add('pp-imported');page.scrollTop=0;
           const missing=f.querySelector('input:invalid,select:invalid');
           status.textContent='已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填標示欄位，':'')+'核對後再送審。';
-        },'讀取檔案中…');
-      };
+        },'讀取資料中…');
+      }
       const id=crypto.randomUUID();
       el(f,'button','送出待審核','pp-main').type='submit';
       button(f,'取消',()=>go('manage'),'pp-wide');

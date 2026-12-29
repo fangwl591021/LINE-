@@ -1,6 +1,23 @@
 import {columns,readTable,draftFields,formatTime} from './envelope-fields.mjs';
 export {formatTime,parseTime} from './envelope-fields.mjs';
 
+// Use one column of the existing AI text input. Preserve line breaks and surrogate pairs.
+export function textRows(value){
+  const text=value.trim();
+  if(!text||text.length>8000)throw Error('請輸入 1 至 8,000 字的活動文案。');
+  const rows=[];
+  let cell='';
+  for(const char of text){
+    if(cell.length+char.length>500){
+      rows.push([cell]);cell='';
+    }
+    cell+=char;
+  }
+  rows.push([cell]);
+  if(JSON.stringify(rows).length>16000)throw Error('特殊字元過多，請縮短文案。');
+  return rows;
+}
+
 function excel(data){
   return new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./envelope-excel.js?v=1',import.meta.url));

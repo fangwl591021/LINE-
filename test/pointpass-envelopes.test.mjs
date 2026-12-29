@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {textRows} from '../js/modules/envelope-import.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
@@ -177,6 +178,26 @@ test('AI import authorizes scope, isolates quota and only returns allowlisted dr
   await ask('a',p,429);
   await ask('c',{scope:'shop',rows:[['活動','獎品']]},422);
   assert.equal(calls[1].input[0].content[0].type,'input_text');assert.equal(calls.length,2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM pp_envelope_campaigns').get().n,0);
+});
+test('pasted campaign copy preserves multiline content and never submits a campaign',async t=>{
+  const text='春'.repeat(499)+'🧧\n好運抽紅包\n咖啡 20 份';
+  assert.throws(()=>textRows('  \n'),/8,000/);
+  assert.throws(()=>textRows('甲'.repeat(8001)),/8,000/);
+  assert.equal(textRows('甲'.repeat(8000)).length,16);
+  assert.equal(textRows(text)[1][0].slice(0,2),'🧧');
+  const {call,db}=setup(t,{},body=>{
+    const input=body.input[0].content[0];
+    assert.equal(input.type,'input_text');
+    assert.equal(JSON.parse(input.text).flat().join(''),text);
+    const result={title:'好運抽紅包',prizes:[{kind:'product',name:'咖啡',quantity:20}]};
+    return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]});
+  });
+  for(const [actor,scope] of [['a','platform'],['c','shop']]){
+    const {draft}=await call(actor,{scope,rows:textRows(text)},200,'?import=1');
+    assert.equal(draft.title,'好運抽紅包');assert.equal(draft.prizes[0].quantity,20);
+    assert.equal(draft.starts,'');
+  }
   assert.equal(db.prepare('SELECT count(*) AS n FROM pp_envelope_campaigns').get().n,0);
 });
 test('AI errors never forward provider data or retry',async t=>{
