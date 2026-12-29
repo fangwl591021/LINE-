@@ -3,5 +3,7 @@ Tesseract.js-core 6.0.0, tesseract-core-lstm.js and tesseract-core-lstm.wasm
 https://github.com/naptha/tesseract.js-core (Apache-2.0, see LICENSE)
 Tesseract English integer model, 4.0.0_best_int/eng.traineddata.gz
 from @tesseract.js-data/eng 1.0.0 https://github.com/naptha/tessdata
+Tesseract Traditional Chinese integer model, 4.0.0_best_int/chi_tra.traineddata.gz
+from @tesseract.js-data/chi_tra 1.0.0 https://github.com/naptha/tessdata
 https://github.com/tesseract-ocr/tessdata_fast (Apache-2.0, see LICENSE)
 The wasm and gz files are distributed as base64 JSON strings, preserving all original bytes.

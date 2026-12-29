@@ -140,6 +140,8 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
     }
     function fill(){
       if(!draft||!valid())return;
+      const holder=review.querySelector('[data-holder-draft]');
+      if(holder)draft.bank_holder=holder.value.trim();
       const missing=keys.filter(k=>!draft[k]).map(k=>labels[k]);
       for(const k of keys)fieldFor(k).value=draft[k];
       resetScan();
@@ -159,7 +161,7 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
       status.textContent='正在處理圖片…';
       const timer=setTimeout(()=>task.abort(),82000);
       try{
-        const {prepareBankScan,reviewAccount}=await import('./bank-scan.mjs?v=2');
+        const {prepareBankScan,reviewAccount}=await import('./bank-scan.mjs?v=3');
         if(!active())return;
         const scan=await prepareBankScan(file,task.signal);
         const {base64Image}=scan;
@@ -182,6 +184,19 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
           line.style.overflowWrap='anywhere';
           line.textContent=labels[key]+'　'+(draft[key]||'未辨識，請補填');
           if(key==='bank_account'&&scan.table)line.textContent='局號 '+account.slice(0,7)+' ＋ 帳號 '+account.slice(7)+'（共 14 碼）';
+          if(key==='bank_holder'&&scan.table){
+            const conflict=scan.holder&&data.draft.bank_holder&&scan.holder!==data.draft.bank_holder.replace(/\s/g,'');
+            const label=document.createElement('label');
+            label.textContent=conflict?'戶名辨識結果不一致，請核對存摺後修正':'收款戶名（可修正）';
+            const input=document.createElement('input');
+            input.dataset.holderDraft='';
+            input.autocomplete='off';
+            input.maxLength=80;
+            input.placeholder='未辨識，請填入存摺戶名';
+            input.value=draft.bank_holder;
+            label.append(input);
+            line.replaceChildren(label);
+          }
           review.append(line);
         }
         const replace=values().some(Boolean);

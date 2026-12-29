@@ -23,24 +23,30 @@ self.onmessage=async({data:images})=>{
       load('tesseract-core-lstm.wasm').then(wasmBinary=>TesseractCore({wasmBinary,print(){},printErr(){}})),
       load('eng.traineddata.gz')
     ]);
-    let bytes=model;
-    if(bytes[0]===31&&bytes[1]===139){
-      const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+    async function read(lang,bytes,images){
+      if(bytes[0]===31&&bytes[1]===139){
+        const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+        bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      core.FS.writeFile(lang+'.traineddata',bytes);
+      const api=new core.TessBaseAPI();
+      if(api.Init(null,lang,1,null)!==0)throw Error();
+      api.SetVariable('tessedit_pageseg_mode','7');
+      if(lang==='eng')api.SetVariable('tessedit_char_whitelist','0123456789');
+      const results=[];
+      for(const image of images){
+        core.FS.writeFile('/input',new Uint8Array(image));
+        if(api.SetImageFile(1,0)===1)throw Error();
+        api.Recognize(null);
+        results.push({value:api.GetUTF8Text().trim(),confidence:api.MeanTextConf()});
+        api.Clear();
+      }
+      api.End();
+      return results;
     }
-    core.FS.writeFile('eng.traineddata',bytes);
-    const api=new core.TessBaseAPI();
-    if(api.Init(null,'eng',1,null)!==0)throw Error();
-    api.SetVariable('tessedit_pageseg_mode','7');
-    api.SetVariable('tessedit_char_whitelist','0123456789');
-    const results=[];
-    for(const image of images){
-      core.FS.writeFile('/input',new Uint8Array(image));
-      if(api.SetImageFile(1,0)===1)throw Error();
-      api.Recognize(null);
-      results.push({value:api.GetUTF8Text().trim(),confidence:api.MeanTextConf()});
-      api.Clear();
-    }
-    self.postMessage(results);
+    const digits=await read('eng',model,images.digits);
+    self.postMessage({digits});
+    const names=await read('chi_tra',await load('chi_tra.traineddata.gz'),images.names);
+    self.postMessage({names});
   }catch{self.postMessage(null);}
 };

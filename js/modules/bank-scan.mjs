@@ -76,22 +76,58 @@ async function recognize(canvas,table,signal){
       list.push(await crop(canvas,box,scale,threshold));
     }
   }
+  // The holder occupies the line below both digit cells, to the right of 戶 名.
+  // Read several aspect ratios because passbook printers stretch Chinese glyphs.
+  const {x,y,w,h}=table.left;
+  const row={x:x+w*.5,y:y+h*1.275,w:w*1.5,h:h*1.19};
+  const names=[];
+  if(row.y+row.h<=canvas.height){
+    for(const [scale,threshold] of [[.51,170],[.54,180],[.56,0],[.56,170],[.58,180],[1,0],[1,170],[.96,155]]){
+      names.push(await crop(canvas,row,scale,threshold));
+    }
+  }
   if(signal.aborted)return null;
   return new Promise(resolve=>{
-    const worker=new Worker(new URL('./postal-ocr-worker.js?v=2',import.meta.url));
-    function finish(result){
+    const worker=new Worker(new URL('./postal-ocr-worker.js?v=3',import.meta.url));
+    let account='';
+    function finish(holder=''){
       worker.terminate();
       clearTimeout(timer);
       signal.removeEventListener('abort',cancel);
-      resolve(result);
+      resolve({account,holder});
     }
-    const cancel=()=>finish(null);
-    const timer=setTimeout(cancel,20000);
+    const cancel=()=>finish();
+    let timer=setTimeout(cancel,20000);
     signal.addEventListener('abort',cancel,{once:true});
     worker.onerror=cancel;
-    worker.onmessage=e=>finish(e.data);
-    worker.postMessage(list,list);
+    worker.onmessage=({data})=>{
+      if(data?.digits){
+        account=postalAccount(data.digits);
+        if(!account||!names.length)return finish();
+        clearTimeout(timer);
+        timer=setTimeout(cancel,9000);
+      }else finish(postalHolder(data?.names));
+    };
+    worker.postMessage({digits:list,names},[...list,...names]);
   });
+}
+
+export function postalHolder(readings){
+  if(!Array.isArray(readings))return '';
+  // A weak or conflicting reading must not invent a missing account holder.
+  const votes=new Map();
+  for(const result of readings){
+    const name=String(result?.value||'').replace(/\s/g,'');
+    if(!/^\p{Script=Han}{2,24}$/u.test(name)||/戶名|帳號|郵局/.test(name)||!(result.confidence>=60))continue;
+    const vote=votes.get(name)||{count:0,strong:0};
+    vote.count++;
+    if(result.confidence>=70)vote.strong++;
+    votes.set(name,vote);
+  }
+  for(const [name,vote] of votes){
+    if(vote.count>=3&&vote.strong>=2&&![...votes.values()].some(other=>other!==vote&&other.strong>=1))return name;
+  }
+  return '';
 }
 
 export function postalAccount(readings){
@@ -118,7 +154,8 @@ export function reviewAccount(draft,scan){
       !(account===local||account===local.slice(7)||account===local.slice(0,7)||account==='700'+local)){
       throw Error('兩次辨識的帳號不一致，未帶入。請重新拍攝或手動填寫。');
     }
-    return {...draft,bank_code:'700',bank_name:'中華郵政',bank_account:local};
+    const holder=scan.holder||draft.bank_holder;
+    return {...draft,bank_code:'700',bank_name:'中華郵政',bank_account:local,bank_holder:holder};
   }
   if(postal&&(!/^\d{14}$/.test(account)||(draft.bank_code&&draft.bank_code!=='700'))){
     throw Error('郵局帳戶須有完整的 7 碼局號與 7 碼帳號，請確認兩欄都清楚可見。');
@@ -137,17 +174,19 @@ export async function prepareBankScan(file,signal){
     const sample=render(image,1280,0);
     const table=findPostalTable(rects(sample),sample.width,sample.height);
     const turn=table?.turn||0;
-    let account='';
+    let account='',holder='';
     if(table){
       const upright=turn?render(image,1280,turn):sample;
-      account=postalAccount(await recognize(upright,table,signal).catch(()=>null));
+      const result=await recognize(upright,table,signal).catch(()=>null);
+      account=result?.account||'';
+      holder=result?.holder||'';
       if(!account)throw Error('無法核對郵局代碼、局號與帳號。請拍清楚整個表格或手動輸入。');
     }
     if(signal.aborted)throw Error();
     const canvas=render(image,2560,turn);
     for(const quality of [.96,.86,.75]){
       const base64Image=canvas.toDataURL('image/jpeg',quality);
-      if(base64Image.length>32&&base64Image.length<=4*1024*1024*4/3+22)return {base64Image,table:!!table,account};
+      if(base64Image.length>32&&base64Image.length<=4*1024*1024*4/3+22)return {base64Image,table:!!table,account,holder};
     }
     throw Error('圖片太大，請只保留帳戶資料區域後再上傳。');
   }finally{URL.revokeObjectURL(url);}
