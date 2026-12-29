@@ -9,6 +9,7 @@ const admins=['admin','總管'];
 export function shopKeyword(event){
  if(event?.type!=='message'||event.message?.type!=='text')return '';
  const text=String(event.message.text||'').normalize('NFKC').trim();
+ if(text==='抽紅包'&&event.source?.type==='user')return 'envelopes';
  if(text==='777')return 'full-application';
  if(text==='246')return 'store-management';
  if(text==='888')return 'store-onboarding';
@@ -112,6 +113,12 @@ export async function readMallSummary(db,uid,admin,now=new Date()){
 }
 export async function buildShopKeywordMessage(event,env,now){
  const kind=shopKeyword(event);
+ if(kind==='envelopes'){
+  const url=new URL(link(env,''));
+  url.searchParams.delete('shopSection');
+  url.searchParams.set('redEnvelope','1');
+  return card('點數通抽紅包',['選一個紅包，看看今天的好運！','可查看活動規則與自己的中獎紀錄。'],[action('抽紅包',url.href)]);
+ }
  if(kind==='vendor-portal'){
   if(event.source?.type!=='user'||!/^U[0-9a-f]{32}$/u.test(event.source?.userId||''))return null;
   const db=env.ACTMASTER_DB;
