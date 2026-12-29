@@ -125,6 +125,7 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
     const picker=form.querySelector('[data-bank-file]'),choose=form.querySelector('[data-bank-choose]');
     const status=form.querySelector('[data-bank-state]'),apply=form.querySelector('[data-bank-apply]');
     const cancel=form.querySelector('[data-bank-cancel]'),progress=form.querySelector('progress');
+    const review=form.querySelector('[data-bank-review]');
     const labels={bank_name:'銀行名稱',bank_code:'銀行代碼',bank_holder:'戶名',bank_account:'帳號'};
     const keys=Object.keys(labels),fieldFor=k=>form.elements.namedItem(k);
     const values=()=>keys.map(k=>fieldFor(k).value);
@@ -132,6 +133,7 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
     let draft=null,controller=null;
     function resetScan(){
       controller=null;draft=null;
+      review.replaceChildren();review.hidden=true;
       choose.disabled=false;progress.hidden=apply.hidden=cancel.hidden=true;
       delete form.dataset.scanning;
       form.querySelector('button.primary').disabled=false;
@@ -155,9 +157,12 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
       choose.disabled=true;cancel.hidden=progress.hidden=false;form.dataset.scanning='1';
       form.querySelector('button.primary').disabled=true;
       status.textContent='正在處理圖片…';
-      const timer=setTimeout(()=>task.abort(),60000);
+      const timer=setTimeout(()=>task.abort(),82000);
       try{
-        const base64Image=await prepareImage(file);
+        const {prepareBankScan,reviewAccount}=await import('./bank-scan.mjs?v=1');
+        if(!active())return;
+        const scan=await prepareBankScan(file,task.signal);
+        const {base64Image}=scan;
         if(!active())return;
         status.textContent='正在辨識帳號與戶名，請稍候…';
         const response=await fetch(base+'/v1/store-shop/bank-ocr',{method:'POST',cache:'no-store',
@@ -166,12 +171,24 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
         const data=await response.json();
         if(!active())return;
         if(!response.ok||!data.success)throw Error(data.error||'無法辨識，請換一張清楚的圖片。');
-        if(!keys.every(k=>typeof data.draft?.[k]==='string')||!/^\d{5,24}$/.test(data.draft.bank_account))throw Error('無法確認完整帳號，請手動填寫。');
-        resetScan();
-        draft=data.draft;
-        if(!values().some(Boolean)){fill();return;}
+        draft=reviewAccount(data.draft,scan);
+        const photo=document.createElement('img');
+        photo.src=base64Image;photo.alt='上傳的收款資料，請對照下方欄位';
+        photo.style.cssText='display:block;width:100%;height:auto;object-fit:contain;max-height:42vh';
+        review.append(photo);
+        const account=draft.bank_account;
+        for(const key of keys){
+          const line=document.createElement('div');
+          line.style.overflowWrap='anywhere';
+          line.textContent=labels[key]+'　'+(draft[key]||'未辨識，請補填');
+          if(key==='bank_account'&&scan.table)line.textContent='局號 '+account.slice(0,7)+' ＋ 帳號 '+account.slice(7)+'（共 14 碼）';
+          review.append(line);
+        }
+        const replace=values().some(Boolean);
+        status.textContent='請對照原圖，逐碼核對後再帶入。'+(replace?'帶入會替換四個收款欄位，未辨識的欄位會清空。':'');
+        progress.hidden=true;review.hidden=false;
+        apply.textContent=replace?'帶入並替換':'確認帶入';
         apply.hidden=cancel.hidden=false;
-        status.textContent='辨識到帳號末四碼 '+draft.bank_account.slice(-4)+'。帶入會替換四個收款欄位，未辨識的欄位會清空，請確認後補填。';
       }catch(e){
         if(!active())return;
         resetScan();
@@ -181,7 +198,7 @@ export async function mountCommerce(host,{base,prepareImage,mode,shop,products=[
   }
   function settingsForm(result) {
     config=result.settings;
-    paint(`<nav class="shop-row"><button data-commerce="settings">收款／寄送設定</button><button data-commerce="orders">網路訂單</button>${['admin','full'].includes(result.cooperation_plan?.id)&&shop?.status==='active'&&!vendorView?prizeButtons:''}</nav><h2>本店收款與寄送</h2>${result.release_enabled?'':'<p class="shop-notice">系統尚未開放線上交易。可先儲存設定，不會開始收款。</p>'}<form data-commerce-form="settings" class="shop-box"><label>開放匯款下單<select name="enabled"><option value="false">關閉</option><option value="true" ${config.enabled?'selected':''}>開啟（仍受系統開關限制）</option></select></label>${prepareImage?`<section class="shop-box" data-bank-scan><strong>存摺或帳戶截圖</strong><small>圖片會送交 OpenAI 辨識。請只保留銀行、戶名和帳號，遮住餘額及其他個資。支援 JPG、PNG、WebP，限 10 MB。</small><input type="file" accept="image/jpeg,image/png,image/webp" hidden data-bank-file aria-label="選擇帳戶圖片"><div class="shop-row"><button type="button" data-bank-choose>上傳圖片辨識帳號</button><button type="button" data-bank-apply hidden>帶入並替換</button><button type="button" data-bank-cancel hidden>取消</button></div><progress aria-label="辨識進度" hidden></progress><p role="status" data-bank-state>辨識後請逐碼核對，確認再儲存。</p></section>`:''}${field('bank_name','銀行名稱',config.bank_name,'text',60)}${field('bank_code','銀行代碼（三碼）',config.bank_code,'text',3)}${field('bank_holder','收款戶名',config.bank_holder,'text',80)}${field('bank_account','本店銀行帳號',config.bank_account,'text',24)}${field('fee','未設定商品的店家運費（每筆元）',config.shipping_fee_cents/100,'number')}${field('free','未設定商品的免運門檻（元；0 不設定）',config.free_shipping_cents/100,'number')}<p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，需由店家確認統一。未設定的商品沿用店家運費與免運門檻。</p><p>支援郵寄地址或手填超商門市。收款資料會保存於新訂單，修改設定不改變舊訂單的收款帳號。</p><button class="primary">儲存本店設定</button></form>`);
+    paint(`<nav class="shop-row"><button data-commerce="settings">收款／寄送設定</button><button data-commerce="orders">網路訂單</button>${['admin','full'].includes(result.cooperation_plan?.id)&&shop?.status==='active'&&!vendorView?prizeButtons:''}</nav><h2>本店收款與寄送</h2>${result.release_enabled?'':'<p class="shop-notice">系統尚未開放線上交易。可先儲存設定，不會開始收款。</p>'}<form data-commerce-form="settings" class="shop-box"><label>開放匯款下單<select name="enabled"><option value="false">關閉</option><option value="true" ${config.enabled?'selected':''}>開啟（仍受系統開關限制）</option></select></label>${prepareImage?`<section class="shop-box" data-bank-scan><strong>存摺或帳戶截圖</strong><small>圖片會送交 OpenAI 辨識。請只保留銀行、戶名和帳號，遮住餘額及其他個資。支援 JPG、PNG、WebP，限 10 MB。</small><input type="file" accept="image/jpeg,image/png,image/webp" hidden data-bank-file aria-label="選擇帳戶圖片"><div data-bank-review hidden></div><div class="shop-row"><button type="button" data-bank-choose>上傳圖片辨識帳號</button><button type="button" data-bank-apply hidden>帶入並替換</button><button type="button" data-bank-cancel hidden>取消</button></div><progress aria-label="辨識進度" hidden></progress><p role="status" data-bank-state>辨識後請逐碼核對，確認再儲存。</p></section>`:''}${field('bank_name','銀行名稱',config.bank_name,'text',60)}${field('bank_code','銀行代碼（三碼）',config.bank_code,'text',3)}${field('bank_holder','收款戶名',config.bank_holder,'text',80)}${field('bank_account','本店銀行帳號',config.bank_account,'text',24)}${field('fee','未設定商品的店家運費（每筆元）',config.shipping_fee_cents/100,'number')}${field('free','未設定商品的免運門檻（元；0 不設定）',config.free_shipping_cents/100,'number')}<p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，需由店家確認統一。未設定的商品沿用店家運費與免運門檻。</p><p>支援郵寄地址或手填超商門市。收款資料會保存於新訂單，修改設定不改變舊訂單的收款帳號。</p><button class="primary">儲存本店設定</button></form>`);
     if(prepareImage&&current())bindBankScan(panel.querySelector('[data-commerce-form="settings"]'));
   }
   async function listOrders(next=0) {
