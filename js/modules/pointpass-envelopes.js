@@ -20,7 +20,9 @@
     return node;
   };
   const kinds={coupon:'優惠券',product:'商品',credit:'購物金'};
-  const lines = g => g.prizes.map(p=>kinds[p.kind]+' · '+p.name+' × '+p.quantity).join('、');
+  const lines = g => g.unlimited
+    ? g.prizes.map(p=>p.amount+' 點 '+p.percent+'%').concat('銘謝惠顧 '+(100-g.chance)+'%').join('、')
+    : g.prizes.map(p=>kinds[p.kind]+' · '+p.name+' × '+p.quantity).join('、');
   function show(manage=false){
     if(current?.open)return;
     const box=el(document.body,'dialog',null,'pp-env');
@@ -93,10 +95,10 @@
         el(card,'small',g.store_name);
         el(card,'h3',g.title);
         el(card,'p',lines(g));
-        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · 尚餘 '+g.remaining+' 份');
+        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · '+(g.unlimited?'不限量':'尚餘 '+g.remaining+' 份'));
         el(card,'small',date(g.ends)+' 截止');
         const left=g.attempts-g.positions.length;
-        if(left&&g.remaining)button(card,'選紅包 · 還有 '+left+' 次',()=>wall(g),'pp-main');
+        if(left&&(g.unlimited||g.remaining))button(card,'選紅包 · 還有 '+left+' 次',()=>wall(g),'pp-main');
         else button(card,(left?'已抽完':'次數已用完')+' · 查看紀錄',()=>go('records'),'pp-wide');
       }
     }
@@ -201,16 +203,18 @@
         const card=el(queue&&reviewable(g)?queue:page,'article');
         el(card,'small',g.store_name+' · '+(g.ends<=now?'已到期':labels[g.state]));
         el(card,'h3',g.title);el(card,'p',lines(g));
-        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · 剩餘 '+g.remaining+' 份');
+        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · '+(g.unlimited?'不限量，購物金總額無上限':'剩餘 '+g.remaining+' 份'));
         el(card,'small',date(g.starts)+' 至 '+date(g.ends));
         el(card,'small','兌換期限 '+date(g.expires));
         if(!data.admin||g.state==='closed')continue;
         const actions=el(card,'div',null,'pp-row');
         function change(label,state){
           button(actions,label,()=>{
-            const budget=g.prizes.reduce((total,p)=>total+(p.amount||0)*p.quantity,0);
-            if(!window.confirm('確認'+label+'「'+g.title+'」？'+(budget&&state==='active'?'\n本場購物金上限 '+budget.toLocaleString()+' 點，中獎後自動入帳。':'')))return;
-            void run(async()=>{await api({action:'state',state,id:g.id,revision:g.revision});await load('manage');});
+            const budget=g.unlimited?null:g.prizes.reduce((total,p)=>total+(p.amount||0)*p.quantity,0);
+            const warning=g.unlimited?'不限量，每人 '+g.attempts+' 次。購物金總額無上限，中獎後自動入帳。':
+              budget?'本場購物金上限 '+budget.toLocaleString()+' 點，中獎後自動入帳。':'';
+            if(!window.confirm('確認'+label+'「'+g.title+'」？'+(state==='active'&&warning?'\n'+warning:'')))return;
+            void run(async()=>{await api({action:'state',state,id:g.id,revision:g.revision,...(g.unlimited&&state==='active'?{confirmUnlimited:true}:{})});await load('manage');});
           },state==='active'?'pp-primary':'');
         }
         if(g.ends>now){
@@ -222,7 +226,7 @@
     }
     function editor(shop){
       void run(async()=>{
-        const lib=await import('./envelope-import.mjs?v=4');
+        const lib=await import('./envelope-import.mjs?v=5');
         if(valid())renderEditor(shop,lib);
       },'準備表單…');
     }
@@ -279,12 +283,19 @@
       const title=field(f,'活動名稱','text','');
       const ratios=el(f,'section',null,'pp-import');
       ratios.hidden=true;
-      let readPool;
+      let readPool,unlimited=false;
       function renderRatios(draft){
         ratios.hidden=false;
         el(ratios,'strong','點數紅包分配');
         const miss=100-draft.winChancePercent;
         el(ratios,'p','中獎率 '+draft.winChancePercent+'% · 銘謝惠顧 '+miss+'%');
+        if(unlimited){
+          el(ratios,'strong','不限量 · 購物金總額無上限');
+          for(const p of draft.prizes)el(ratios,'p',p.amount+' 點　'+p.percent+'%');
+          el(ratios,'small','每抽獨立判定，中獎後自動入帳。活動截止或暫停時停止抽獎。');
+          readPool=()=>pointPool(draft);
+          return;
+        }
         if(miss)el(ratios,'small','按抽數換算備獎數量，每抽獨立判定。銘謝惠顧不占庫存，獎品送完為止。');
         const total=field(ratios,miss?'備獎換算基準（抽）':'紅包總數（包）','number','',10000);
         total.min=total.step=draft.step;
@@ -330,7 +341,7 @@
       const attempts=field(row,'每人抽幾次','number',1,9);
       const odds=el(f,'p');
       chance.oninput=()=>{
-        odds.textContent=(chance.validity.valid?'銘謝惠顧 '+(100-chance.valueAsNumber)+'%。':'')+'中獎後依獎品數量隨機分配，送完為止。';
+        odds.textContent=unlimited?'不限量仍適用每人抽獎次數。':(chance.validity.valid?'銘謝惠顧 '+(100-chance.valueAsNumber)+'%。':'')+'中獎後依獎品數量隨機分配，送完為止。';
       };
       chance.oninput();
       const list=el(f,'div');
@@ -401,6 +412,7 @@
           list.replaceChildren();
           ratios.replaceChildren();ratios.hidden=true;readPool=null;
           more.style.display=draft.step?'none':'';
+          unlimited=!!draft.step&&draft.unlimited===true;
           chance.readOnly=!!draft.step;
           chance.oninput();
           if(draft.step)renderRatios(draft);
@@ -410,7 +422,7 @@
           const missing=f.querySelector('input:invalid,select:invalid');
           const first=missing?.closest('label')?.firstChild?.textContent||'獎品類型';
           feedback.className='pp-note pp-success';
-          feedback.textContent=status.textContent=draft.step?'已帶入中獎率 '+draft.winChancePercent+'%、銘謝惠顧 '+(100-draft.winChancePercent)+'%。請確認備獎數量。':'已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
+          feedback.textContent=status.textContent=draft.step?'已帶入中獎率 '+draft.winChancePercent+'%、銘謝惠顧 '+(100-draft.winChancePercent)+'%。'+(unlimited?'不限量，請核對後送審。':'請確認備獎數量。'):'已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
           title.parentNode.scrollIntoView({block:'start'});
         },'讀取資料中…',error=>{
           let reason=error.name==='Error'?error.message:'連線中斷，請檢查網路後再試。';
@@ -449,7 +461,7 @@
           if(!prizes)throw Error('請確認備獎數量符合分配比例。');
           await api({action:'create',id,scope:shop?'shop':'platform',title:title.value,starts:time(start),ends:time(end),
             expires:time(expiry),winChancePercent:Number(chance.value),drawsPerMember:Number(attempts.value),
-            prizes});
+            prizes,...(unlimited?{unlimited:true}:{})});
           await load('manage');status.textContent='已送出，待總管核准。';
         });
       };

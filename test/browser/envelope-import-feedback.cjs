@@ -14,7 +14,8 @@ async function check(browser,width,backend){
   let release;
   const gate=new Promise(resolve=>{release=resolve});
   p.on('pageerror',e=>errors.push(e.message));
-  p.on('dialog',d=>d.accept());
+  const prompts=[];
+  p.on('dialog',d=>{prompts.push(d.message());return d.accept();});
   await p.route('**/*',async r=>{
     const req=r.request(),u=new URL(req.url());
     if(u.origin!=='https://preview.test')return r.abort();
@@ -25,7 +26,11 @@ async function check(browser,width,backend){
     if(/^\/js\/modules\/(pointpass-envelopes\.js|envelope-(import|fields)\.mjs)$/.test(u.pathname))
       return r.fulfill({contentType:'text/javascript',body:read(u.pathname.slice(1))});
     if(u.pathname!=='/v1/red-envelope')return r.abort();
-    if(req.method()==='GET')return r.fulfill({json:{success:true,admin:true,records:[],campaigns:[]}});
+    if(req.method()==='GET'){
+      const pending=calls[5]?.[1];
+      const campaigns=pending?[{...pending,attempts:1,store_name:'點數通',chance:70,state:calls[6]?'active':'pending',revision:1,remaining:null,positions:[]}]:[];
+      return r.fulfill({json:{success:true,admin:true,records:[],campaigns}});
+    }
     calls.push([u.search,req.postDataJSON()]);
     if(calls.length===1){
       await gate;
@@ -116,6 +121,23 @@ async function check(browser,width,backend){
   assert.equal(body.ends,Date.parse('2027-01-31T23:59:00+08:00'));
   assert.equal(body.ends,body.expires);
   assert.deepEqual(body.prizes,[500,300,200,100].map((amount,i)=>({kind:'credit',amount,quantity:[5,15,10,40][i]})));
+  assert(!body.unlimited);
+  await box.getByText('建立全站活動').click();
+  await copy.fill('好友點數紅包\n即日起至2027/1/31/23:59\n500點、5%\n300點、15%\n200點、10%\n100點、40%\n0點、30%\n不限量');
+  await btn.click();
+  await box.getByText('不限量 · 購物金總額無上限',{exact:true}).waitFor();
+  assert.equal(await box.getByLabel('備獎換算基準（抽）').count(),0);
+  assert.equal(await box.getByLabel('每人抽幾次').inputValue(),'1');
+  assert.equal(calls.length,5);
+  await box.getByText('送出待審核').click();
+  await box.getByText('已送出，待總管核准。').waitFor();
+  assert.equal(calls[5][1].unlimited,true);
+  assert.equal(calls[5][1].winChancePercent,70);
+  assert.deepEqual(calls[5][1].prizes,[500,300,200,100].map((amount,i)=>({kind:'credit',amount,percent:[5,15,10,40][i]})));
+  await box.getByText('核准上架',{exact:true}).click();
+  await box.getByText('暫停',{exact:true}).waitFor();
+  assert.match(prompts.at(-1),/購物金總額無上限/);
+  assert.equal(calls[6][1].confirmUnlimited,true);
   assert.deepEqual(errors,[]);await p.close();
   console.log(width,'progress, cooldown, retry, retained input and draft passed');
 }

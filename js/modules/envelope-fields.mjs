@@ -53,6 +53,8 @@ export function importFields(raw,shop,now){
     throw Error('中獎率與銘謝惠顧合計應為 100%。');
   const draft=draftFields({...raw,prizes,starts:raw.startsNow?formatTime(now):raw.starts,
     winChancePercent:misses.length?100-miss:raw.winChancePercent},shop);
+  if(raw.unlimited===true&&(shop||!prizes.length||prizes.some(p=>p.kind!=='credit'||p.percent==null)))
+    throw Error('不限量適用於總管設定的點數紅包，請確認每個獎項的中獎機率。');
   if(!prizes.some(p=>p.percent!=null))return draft;
   if(prizes.some(p=>p.kind!=='credit'||p.quantity!=null))
     throw Error('商品、優惠券或已指定份數的獎品，請核對各獎項份數與整體中獎率。');
@@ -64,7 +66,7 @@ export function importFields(raw,shop,now){
   if(sum!==chance)throw Error('獎項比例合計 '+sum+'%，與中獎率 '+chance+'% 不符，請確認銘謝惠顧比例。');
   if(new Set(prizes.map(p=>p.amount)).size!==prizes.length)throw Error('相同點數請合併比例。');
   const gcd=(a,b)=>b?gcd(b,a%b):a;
-  return {...draft,expires:draft.expires||draft.ends,winChancePercent:chance,drawsPerMember:draft.drawsPerMember??1,
+  return {...draft,unlimited:raw.unlimited===true,expires:draft.expires||draft.ends,winChancePercent:chance,drawsPerMember:draft.drawsPerMember??1,
     prizes:prizes.map(({amount,percent})=>({kind:'credit',amount,percent})),
     step:100/prizes.reduce((d,p)=>gcd(d,p.percent),100)};
 }
