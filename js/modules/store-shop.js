@@ -353,7 +353,7 @@
     }
     function product(p,edit=false) {
       if(!edit)return `<article class="shop-product-card" data-product-category="${esc(p.category||'')}"><button class="shop-product-image" data-do="detail" data-id="${esc(p.id)}" aria-label="查看 ${esc(p.title)} 詳情">${photo(p.image_url)||'<span class="shop-product-placeholder" aria-hidden="true">🛍</span>'}</button><div class="shop-product-summary"><span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><h3><button class="shop-product-title" data-do="detail" data-id="${esc(p.id)}">${esc(p.title)}</button></h3><p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p class="shop-meta shop-product-policy">${esc(policy(p))}</p><div class="shop-product-actions"><button class="shop-detail-link" data-do="detail" data-id="${esc(p.id)}">詳情 ›</button>${viewedShop?.merchant_enabled===0?'':`<button data-do="member-qr" data-product-qr data-id="${esc(p.id)}" aria-label="出示 ${esc(p.title)} 本人 QR">▦ QR</button>`}</div></div></article>`;
-      return `<article data-product-category="${esc(p.category||'')}">${photo(p.image_url)}<h3>${esc(p.title)}</h3><span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p>${esc(p.description)}</p><p class="shop-meta">${esc(policy(p))}</p>${edit?`<p>${esc(statusText(p.status))}</p>`:''}<div class="shop-product-footer">${edit?`<button data-do="edit" data-id="${esc(p.id)}">編輯商品</button>`:''}${canTransact()?`<div class="shop-product-qr"><button type="button" data-do="member-qr" data-product-qr data-id="${esc(p.id)}">出示本人 QR</button></div>`:''}</div></article>`;
+      return `<article data-product-category="${esc(p.category||'')}">${photo(p.image_url)}<h3>${esc(p.title)}</h3><span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p>${esc(p.description)}</p><p class="shop-meta">${esc(policy(p))}</p>${edit?`<p>${esc(statusText(p.status))}</p>`:''}<div class="shop-product-footer">${edit?`<button data-do="edit" data-id="${esc(p.id)}">編輯商品</button>${!standalone&&!redeemProductPlan()&&shop?.status==='active'&&p.status==='active'&&window.openVendorEnvelopeOffers?`<button type="button" data-do="offer-prize" data-id="${esc(p.id)}">提報抽紅包</button>`:''}`:''}${canTransact()?`<div class="shop-product-qr"><button type="button" data-do="member-qr" data-product-qr data-id="${esc(p.id)}">出示本人 QR</button></div>`:''}</div></article>`;
     }
     function bindPublicCovers(host) {
       const version=epoch,owner=window.currentUserProfile?.userId,role=window.userRole,token=window.liff?.getAccessToken?.();
@@ -996,6 +996,7 @@
             break;
           }
           case 'new': edit(); break;
+          case 'offer-prize':window.openVendorEnvelopeOffers(()=>button.isConnected,button.dataset.id);break;
           case 'edit': edit(items.find(p=>p.id===button.dataset.id)); break;
           case 'oa-new': edit({status:'draft'},'full'); break;
           case 'oa-edit': {
@@ -1275,7 +1276,7 @@
       }else if(!standalone&&['chat-vendor-orders','chat-vendor-transactions','chat-vendor-payment'].includes(section)){
         if(!['store','店長','admin','總管'].includes(String(window.userRole||'').trim().toLowerCase()))throw new Error('請使用雙向完整版或總管帳號登入');
         pageKind('commerce');
-        const version=++epoch,module=await import('./store-commerce.js?v=14&orderDetail=1&sponsor=1');
+        const version=++epoch,module=await import('./store-commerce.js?v=14&orderDetail=1&sponsor=2');
         if(version===epoch)await module.mountCommerce(content,{base,mode:'merchant',vendorView:section.slice('chat-vendor-'.length),openVenueQr:openVenueQrSettings,isCurrent:()=>version===epoch&&window.currentPage==='store-shop'});
       }else if(!standalone&&['online-orders','online-manage'].includes(section)&&(window.readActmasterInitialParams?.()||sourceParams()).has('commerceOrder')){
         const params=window.readActmasterInitialParams?.()||sourceParams(), orderId=params.get('commerceOrder');

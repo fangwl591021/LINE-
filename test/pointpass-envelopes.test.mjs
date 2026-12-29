@@ -20,6 +20,8 @@ const setup=(t,pointService={},ai)=>{
     if(role==='store')db.prepare("INSERT INTO store_shop_stores VALUES(?,?,'active',?)").run(key,key,uid(key));
   }
   db.exec(readFileSync('migrations/0111_pointpass_envelopes.sql','utf8'));
+  db.exec(readFileSync('migrations/0112_envelope_offers.sql','utf8'));
+  db.exec('CREATE TABLE store_shop_products(id TEXT PRIMARY KEY,shop_id TEXT,title TEXT,image_url TEXT,status TEXT)');
   const ACTMASTER_DB={prepare:q=>({bind:(...args)=>({
     first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),
     run:()=>({meta:db.prepare(q).run(...args)})
@@ -42,6 +44,66 @@ const game=()=>({action:'create',scope:'shop',id:crypto.randomUUID(),title:'週�
   prizes:[{kind:'coupon',name:'飲品兌換券',quantity:2}]});
 const publish=id=>({action:'state',id,state:'active',revision:1});
 const draw=(id,position=1)=>({action:'draw',id,position});
+test('joint awards remain private until selected and approved, with separate provider receipts, lists and redemption',async t=>{
+  const {call,db}=setup(t);
+  db.exec("INSERT INTO store_shop_products VALUES('latte','c','拿鐵','https://example.test/img.jpg','active')");
+  const offer={action:'propose',id:crypto.randomUUID(),name:'招待券',productId:'latte',terms:'限到店',kind:'product',quantity:1,expires:Date.now()+86400000};
+  await call('b',offer,403);await call('d',offer,409);
+  await call('c',{...offer,kind:'credit'},400);
+  await call('c',offer);
+  const second={...offer,id:crypto.randomUUID(),productId:null,kind:'coupon',expires:offer.expires+86400000};
+  await call('d',second);
+  const unused={...second,id:crypto.randomUUID()};
+  await call('d',unused);
+  await call('b','?offers=mine',403);await call('c','?offers=select',403);
+  const mine=await call('c','?offers=mine');
+  assert.equal(mine.offers.length,1);assert.equal(mine.products[0].title,'拿鐵');
+  assert.equal(mine.offers[0].image_url,mine.products[0].image_url);
+  assert.equal((await call('a','?offers=select')).offers.length,3);
+  assert.equal((await call('b')).campaigns.length,0);
+  const joint={...game(),action:'joint',offerIds:[offer.id,second.id]};
+  await call('c',joint,403);
+  await call('a',{...joint,ends:offer.expires+1000},400);
+  await call('a',{...joint,offerIds:[offer.id,offer.id]},400);
+  await call('a',joint);
+  await call('a',{...joint,id:crypto.randomUUID()},409);
+  await call('c',{action:'withdraw',id:offer.id},409);
+  await call('c',{action:'withdraw',id:unused.id},409);
+  assert.equal((await call('a','?offers=select')).offers.length,1);
+  await call('d',{action:'withdraw',id:unused.id});
+  assert.equal((await call('a','?offers=select')).offers.length,0);
+  assert.equal((await call('b')).campaigns.length,0);
+  assert.equal((await call('c','?offers=mine')).offers[0].state,'pending');
+  await call('a',publish(joint.id));
+  const listed=(await call('b')).campaigns[0];
+  assert.equal(listed.prizes.length,2);assert(!JSON.stringify(listed).includes(offer.id));
+  assert.equal(listed.remaining,2);
+  db.exec("UPDATE store_shop_stores SET status='draft' WHERE id='c'");
+  await call('b',draw(joint.id),409);
+  db.exec("UPDATE store_shop_stores SET status='active' WHERE id='c'");
+  for(const user of ['b','e']){
+    const {record}=await call(user,draw(joint.id));
+    const provider=record.store_name,other=provider==='c'?'d':'c';
+    assert.equal(record.expires,provider==='c'?offer.expires:second.expires);
+    assert.equal(record.prize.kind,provider==='c'?'product':'coupon');
+    assert.equal(record.prize.terms,'限到店');
+    assert.equal(record.prize.storeName,provider);
+    assert(!('offerId' in record.prize));
+    const redeem={action:'redeem',code:record.code,id:record.id};
+    await call(other,{...redeem,action:'check'},409);await call(other,redeem,409);
+    await call(provider,{...redeem,action:'check'});await call(provider,redeem);
+    await call(provider,redeem,409);
+  }
+  for(const user of ['c','d']){
+    const result=await call(user,'?winners=shop&campaign='+joint.id);
+    assert.equal(result.stats.total,1);
+    assert.equal(result.stats.redeemed,1);
+    assert.equal(result.records[0].store_name,user);
+  }
+  assert.equal((await call('a','?winners=admin&campaign='+joint.id)).stats.total,2);
+  assert.equal((await call('b')).campaigns[0].remaining,0);
+});
+
 test('portable interval engine conserves counts and never trusts a client-supplied pool order',()=>{
   const p={...game(),winChancePercent:50,prizes:[...game().prizes,{kind:'product',name:'茶',quantity:1}],order:[9]};
   const g=buildCampaign(p,Date.now(),()=>0);
