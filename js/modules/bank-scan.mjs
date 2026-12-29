@@ -78,7 +78,7 @@ async function recognize(canvas,table,signal){
   }
   if(signal.aborted)return null;
   return new Promise(resolve=>{
-    const worker=new Worker(new URL('./postal-ocr-worker.js?v=1',import.meta.url));
+    const worker=new Worker(new URL('./postal-ocr-worker.js?v=2',import.meta.url));
     function finish(result){
       worker.terminate();
       clearTimeout(timer);
