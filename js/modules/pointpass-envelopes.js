@@ -22,8 +22,8 @@
   const kinds={coupon:'優惠券',product:'商品',credit:'購物金'};
   const lines = g => g.unlimited
     ? g.prizes.map(p=>p.amount+' 點 '+p.percent+'%').concat('銘謝惠顧 '+(100-g.chance)+'%').join('、')
-    : g.prizes.map(p=>kinds[p.kind]+' · '+p.name+' × '+p.quantity).join('、');
-  function show(manage=false,vendor=null){
+    : g.prizes.map(p=>(p.storeName?p.storeName+' · ':'')+kinds[p.kind]+' · '+p.name+' × '+p.quantity+(p.expires?'（'+date(p.expires)+' 前兌換，'+p.terms+'）':'')).join('、');
+  function show(manage=false,vendor=null,proposal=null){
     if(current?.open)return;
     const box=el(document.body,'dialog',null,'pp-env');
     current=box;
@@ -114,6 +114,7 @@
       el(card,'small',r.store_name+' · '+date(r.drawn));
       el(card,'h3',r.title+' · 第 '+r.position+' 包');
       el(card,'strong',r.prize?r.prize.name:'銘謝惠顧','pp-prize');
+      if(r.prize?.terms){photo(card,r.prize.image);el(card,'p',r.prize.terms);}
       if(r.award_state==='pending'){
         el(card,'p','購物金待確認，請勿重複請領。');
         verify(card,r.id,'records');
@@ -161,8 +162,163 @@
       el(stage,'p',lines(g));el(stage,'small','中獎率 '+g.chance+'% · '+date(g.ends)+' 截止');
       button(page,'返回活動列表',()=>go('draw'),'pp-wide');
     }
-    function showWinners(campaign){
-      const params=new URLSearchParams({winners:!vendor&&data.admin&&campaign?'admin':'shop'});
+    function photo(parent,url){
+      if(!url||!/^https:\/\//i.test(url))return;
+      const image=el(parent,'img');image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer';
+      image.style.cssText='display:block;width:88px;height:70px;border-radius:10px;object-fit:cover;margin:8px 0';
+      image.onerror=()=>image.remove();image.src=url;
+    }
+    function openOffers(selecting=false,productId=''){
+      const path='?offers='+(selecting?'select':'mine');
+      return run(async()=>{
+        const [result,lib]=await Promise.all([api(null,path),import('./envelope-import.mjs?v=5')]);
+        const {formatTime,parseTime}=lib;
+        page.replaceChildren();page.scrollTop=0;
+        const back=()=>vendor?box.close():go('manage');
+        const bar=el(page,'div',null,'pp-row');
+        button(bar,vendor?'返回店家後台':'返回管理',back);
+        if(!selecting)button(bar,'本店中獎名單',()=>showWinners(null,true));
+        el(page,'h3',selecting?'聯合抽紅包 · 選擇獎項':'紅包獎項專區');
+        const choices=new Map(),requestId=crypto.randomUUID();
+        const f=el(page,'form');
+        const input=(name,value='',type='text',max=100)=>{
+          const n=el(el(f,'label',name),'input');
+          n.type=type;n.required=true;n.value=value;
+          if(type==='number'){n.min=1;n.max=max;n.step=1;}else n.maxLength=max;
+          return n;
+        };
+        const submit=(label,body)=>{
+          const save=el(f,'button',label,'pp-main');save.type='submit';
+          f.onsubmit=e=>{
+            e.preventDefault();
+            void run(async()=>{
+              const payload=body();
+              await api({...payload,id:requestId});
+              if(selecting){
+                await load('manage');
+                status.textContent='已建立待核准活動，請核對各店獎項後按「核准上架」。';
+              }else{
+                save.disabled=true;save.textContent='已送出提報';
+                status.textContent='已私下提報，等待總管選用。';
+                const check=button(f,'查看我的提報',()=>openOffers(),'pp-wide');
+                check.scrollIntoView({block:'nearest'});
+              }
+            },'送出中…');
+          };
+          return save;
+        };
+        let update;
+        if(selecting){
+          el(f,'p','只顯示尚未選用的獎項。每份贊助限用一場，核准後才公開。');
+          const title=input('活動名稱');
+          const start=input('開始',formatTime(Date.now()));
+          const end=input('截止',formatTime(Date.now()+7*86400000));
+          el(f,'small','台灣時間，截止不可晚於任一獎項的兌換期限。');
+          const chance=input('中獎率 (%)',100,'number');
+          const attempts=input('每人抽幾次',1,'number',9);
+          const list=el(f,'div');
+          const total=el(f,'strong','尚未勾選獎項');
+          const save=submit('建立聯合活動，送出待核准',()=>{
+            const starts=parseTime(start.value),ends=parseTime(end.value);
+            if(!(starts<ends&&ends>Date.now()))throw Error('請確認開始和截止時間。');
+            if([...choices.values()].some(o=>o.expires<ends))throw Error('請縮短活動時間，或取消勾選期限較早的獎項。');
+            return {action:'joint',title:title.value,starts,ends,winChancePercent:Number(chance.value),
+              drawsPerMember:Number(attempts.value),offerIds:[...choices.keys()]};
+          });
+          update=()=>{
+            const rows=[...choices.values()],n=rows.reduce((s,o)=>s+o.quantity,0);
+            total.textContent='已選 '+rows.length+' 個獎項，共 '+n+' 份'+(rows.length>10||n>10000?'，上限 10 項、10,000 份':'');
+            save.disabled=!n||rows.length>10||n>10000;
+          };
+          update();
+          append(list,result);
+        }else{
+          el(f,'p','提報僅供總管選獎。原商品的售價、庫存與公開狀態不變。');
+          const label=el(f,'label','獎項來源'),source=el(label,'select');
+          el(source,'option','新增紅包專用優惠券').value='coupon';
+          el(source,'option','新增紅包專用商品').value='product';
+          const catalog=new Map();
+          for(const p of result.products){
+            catalog.set('item:'+p.id,p);
+            el(source,'option','商城 · '+p.title).value='item:'+p.id;
+          }
+          const preview=el(f,'div'),name=input('獎項名稱');
+          const quantity=input('贊助份數',1,'number',10000);
+          const expires=input('兌換期限（台灣時間）',formatTime(Date.now()+30*86400000));
+          const terms=input('兌換條件','','text',300);
+          terms.placeholder='例如到店出示兌換碼，每次限用一張';
+          source.onchange=()=>{
+            const p=catalog.get(source.value);preview.replaceChildren();
+            name.value=p?.title||'';photo(preview,p?.image_url);
+          };
+          if(productId){
+            if(!catalog.has('item:'+productId)){
+              f.replaceChildren();el(f,'p','請從本人已上架的商品提報。');return;
+            }
+            source.value='item:'+productId;source.onchange();
+          }
+          submit('送出獎項提報',()=>{
+            const until=parseTime(expires.value);
+            if(!(until>Date.now()))throw Error('請確認兌換期限，例如 '+formatTime(Date.now()+30*86400000));
+            return {action:'propose',kind:source.value==='coupon'?'coupon':'product',name:name.value,
+              productId:catalog.get(source.value)?.id,quantity:Number(quantity.value),expires:until,terms:terms.value};
+          });
+          const panel=el(page,'article');
+          el(panel,'h3','到店核銷');redeemPanel(panel,true);
+          el(page,'h3','我的提報');
+          append(page,result);
+        }
+        function append(list,batch){
+          if(!batch.offers.length)el(list,'p',selecting?'目前沒有待選獎項。':'尚未提報獎項。','pp-empty');
+          const stages={pending:'已選用，待核准',active:'已上架',paused:'暫停中',closed:'已結束'};
+          for(const o of batch.offers){
+            const card=el(list,selecting?'label':'article',null,'pp-import');
+            if(selecting){
+              const check=el(card,'input');check.type='checkbox';
+              check.style.cssText='width:22px;height:22px;min-height:22px;float:right;accent-color:#b2201d';
+              check.setAttribute('aria-label','選取 '+o.store_name+' '+o.name);
+              check.onchange=()=>{if(check.checked)choices.set(o.id,o);else choices.delete(o.id);update();};
+            }
+            el(card,'strong',o.store_name+' · '+o.name);
+            photo(card,o.image_url);
+            el(card,'p',kinds[o.kind]+' × '+o.quantity+' 份');
+            el(card,'p',o.terms);el(card,'small',date(o.expires)+' 前兌換');
+            if(!selecting){
+              el(card,'strong',o.campaign?o.title+' · '+stages[o.state]:o.expires<=Date.now()?'已過期':'等待總管選用');
+              if(o.campaign&&o.state!=='pending')button(card,'查看本店中獎名單',()=>showWinners({id:o.campaign,title:o.title},true),'pp-wide');
+              if(!o.campaign&&o.expires>Date.now())button(card,'撤回提報',()=>{
+                if(confirm('撤回「'+o.name+'」？'))void run(async()=>{
+                  await api({action:'withdraw',id:o.id});card.remove();status.textContent='已撤回提報。';
+                });
+              });
+            }
+          }
+          if(batch.next){
+            const more=button(list,'載入更多獎項',()=>run(async()=>{
+              const next=await api(null,path+'&before='+batch.next);more.remove();append(list,next);
+            }),'pp-wide');
+          }
+        }
+      },'讀取獎項…');
+    }
+    function redeemPanel(panel,provider=false){
+      const input=el(panel,'input');
+      input.placeholder='16 碼商品或優惠券兌換碼';input.maxLength=22;
+      input.setAttribute('aria-label','兌換碼');
+      const result=el(panel,'div');
+      input.oninput=()=>result.replaceChildren();
+      button(panel,'查驗兌換碼',()=>run(async()=>{
+        result.replaceChildren();const code=input.value;
+        const {record:r}=await api({action:'check',code,provider});
+        el(result,'p',r.store_name+' · '+r.title+' · '+r.prize.name);
+        button(result,'確認已交付並核銷',()=>run(async()=>{
+          await api({action:'redeem',code,provider,id:r.id});
+          input.value='';result.textContent='核銷完成';
+        }),'pp-main');
+      }),'pp-wide');
+    }
+    function showWinners(campaign,fromOffers=false){
+      const params=new URLSearchParams({winners:!fromOffers&&!vendor&&data.admin&&campaign?'admin':'shop'});
       if(campaign)params.set('campaign',campaign.id);
       const path='?'+params;
       const append=result=>{
@@ -186,8 +342,8 @@
         const result=await api(null,path);
         page.replaceChildren();page.scrollTop=0;
         const bar=el(page,'div',null,'pp-row');
-        button(bar,vendor?'返回廠商專區':'返回管理',()=>vendor?box.close():go('manage'));
-        button(bar,'重新整理',()=>showWinners(campaign));
+        button(bar,fromOffers?'返回獎項專區':vendor?'返回廠商專區':'返回管理',()=>fromOffers?openOffers():vendor?box.close():go('manage'));
+        button(bar,'重新整理',()=>showWinners(campaign,fromOffers));
         el(page,'h3','紅包中獎名單');
         el(page,'p',campaign?campaign.title:'本店提供的商品與優惠券');
         const {total,redeemed,expired}=result.stats;
@@ -215,25 +371,16 @@
       const panel=el(page,'article');
       el(panel,'h3',data.admin?'活動管理':data.shop.name);
       const row=el(panel,'div',null,'pp-row');
-      if(data.admin)button(row,'建立全站活動',()=>editor(false),'pp-primary');
+      if(data.admin){
+        button(row,'建立全站活動',()=>editor(false),'pp-primary');
+        button(row,'勾選店家獎項',()=>openOffers(true));
+      }
       if(data.shop){
+        button(row,'紅包獎項專區',()=>openOffers());
         button(row,'提報店家活動',()=>editor(true));
         button(row,'本店中獎名單',()=>showWinners());
       }
-      const input=el(panel,'input');
-      input.placeholder='16 碼商品或優惠券兌換碼';input.maxLength=22;
-      input.setAttribute('aria-label','兌換碼');
-      const result=el(panel,'div');
-      input.oninput=()=>result.replaceChildren();
-      button(panel,'查驗兌換碼',()=>run(async()=>{
-        result.replaceChildren();const code=input.value;
-        const {record:r}=await api({action:'check',code});
-        el(result,'p',r.store_name+' · '+r.title+' · '+r.prize.name);
-        button(result,'確認已交付並核銷',()=>run(async()=>{
-          await api({action:'redeem',code,id:r.id});
-          input.value='';result.textContent='核銷完成';
-        }),'pp-main');
-      }),'pp-wide');
+      redeemPanel(panel);
       for(const item of data.pending||[]){
         const card=el(page,'article');
         el(card,'p',item.title+' · '+date(item.drawn)+' 購物金待確認');
@@ -246,7 +393,7 @@
         el(card,'h3',g.title);el(card,'p',lines(g));
         el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · '+(g.unlimited?'不限量，購物金總額無上限':'剩餘 '+g.remaining+' 份'));
         el(card,'small',date(g.starts)+' 至 '+date(g.ends));
-        el(card,'small','兌換期限 '+date(g.expires));
+        if(!g.prizes.some(p=>p.storeName))el(card,'small','兌換期限 '+date(g.expires));
         if(g.sponsored&&g.state!=='pending')button(card,'查看中獎名單',()=>showWinners(g),'pp-wide');
         if(!data.admin||g.state==='closed')continue;
         const actions=el(card,'div',null,'pp-row');
@@ -509,6 +656,11 @@
       };
     }
     if(vendor){
+      if(proposal!==null){
+        button(page,'重新載入獎項',()=>openOffers(false,proposal),'pp-wide');
+        openOffers(false,proposal);
+        return;
+      }
       button(page,'重新載入名單',()=>showWinners(),'pp-wide');
       showWinners();
       return;
@@ -516,6 +668,7 @@
     button(page,'重新載入',()=>go(mode),'pp-wide');
     go(mode);
   }
+  window.openVendorEnvelopeOffers=(isCurrent,productId='')=>show(false,isCurrent,productId);
   window.openVendorEnvelopeWinners=isCurrent=>show(false,isCurrent);
   for(const b of document.querySelectorAll('[data-envelope-open]'))b.onclick=()=>show(b.dataset.envelopeOpen==='manage');
   if(auto){
