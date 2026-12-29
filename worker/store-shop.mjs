@@ -1,5 +1,6 @@
 // Catalog and read-only sales. No point writes or cashier execution calls.
 import {readShopSales} from './store-shop-sales.mjs';
+import {recognizeStoreBank} from './store-bank-ocr.mjs';
 import {recognizeProductDm,ProductDmError} from './store-product-ocr.mjs';
 import {CardLinks} from './card-links.mjs';
 import {generateStoreDraft,polishStoreIntro,StoreDraftError} from './store-ai-draft.mjs';
@@ -166,11 +167,12 @@ export async function handleStoreShop(request,env,fetcher=fetch) {
     const writeStore=request.method==='POST'&&url.pathname==='/v1/store-shop/store';
     const uploadCover=request.method==='POST'&&url.pathname==='/v1/store-shop/cover-video';
     const writeProduct=request.method==='POST'&&url.pathname==='/v1/store-shop/product';
+    const recognizeBank=request.method==='POST'&&url.pathname==='/v1/store-shop/bank-ocr';
     const recognizeDm=request.method==='POST'&&url.pathname==='/v1/store-shop/product-ocr';
     const storeDraft=request.method==='POST'&&url.pathname==='/v1/store-shop/store-ai-draft';
     const polish=request.method==='POST'&&url.pathname==='/v1/store-shop/polish-intro';
     const importCard=request.method==='GET'&&url.pathname==='/v1/store-shop/my-card';
-    if(!importCard&&!polish&&!manage&&!sales&&!writeStore&&!writeProduct&&!recognizeDm&&!storeDraft&&!uploadCover) fail('不支援此商城操作',404);
+    if(!importCard&&!polish&&!manage&&!sales&&!writeStore&&!writeProduct&&!recognizeBank&&!recognizeDm&&!storeDraft&&!uploadCover) fail('不支援此商城操作',404);
     const {uid,role,limit}=await actor(request,db,fetcher);
     if(uploadCover)return reply(await uploadStoreCoverVideo(request,env,uid,async()=>!!await db.prepare(`SELECT 1 AS allowed FROM users WHERE line_id=? AND role IS ? AND ${retailRoleSql('role')}`).bind(uid,role).first()));
     if(storeDraft){
@@ -183,6 +185,11 @@ export async function handleStoreShop(request,env,fetcher=fetch) {
       return reply(await polishStoreIntro(await readJson(request),env,uid,fetcher));
     }
     const shop=await own(db,uid);
+    if(recognizeBank){
+      if(!shop||!storePlanForRole(role).canOnline)fail('請先建立自己的商城店面。',403);
+      const data=await readJson(request,Math.ceil(4*1024*1024*4/3)+1024);
+      return reply(await recognizeStoreBank(data,env,shop.id,fetcher));
+    }
     if(recognizeDm){
       if(!shop)fail('請先儲存店面，再辨識 DM',400);
       const data=await readJson(request,Math.ceil(4*1024*1024*4/3)+1024);

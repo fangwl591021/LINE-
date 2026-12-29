@@ -14,6 +14,37 @@ import {handleStoreShop} from '../worker/store-shop.mjs';
 import {normalizeDmProducts,validateDmImage} from '../worker/store-product-ocr.mjs';
 const IMAGE='data:image/jpeg;base64,'+btoa('\xff\xd8\xff\xe0TEST');
 const product=(extra={})=>({title:'測試茶葉',description:'100g\n台灣茶',category:'食',price_cents:35000,price_note:'單包售價',...extra});
+test('bank image uses only the verified shop quota, returns a draft and preserves leading zeros',async t=>{
+ const f=fixture(t),path='/bank-ocr';
+ const draft={single_clear_account:true,bank_name:'測試銀行',bank_code:'００４',bank_holder:'範例店',bank_account:'０００１-２３４ ５６７',enabled:true,extra:'ignore'};
+ f.state.response=()=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(draft)}]}]});
+ assert.equal((await f.call(undefined,null,path)).status,401);
+ assert.equal((await f.call(undefined,'d',path)).status,403);
+ assert.equal((await f.call({base64Image:'https://example.test/photo'},'a',path)).status,400);
+ f.sql.prepare("UPDATE users SET role='user' WHERE line_id=?").run('U'+'b'.repeat(32));
+ assert.equal((await f.call(undefined,'b',path)).status,403);
+ assert.equal(f.state.calls.length,0);
+ const result=await f.call({base64Image:IMAGE,shop_id:'shop-c',model:'ignore'},'a',path);
+ assert.deepEqual(result,{success:true,status:200,draft:{bank_name:'測試銀行',bank_code:'004',bank_holder:'範例店',bank_account:'0001234567'}});
+ const request=JSON.parse(f.state.calls[0].options.body);
+ assert.equal(request.store,false);assert.equal(request.model,'server-model');
+ assert.equal(request.input[0].content[0].image_url,IMAGE);
+ assert.equal(f.sql.prepare('SELECT shop_id FROM store_product_ocr_usage').get().shop_id,'shop-a');
+ assert.equal((await f.call(undefined,'a',path)).status,429);
+ assert.equal((await f.call(undefined,'c',path)).status,200);
+ assert.equal(f.state.calls.length,2);
+});
+test('bank recognition rejects unclear accounts, keeps uncertain fields empty and hides provider errors',async t=>{
+ const fields={single_clear_account:true,bank_name:'測試銀行',bank_code:'01',bank_holder:'張○○',bank_account:'0012345678'};
+ for(const [changes,status] of [[{single_clear_account:false},422],[{bank_account:'001**45678'},422],[{bank_account:12345678},422],[{},200],[null,503]]){
+  const f=fixture(t);
+  f.state.response=()=>changes?Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...fields,...changes})}]}]}):new Response('private failure',{status:502});
+  const data=await f.call(undefined,'a','/bank-ocr');
+  assert.equal(data.status,status);assert.equal(f.state.calls.length,1);
+  if(status===200){assert.equal(data.draft.bank_code,'');assert.equal(data.draft.bank_holder,'');}
+  else assert.doesNotMatch(JSON.stringify(data),/private failure|0012345678|server-test-key/);
+ }
+});
 function fixture(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());sql.exec('PRAGMA foreign_keys=ON; CREATE TABLE users(line_id TEXT PRIMARY KEY,role TEXT);');
  for(const [token,role]of [['a','store'],['b','redeem'],['c','admin'],['d','store']])sql.prepare('INSERT INTO users VALUES(?,?)').run('U'+token.repeat(32),role);
