@@ -205,8 +205,14 @@ test('returning to a tab after an account change clears the old QR; reopening lo
 });
 test('main and public pages load the same helper before their consumers; lazy store version is synchronized',()=>{
   const html=read('index.html'),publicHtml=read('store-shop.html'),entry=read('js/modules/store-shop-entry.js');
-  for(const consumer of ['js/modules/store-shop-entry.js?v=81','js/modules/crm.js?v=7.9','js/auth.js?v=11.09'])
-    assert.ok(html.indexOf('js/modules/store-invite-route.js?v=1')<html.indexOf(consumer) && html.includes(consumer));
+  const helper=html.indexOf('js/modules/store-invite-route.js?v=1');
+  assert.ok(helper>=0);
+  for(const consumer of ['js/modules/store-shop-entry.js?v=81','js/entry-features.js?v=1','js/auth.js?v=11.09'])
+    assert.ok(helper<html.indexOf(consumer),consumer);
+  const features=read('js/entry-features.js');
+  assert.ok(features.includes("import('./modules/crm.js?v=7.9&invite=5')"));
+  assert.ok(features.includes("'showInviteLink'"));
+  assert.ok(!html.includes('js/modules/crm.js'));
   assert.ok(publicHtml.indexOf('js/modules/store-invite-route.js?v=1')<publicHtml.indexOf('js/modules/store-shop.js?v=78'));
   assert.match(entry,/store-shop\.js\?v=78/);
   assert.doesNotMatch(publicHtml,/js\/auth|sdk\.line|liff\.init|modules\/home|modules\/cardmaster/);

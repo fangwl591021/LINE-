@@ -13,7 +13,8 @@ body.home-page:not(.business-home-v2-active) .home-discovery-brand>span {min-wid
 .home-discovery-brand small {font-size:11px;font-weight:700;margin-top:3px;white-space:nowrap}
 body.home-page:not(.business-home-v2-active) .home-discovery-brand small {white-space:normal}
 body.home-page:not(.business-home-v2-active) .home-discovery-header>button {display:flex;align-items:center;gap:3px;min-width:44px;min-height:44px;flex-shrink:0;border:1px solid #b8eee1;border-radius:999px;padding:7px 10px;font-size:12px;font-weight:800;white-space:nowrap;color:#fff}
-.home-discovery-header>button .material-symbols-outlined {font-size:20px}
+.home-discovery-header>button .material-symbols-outlined {font-size:20px;width:1em;height:1em;overflow:hidden;flex:none}
+body.home-page:not(.business-home-v2-active) #home-profile-card .home-top-shortcut>.material-symbols-outlined {width:1em;height:1em;overflow:hidden;flex:none}
 body.home-page:not(.business-home-v2-active) #home-profile-card {margin:0!important;position:relative;z-index:1;overflow:hidden;border-radius:0;box-shadow:none}
 body.home-page:not(.business-home-v2-active) #home-profile-card>.grid {border-radius:0;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);background:linear-gradient(110deg,#009d80,#006f5d)}
 body.home-page:not(.business-home-v2-active) #page-home:not(.hidden) {display:flex;flex-direction:column}

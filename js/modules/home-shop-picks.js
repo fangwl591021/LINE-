@@ -8,6 +8,7 @@
   let pending, dialog, wasHome = false;
 
   function updateNav() {
+    if (strip.inert) return;
     const end = strip.scrollWidth - strip.clientWidth;
     nav.hidden = end <= 1;
     prev.disabled = strip.scrollLeft <= 1;
@@ -80,6 +81,12 @@
   async function refresh() {
     const controller = new AbortController();
     pending = controller;
+    // Match the image ratio and three text lines of the eventual cards.
+    section.hidden = false;
+    section.setAttribute('aria-busy','true');
+    strip.inert = true;
+    nav.hidden = true;
+    strip.innerHTML = '<button disabled aria-hidden="true"><span class="picks-photo"></span><strong>&nbsp;</strong><small>&nbsp;</small><b>&nbsp;</b></button>'.repeat(6);
     const timer = setTimeout(() => controller.abort(),12000);
     try {
       const base = window.Config.WORKER_URL.replace(/\/+$/,'');
@@ -89,12 +96,17 @@
       if (!res.ok || !data.success || !Array.isArray(data.products)) throw Error();
       strip.replaceChildren(...data.products.slice(0,10).map(tile));
       section.hidden = !strip.children.length;
-      updateNav();
     } catch {
       if (pending === controller) section.hidden = true;
     } finally {
       clearTimeout(timer);
-      if (pending === controller) pending = null;
+      if (pending === controller) {
+        pending = null;
+        section.removeAttribute('aria-busy');
+        strip.inert = false;
+        if (section.hidden) strip.replaceChildren();
+        else updateNav();
+      }
     }
   }
   function sync() {
@@ -103,6 +115,7 @@
     if (wasHome) void refresh();
     else {
       pending?.abort();
+      strip.replaceChildren();
       pending = null;
       dialog?.close();
       section.hidden = true;
