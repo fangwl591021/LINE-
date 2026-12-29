@@ -1,4 +1,4 @@
-import {readdir,readFile,mkdir,copyFile,stat,writeFile} from 'node:fs/promises';
+import {readdir,readFile,mkdir,copyFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 const root=process.cwd(),out=path.resolve(process.argv[2]||'_site');
 if(out===root||!out.startsWith(root+path.sep))throw Error('Output must be a child of the project');
@@ -7,7 +7,7 @@ const files=[];
 async function walk(dir){for(const e of await readdir(path.join(root,dir),{withFileTypes:true})){
  if(e.isSymbolicLink())throw Error('Unexpected symlink');
  const p=path.posix.join(dir,e.name);
- if(e.isDirectory())await walk(p);else if(extensions.has(path.extname(p))||/^js\/vendor\/postal-ocr\/(?:eng\.traineddata\.gz|tesseract-core-lstm\.wasm|LICENSE|NOTICE)$/.test(p))files.push(p);
+ if(e.isDirectory())await walk(p);else if(extensions.has(path.extname(p))||/^js\/vendor\/postal-ocr\/(?:LICENSE|NOTICE)$/.test(p))files.push(p);
 }}
 for(const dir of ['assets','css','js','data'])await walk(dir);
 for(const e of await readdir(root,{withFileTypes:true}))if(e.isFile()&&(e.name.endsWith('.html')||['sw.js','manifest.webmanifest'].includes(e.name)))files.push(e.name);
@@ -24,14 +24,6 @@ for(const file of files.filter(f=>/\.(html|css|m?js)$/.test(f))){
 if(missing.length)throw Error('Unpackaged static dependencies:\n'+missing.join('\n'));
 await mkdir(out,{recursive:true});
 if((await readdir(out)).length)throw Error('Output must be empty');
-for(const file of files){
- const dest=path.join(out,file);
- await mkdir(path.dirname(dest),{recursive:true});
- if(file==='js/vendor/postal-ocr/tesseract-core-lstm.wasm'||file==='js/vendor/postal-ocr/eng.traineddata.gz'){
-  // Ship these two assets through the existing public JSON route, keeping the proxy allowlist unchanged.
-  const content=await readFile(path.join(root,file));
-  await writeFile(dest+'.json',JSON.stringify(content.toString('base64')));
- }else await copyFile(path.join(root,file),dest);
-}
+for(const file of files){const dest=path.join(out,file);await mkdir(path.dirname(dest),{recursive:true});await copyFile(path.join(root,file),dest);}
 if(files.some(f=>/^(?:worker|test|migrations|docs|\.github|\.agents|tools)\//.test(f)||/^worker/.test(f)))throw Error('Internal file in public artifact');
 console.log('Public static artifact verified: '+files.length+' files; no backend, tests, migrations or internal documentation.');
