@@ -1,35 +1,59 @@
-import {columns,readTable,draftFields,formatTime,parseTime} from './envelope-fields.mjs';
-export {formatTime,parseTime} from './envelope-fields.mjs';
+import {columns,readTable,draftFields,formatTime,parseTime,importFields} from './envelope-fields.mjs?v=2';
+export {formatTime,parseTime} from './envelope-fields.mjs?v=2';
 
-// The draw engine shuffles a finite pool. Ratios describe that pool, never its size.
-export function isPointRatioCopy(value){
-  const text=value.normalize('NFKC');
-  return /(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)/.test(text)&&/^\s*\d+\s*點/m.test(text)&&text.includes('%');
+// Only take the fast path if every condition is understood. Otherwise send the original copy to AI.
+function localRatios(value){
+  if(value.length>8000)return null;
+  const text=value.normalize('NFKC').replace(/([一二三四五六七八九十])成/g,
+    (_,v)=>'〇一二三四五六七八九十'.indexOf(v)*10+'%');
+  if(!text.includes('%')||!text.includes('點'))return null;
+  const raw={title:'',prizes:[]};
+  let remainder=false;
+  const token=/\d+\s*點|\d+\s*%|銘謝惠顧|謝謝參加|再接再厲|沒中獎?|未中獎?|落空|沒抽中/g;
+  const parts=text.split(/[\r\n;。]+/);
+  for(let part of parts){
+    part=part.trim();
+    if(!part)continue;
+    const period=part.match(/^(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:[T/]|\s+)\s*\d{1,2}:\d{2}|\d{12})$/);
+    if(period&&!raw.ends){raw.ends=period[1];raw.startsNow=true;continue;}
+    const attempts=part.match(/^每人(?:可|限)?抽?\s*(\d+)\s*次$/);
+    if(attempts&&!raw.drawsPerMember){raw.drawsPerMember=Number(attempts[1]);continue;}
+    if(!raw.title&&!/[\d%]|即日起|每人|截止|未中|謝謝|惠顧|沒中/.test(part)&&
+       (part.endsWith('紅包')||part.endsWith('活動')||part.endsWith('抽獎'))){
+      raw.title=part;continue;
+    }
+    if(!remainder&&/(?:其餘|剩下|其他|剩餘)(?:的|都是|都)?\s*(?:銘謝惠顧|謝謝參加|未中獎?|沒中獎?|沒抽中|落空|0\s*點)$/.test(part)){
+      remainder=true;
+      part=part.replace(/(?:其餘|剩下|其他|剩餘)[^,、;]*$/,'');
+      if(!part)continue;
+    }
+    const tokens=part.match(token);
+    if(!tokens||tokens.length%2)return null;
+    for(let i=0;i<tokens.length;i+=2){
+      let a=tokens[i],b=tokens[i+1];
+      if(a.endsWith('%'))[a,b]=[b,a];
+      if(a.endsWith('%')||!b.endsWith('%'))return null;
+      raw.prizes.push({kind:'credit',amount:parseInt(a,10)||0,percent:parseInt(b,10)});
+    }
+    const rest=part.replace(token,'')
+      .replace(/機率|機會|抽到|獲得|拿到|得到|占|佔|有|是|為|送|中|的|[\s、,:/()]/g,'');
+    if(rest)return null;
+  }
+  if(remainder){
+    if(raw.prizes.some(p=>!p.amount))return null;
+    raw.missPercent=100-raw.prizes.reduce((sum,p)=>sum+p.percent,0);
+  }
+  return raw.prizes.length?raw:null;
 }
+export function isPointRatioCopy(value){return !!localRatios(value);}
 export function pointRatioDraft(value,shop,now=Date.now()){
-  if(!isPointRatioCopy(value))return null;
-  if(shop)throw Error('點數紅包限總管建立全站活動，店家只能提報商品或優惠券。');
-  const [title,period,...lines]=value.split(/\r\n?|\n/).map(v=>v.trim()).filter(Boolean);
-  if(!title||title.length>100)throw Error('請在第一行填寫活動名稱，最多 100 字。');
-  const match=period?.normalize('NFKC').match(/^(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)\s*(.+)$/);
-  const end=match?parseTime(match[1]):NaN;
-  if(!Number.isFinite(end))throw Error('第二行請填「即日起至2027/1/31/23:59」這樣的日期與時間。');
-  if(end<=now)throw Error('活動截止時間已過，請更新文案的截止日期。');
-  if(!lines.length||lines.length>10)throw Error('請填寫 1 至 10 種點數紅包。');
-  const prizes=lines.map((line,i)=>{
-    const m=line.normalize('NFKC').match(/^(\d+)\s*點(?:\s*[、,:/]\s*|\s+)(\d+)\s*%$/);
-    if(!m)throw Error('第 '+(i+3)+' 行請用「500點、10%」格式，每行一個獎項。');
-    const amount=Number(m[1]),percent=Number(m[2]);
-    if(amount<1||amount>10000||percent<1||percent>100)throw Error('每包限 1 至 10,000 點，比例限 1 至 100 的整數百分比。');
-    return {kind:'credit',amount,percent};
-  });
-  if(new Set(prizes.map(p=>p.amount)).size!==prizes.length)throw Error('相同點數請合併成一行。');
-  const sum=prizes.reduce((s,p)=>s+p.percent,0);
-  if(sum!==100)throw Error('目前比例合計 '+sum+'%，請調整為 100%。');
-  const gcd=(a,b)=>b?gcd(b,a%b):a;
-  const step=100/prizes.reduce((d,p)=>gcd(d,p.percent),100);
-  const ends=formatTime(end);
-  return {title,starts:formatTime(now),ends,expires:ends,winChancePercent:100,drawsPerMember:1,prizes,step};
+  const raw=localRatios(value);
+  if(!raw)return null;
+  if(shop&&raw.prizes.some(p=>p.amount))throw Error('點數紅包限總管建立全站活動，店家只能提報商品或優惠券。');
+  if(raw.ends&&!Number.isFinite(parseTime(raw.ends)))throw Error('請確認截止日期與時間。');
+  if(raw.ends&&parseTime(raw.ends)<=now)throw Error('活動截止時間已過，請更新文案的截止日期。');
+  if(raw.drawsPerMember!=null&&(raw.drawsPerMember<1||raw.drawsPerMember>9))throw Error('每人可抽 1 至 9 次。');
+  return importFields(raw,shop,now);
 }
 
 export function pointPool(draft,total){

@@ -35,6 +35,40 @@ export function draftFields(raw,shop){
   return draft;
 }
 
+// Only real prizes go into inventory. The engine rolls the win chance separately.
+export function importFields(raw,shop,now){
+  if(!Array.isArray(raw?.prizes)||raw.overflow)return draftFields(raw,shop);
+  const prizes=[],misses=[];
+  if(raw.missPercent!=null)misses.push(raw.missPercent);
+  for(const p of raw.prizes){
+    if(p?.kind==='credit'&&p.amount===0){
+      if(p.percent==null)throw Error('0 點代表銘謝惠顧，請確認未中獎機率。');
+      misses.push(p.percent);
+    }else prizes.push(p);
+  }
+  if(misses.some(x=>!Number.isInteger(x)||x<0||x>100))throw Error('請確認銘謝惠顧的百分比。');
+  const miss=misses.reduce((n,x)=>n+x,0);
+  if(miss>=100)throw Error('活動至少要有 1% 的中獎機會。');
+  if(misses.length&&raw.winChancePercent!=null&&raw.winChancePercent!==100-miss)
+    throw Error('中獎率與銘謝惠顧合計應為 100%。');
+  const draft=draftFields({...raw,prizes,starts:raw.startsNow?formatTime(now):raw.starts,
+    winChancePercent:misses.length?100-miss:raw.winChancePercent},shop);
+  if(!prizes.some(p=>p.percent!=null))return draft;
+  if(prizes.some(p=>p.kind!=='credit'||p.quantity!=null))
+    throw Error('商品、優惠券或已指定份數的獎品，請核對各獎項份數與整體中獎率。');
+  if(prizes.some(p=>!Number.isInteger(p.amount)||p.amount<1||p.amount>10000||
+    !Number.isInteger(p.percent)||p.percent<1||p.percent>100))
+    throw Error('每個中獎紅包限 1 至 10,000 點，機率須為整數百分比。');
+  const sum=prizes.reduce((s,p)=>s+p.percent,0);
+  const chance=draft.winChancePercent??100;
+  if(sum!==chance)throw Error('獎項比例合計 '+sum+'%，與中獎率 '+chance+'% 不符，請確認銘謝惠顧比例。');
+  if(new Set(prizes.map(p=>p.amount)).size!==prizes.length)throw Error('相同點數請合併比例。');
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  return {...draft,expires:draft.expires||draft.ends,winChancePercent:chance,drawsPerMember:draft.drawsPerMember??1,
+    prizes:prizes.map(({amount,percent})=>({kind:'credit',amount,percent})),
+    step:100/prizes.reduce((d,p)=>gcd(d,p.percent),100)};
+}
+
 export const columns=['活動名稱','開始','截止','兌換期限','中獎率 (%)','每人抽幾次','獎品類型','獎品名稱及使用條件','份數','每份購物金'];
 const aliases=[
   ['活動名稱','活動標題'],['開始','開始時間','活動開始','活動開始時間'],['截止','截止時間','活動截止','結束時間','活動結束時間'],

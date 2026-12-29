@@ -97,6 +97,13 @@ async function check(browser,width,backend){
   await box.getByText('100 包',{exact:true}).click();
   await box.getByText('共 100 包，購物金上限 23,000 點').waitFor();
   assert.equal(calls.length,4);
+  await copy.fill('好友點數紅包\n即日起至2027/1/31/23:59\n500點、5%\n300點、15%\n200點、10%\n100點、40%\n0點、30%');
+  await btn.click();
+  await box.getByText('中獎率 70% · 銘謝惠顧 30%',{exact:true}).waitFor();
+  await box.getByText('100 抽',{exact:true}).click();
+  await box.getByText('共 70 包，購物金上限 13,000 點').waitFor();
+  assert.equal(await box.getByLabel('中獎率 (%)').isEditable(),false);
+  assert.equal(calls.length,4);
   await box.getByText('送出待審核').click();
   await box.getByText('已送出，待總管核准。').waitFor();
   assert.equal(calls.length,5);
@@ -104,11 +111,11 @@ async function check(browser,width,backend){
   assert.equal(query,'');
   assert.equal(body.action,'create');
   assert.equal(body.scope,'platform');
-  assert.equal(body.winChancePercent,100);
+  assert.equal(body.winChancePercent,70);
   assert.equal(body.drawsPerMember,1);
   assert.equal(body.ends,Date.parse('2027-01-31T23:59:00+08:00'));
   assert.equal(body.ends,body.expires);
-  assert.deepEqual(body.prizes,[500,300,200,100].map((amount,i)=>({kind:'credit',amount,quantity:[10,40,10,40][i]})));
+  assert.deepEqual(body.prizes,[500,300,200,100].map((amount,i)=>({kind:'credit',amount,quantity:[5,15,10,40][i]})));
   assert.deepEqual(errors,[]);await p.close();
   console.log(width,'progress, cooldown, retry, retained input and draft passed');
 }
