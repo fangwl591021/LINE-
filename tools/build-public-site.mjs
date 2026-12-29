@@ -7,7 +7,7 @@ const files=[];
 async function walk(dir){for(const e of await readdir(path.join(root,dir),{withFileTypes:true})){
  if(e.isSymbolicLink())throw Error('Unexpected symlink');
  const p=path.posix.join(dir,e.name);
- if(e.isDirectory())await walk(p);else if(extensions.has(path.extname(p)))files.push(p);
+ if(e.isDirectory())await walk(p);else if(extensions.has(path.extname(p))||/^js\/vendor\/postal-ocr\/(?:eng\.traineddata\.gz|tesseract-core-lstm\.wasm|LICENSE|NOTICE)$/.test(p))files.push(p);
 }}
 for(const dir of ['assets','css','js','data'])await walk(dir);
 for(const e of await readdir(root,{withFileTypes:true}))if(e.isFile()&&(e.name.endsWith('.html')||['sw.js','manifest.webmanifest'].includes(e.name)))files.push(e.name);
