@@ -10,7 +10,7 @@ export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onM
   const doc=container.ownerDocument;
   if(!doc.getElementById(stylesheetId)){
     const link=doc.createElement('link');link.id=stylesheetId;link.rel='stylesheet';
-    link.href=new URL('../../css/store-admin.css?v=4',import.meta.url).href;doc.head.append(link);
+    link.href=new URL('../../css/store-admin.css?v=5',import.meta.url).href;doc.head.append(link);
   }
   const make=(tag,className,text)=>{
     const node=doc.createElement(tag);if(className)node.className=className;
@@ -22,7 +22,15 @@ export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onM
   const panel=make('section','store-admin');panel.setAttribute('aria-label','管理員店家列表');
   const active=()=>isCurrent()&&container.contains(panel);
   const toolbar=make('div','store-admin-toolbar'),back=button('返回商城管理','back'),refresh=button('重新整理','refresh');
-  toolbar.append(back,refresh);
+  const picks=button('首頁優選商品','home-picks');
+  picks.addEventListener('click',async()=>{
+    if(!active())return;
+    try{
+      const {openShopPicks}=await import('./shop-picks-admin.js?v=1');
+      if(active())openShopPicks(panel,api,active);
+    }catch{if(active())status.textContent='無法開啟優選商品，請重新整理。';}
+  });
+  toolbar.append(back,refresh,picks);
   if(onReviewDrafts){
     const drafts=button('全站商品草稿','drafts');
     drafts.addEventListener('click',()=>{if(active())void navigate(onReviewDrafts);});toolbar.append(drafts);

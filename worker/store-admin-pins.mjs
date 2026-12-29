@@ -12,7 +12,7 @@ const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':
 const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
 const fail=(code,message,status=400)=>{throw new DirectoryError(code,message,status);};
 async function rows(db,query,args=[]){const result=await db.prepare(query).bind(...args).all();if(result.success===false||!Array.isArray(result.results))throw Error('Pin read unavailable');return result.results;}
-function authority(actor,proof,uid){
+export function authority(actor,proof,uid){
   const exact=exactHardAdminWriteGate(proof,uid,actor);
   if(exact)return {sql:`EXISTS(SELECT 1 FROM users a WHERE ${ACTOR.map(key=>'a.'+key+' IS ?').join(' AND ')}) AND ${exact.sql}`,args:[...ACTOR.map(key=>actor[key]??null),...exact.args]};
   const markers=proof.ids.map(()=>'?').join(','),userMatch=IDS.map(key=>`a.${key} IN (${markers})`).join(' OR ');
