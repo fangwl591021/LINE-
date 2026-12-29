@@ -35,7 +35,7 @@ async function check(browser,width,backend){
     if(calls.length===3)return r.fulfill({status:422,json:{success:false,error:'找不到可帶入的活動或獎品。'}});
     return r.fulfill({json:{success:true,draft:{title:'新年抽紅包',prizes:[500,300,200].map(amount=>({kind:'credit',amount,quantity:null}))}}});
   });
-  await p.clock.install();
+  await p.clock.install({time:new Date('2026-12-29T23:06:00+08:00')});
   await p.addInitScript(()=>{window.liff={isLoggedIn:()=>true,getAccessToken:()=>'test'};});
   await p.goto('https://preview.test/');
   // In production initAdmin unhides the shortcut after authenticating a manager.
@@ -81,6 +81,34 @@ async function check(browser,width,backend){
     assert.equal(path,'?import=1');
     assert.deepEqual(payload,{scope:'platform',rows:[[sample]]});
   }
+  const ratioCopy='好友點數紅包\n即日起至2027/1/31/23:59\n500點、10%\n300點、40%\n200點、10%\n100點、40%';
+  // Local recognition must work even while the previous AI attempt is cooling down.
+  await copy.fill(ratioCopy);
+  assert.equal(await btn.innerText(),'直接帶入表單');
+  await btn.click();
+  const total=box.getByLabel('紅包總數（包）');
+  await total.waitFor();
+  assert.equal(await title.inputValue(),'好友點數紅包');
+  assert.equal(await box.getByLabel('截止',{exact:true}).inputValue(),'2027/01/31/23:59');
+  assert.equal(await total.inputValue(),'');
+  assert(await box.locator('form .pp-wide').first().isHidden());
+  await total.fill('13');
+  assert.equal(await total.evaluate(n=>n.checkValidity()),false);
+  await box.getByText('100 包',{exact:true}).click();
+  await box.getByText('共 100 包，購物金上限 23,000 點').waitFor();
+  assert.equal(calls.length,4);
+  await box.getByText('送出待審核').click();
+  await box.getByText('已送出，待總管核准。').waitFor();
+  assert.equal(calls.length,5);
+  const [query,body]=calls[4];
+  assert.equal(query,'');
+  assert.equal(body.action,'create');
+  assert.equal(body.scope,'platform');
+  assert.equal(body.winChancePercent,100);
+  assert.equal(body.drawsPerMember,1);
+  assert.equal(body.ends,Date.parse('2027-01-31T23:59:00+08:00'));
+  assert.equal(body.ends,body.expires);
+  assert.deepEqual(body.prizes,[500,300,200,100].map((amount,i)=>({kind:'credit',amount,quantity:[10,40,10,40][i]})));
   assert.deepEqual(errors,[]);await p.close();
   console.log(width,'progress, cooldown, retry, retained input and draft passed');
 }

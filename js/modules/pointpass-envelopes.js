@@ -222,16 +222,16 @@
     }
     function editor(shop){
       void run(async()=>{
-        const lib=await import('./envelope-import.mjs?v=2');
+        const lib=await import('./envelope-import.mjs?v=3');
         if(valid())renderEditor(shop,lib);
       },'準備表單…');
     }
-    function renderEditor(shop,{formatTime,parseTime,readFile,template,textRows}){
+    function renderEditor(shop,{formatTime,parseTime,readFile,template,textRows,isPointRatioCopy,pointRatioDraft,pointPool}){
       reset();const f=el(page,'form');
       el(f,'h3',shop?'提報活動 · '+data.shop.name:'建立全站活動');
       const quick=el(f,'section',null,'pp-import');
       el(quick,'strong','AI 快速帶入');
-      el(quick,'small','圖片和送出的文案會交給 AI 辨識。Excel 只讀第一張工作表，範例格式在本機處理，其他格式會先詢問。');
+      el(quick,'small','點數比例文案和範例 Excel 直接帶入。圖片與其他文案送 AI 辨識。Excel 只讀第一張工作表，其他格式會先詢問。');
       const actions=el(quick,'div',null,'pp-row');
       const file=el(quick,'input');
       file.type='file';file.hidden=true;
@@ -243,7 +243,8 @@
       copy.rows=4;copy.placeholder='直接輸入或貼上 AI 生成的活動文案，包含活動名稱、時間、中獎率、每人次數和獎品份數。';
       const footer=el(quick,'div',null,'pp-copy-actions');
       const counter=el(footer,'small');
-      const fill=button(footer,'AI 帶入表單',()=>importDraft(recognize=>recognize({rows:textRows(copy.value)})),'pp-primary');
+      const fill=button(footer,'AI 帶入表單',()=>importDraft(recognize=>
+        pointRatioDraft(copy.value,shop)??recognize({rows:textRows(copy.value)})),'pp-primary');
       const meter=el(quick,'div',null,'pp-progress');
       meter.setAttribute('role','progressbar');
       meter.hidden=true;meter.setAttribute('aria-label','正在帶入活動資料');
@@ -253,9 +254,10 @@
       function syncButton(){
         clearTimeout(countdown);
         if(!f.isConnected||!valid())return;
-        const wait=remaining(),length=copy.value.trim().length;
+        const local=isPointRatioCopy(copy.value);
+        const wait=local?0:remaining(),length=copy.value.trim().length;
         fill.disabled=importing||wait>0||!length||length>8000;
-        fill.textContent=importing?'帶入中…':wait?'請等 '+wait+' 秒':'AI 帶入表單';
+        fill.textContent=importing?'帶入中…':wait?'請等 '+wait+' 秒':local?'直接帶入表單':'AI 帶入表單';
         if(wait&&!importing)countdown=setTimeout(syncButton,500);
       }
       copy.oninput=()=>{
@@ -275,6 +277,38 @@
         return input;
       }
       const title=field(f,'活動名稱','text','');
+      const ratios=el(f,'section',null,'pp-import');
+      ratios.hidden=true;
+      let readPool;
+      function renderRatios(draft){
+        ratios.hidden=false;
+        el(ratios,'strong','點數紅包分配');
+        const total=field(ratios,'紅包總數（包）','number','',10000);
+        total.min=total.step=draft.step;
+        total.inputMode='numeric';
+        total.placeholder='請輸入 '+draft.step+' 的倍數，最多 10,000 包';
+        const options=el(ratios,'div',null,'pp-row');
+        for(const n of [draft.step,100,1000].filter((v,i,a)=>a.indexOf(v)===i)){
+          button(options,n+' 包',()=>{total.value=n;refresh();});
+        }
+        const summary=el(ratios,'div');
+        summary.setAttribute('aria-live','polite');
+        function refresh(){
+          const pool=pointPool(draft,total.valueAsNumber);
+          const hint='請填 1 至 10,000 之間、可被 '+draft.step+' 整除的總包數。';
+          total.setCustomValidity(!pool&&total.value?hint:'');
+          summary.replaceChildren();
+          draft.prizes.forEach((p,i)=>el(summary,'p',p.amount+' 點　'+p.percent+'%'+(pool?'　→　'+pool[i].quantity+' 包':'')));
+          if(pool){
+            const budget=pool.reduce((s,p)=>s+p.amount*p.quantity,0);
+            el(summary,'strong','共 '+total.value+' 包，購物金上限 '+budget.toLocaleString('zh-TW')+' 點');
+          }else el(summary,'small',total.value?hint:'選擇總包數後，會自動計算各獎項份數與總點數。');
+          return pool;
+        }
+        total.oninput=refresh;
+        refresh();
+        readPool=refresh;
+      }
       function dateField(label,days){
         const input=field(f,label,'text',formatTime(Date.now()+days*86400000));
         input.placeholder='2026/12/29/14:00';input.autocomplete='off';
@@ -313,7 +347,7 @@
       }
       let dirty=false;
       f.oninput=e=>{if(e.target!==file&&e.target!==copy)dirty=true;};
-      add();button(f,'＋ 增加獎品',()=>{dirty=true;add();},'pp-wide');
+      add();const more=button(f,'＋ 增加獎品',()=>{dirty=true;add();},'pp-wide');
       file.onchange=()=>{
         const selected=file.files[0];file.value='';
         if(selected)importDraft((recognize,active)=>readFile(selected,shop,recognize,active));
@@ -358,13 +392,16 @@
             input.setCustomValidity('');input.value=value??'';
           }
           list.replaceChildren();
-          if(draft.prizes.length)draft.prizes.forEach(add);
+          ratios.replaceChildren();ratios.hidden=true;readPool=null;
+          more.style.display=draft.step?'none':'';
+          if(draft.step)renderRatios(draft);
+          else if(draft.prizes.length)draft.prizes.forEach(add);
           else add({});
           dirty=true;f.classList.add('pp-imported');
           const missing=f.querySelector('input:invalid,select:invalid');
           const first=missing?.closest('label')?.firstChild?.textContent||'獎品類型';
           feedback.className='pp-note pp-success';
-          feedback.textContent=status.textContent='已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
+          feedback.textContent=status.textContent=draft.step?'已帶入點數比例。請選總包數，預設每人 1 次、中獎率 100%。':'已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
           title.parentNode.scrollIntoView({block:'start'});
         },'讀取資料中…',error=>{
           let reason=error.name==='Error'?error.message:'連線中斷，請檢查網路後再試。';
@@ -399,9 +436,11 @@
           return;
         }
         void run(async()=>{
+          const prizes=readPool?readPool():Array.from(list.children,p=>p.value());
+          if(!prizes)throw Error('請確認紅包總數符合分配比例。');
           await api({action:'create',id,scope:shop?'shop':'platform',title:title.value,starts:time(start),ends:time(end),
             expires:time(expiry),winChancePercent:Number(chance.value),drawsPerMember:Number(attempts.value),
-            prizes:Array.from(list.children,p=>p.value())});
+            prizes});
           await load('manage');status.textContent='已送出，待總管核准。';
         });
       };
