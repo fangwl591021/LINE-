@@ -32,10 +32,11 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   host.innerHTML='<button type="button" data-do="manage">返回商城管理</button><section class="commerce-panel"><p role="status">載入線上商城…</p></section>';
   if(vendorView)host.querySelector('button').remove();
   if(mode!=='merchant'){host.querySelector('button').dataset.do='list';host.querySelector('button').textContent='返回店家列表';}
-  const panel=host.querySelector('.commerce-panel');let busy=false,epoch=0,config,quoted,input,orders=[],page=0,sameRecipient=true,savedBuyerProfile=null,pointsEnabled=false,placedView=false,managedShops=[],selectedShop='';
+  const panel=host.querySelector('.commerce-panel');let busy=false,epoch=0,config,quoted,input,orders=[],page=0,sameRecipient=true,savedBuyerProfile=null,pointsEnabled=false,placedView=false,selectedShop='';
   let shopline,cardMethods=['REMITTANCE'],orderSearch='',orderStatus='';
-  const vendorTabs=()=>`<header class="commerce-vendor-header"><h2>廠商專區</h2><p>${esc(shopline?.shop_name||'')}</p><nav class="shop-row commerce-vendor-tabs" aria-label="廠商專區">${[['orders','訂單維護'],['transactions','交易紀錄'],['payment','個別金流設定']].map(([key,label])=>`<button type="button" data-commerce="vendor-${key}" aria-pressed="${vendorView===key}">${label}</button>`).join('')}${openVenueQr?'<button type="button" data-commerce="venue-qr" aria-haspopup="dialog">到店收銀 QR</button>':''}<button type="button" data-commerce="envelope-offers">紅包獎項專區</button><button type="button" data-commerce="envelope-winners">紅包中獎名單</button></nav></header>`;
-  function paint(html){if(current())panel.innerHTML=`${vendorView?vendorTabs():''}${mode==='merchant'&&managedShops.length>1?`<label>管理店家<select data-commerce-shop>${managedShops.map(s=>`<option value="${esc(s.id)}" ${s.id===selectedShop?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`:''}${vendorView?'':`<p class="shop-notice">各店自行收款。${pointsEnabled?'購物金依商品上限折抵，運費不折抵；':'本次未開放線上點數折抵；'}應付金額依所選方式直接付給店家。</p>`}<p class="commerce-error" role="alert"></p>${html}`;}
+  const prizeButtons='<button type="button" data-commerce="envelope-offers">紅包獎項專區</button><button type="button" data-commerce="envelope-winners">紅包中獎名單</button>';
+  const vendorTabs=()=>`<header class="commerce-vendor-header"><h2>廠商專區</h2><p>${esc(shopline?.shop_name||'')}</p><nav class="shop-row commerce-vendor-tabs" aria-label="廠商專區">${[['orders','訂單維護'],['transactions','交易紀錄'],['payment','個別金流設定']].map(([key,label])=>`<button type="button" data-commerce="vendor-${key}" aria-pressed="${vendorView===key}">${label}</button>`).join('')}${openVenueQr?'<button type="button" data-commerce="venue-qr" aria-haspopup="dialog">到店收銀 QR</button>':''}${prizeButtons}</nav></header>`;
+  function paint(html){if(current())panel.innerHTML=`${vendorView?vendorTabs():''}${vendorView?'':`<p class="shop-notice">各店自行收款。${pointsEnabled?'購物金依商品上限折抵，運費不折抵；':'本次未開放線上點數折抵；'}應付金額依所選方式直接付給店家。</p>`}<p class="commerce-error" role="alert"></p>${html}`;}
   function error(e){if(current()){const el=panel.querySelector('.commerce-error');if(el){el.textContent=e.message;el.scrollIntoView({block:'center'});}}}
   const steps=active=>{
     const card=cardMethods.includes('SHOPLINE')||isCard(orders[0]);
@@ -50,11 +51,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     const result=await response.json();if(!current())throw new Error('登入身分或頁面已改變，請重新開啟');
     if(!response.ok||!result.success){const error=new Error(result.error||'線上商城暫時無法使用');error.status=response.status;throw error;}return result;
   }
-  panel.onchange=event=>{
-    if(!event.target.matches('[data-commerce-shop]'))return;
-    const next=event.target.value;if(!managedShops.some(s=>s.id===next))return;
-    selectedShop=next;epoch++;void run(async()=>settingsForm(await api('/settings')));
-  };
+
   async function run(job) {
     if(busy)return;busy=true;const controls=[...panel.querySelectorAll('button,input,select')],disabled=controls.map(c=>c.disabled);controls.forEach(c=>c.disabled=true);
     try{await job();}catch(e){error(e);}finally{busy=false;controls.forEach((c,i)=>c.disabled=disabled[i]);panel.querySelector('[data-commerce-form="quote"]')?.dispatchEvent(new Event('input'));}
@@ -126,7 +123,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
   }
   function settingsForm(result) {
     config=result.settings;
-    paint(`<nav class="shop-row"><button data-commerce="settings">收款／寄送設定</button><button data-commerce="orders">網路訂單</button></nav><h2>本店收款與寄送</h2>${result.release_enabled?'':'<p class="shop-notice">系統尚未開放線上交易。可先儲存設定，不會開始收款。</p>'}<form data-commerce-form="settings" class="shop-box"><label>開放匯款下單<select name="enabled"><option value="false">關閉</option><option value="true" ${config.enabled?'selected':''}>開啟（仍受系統開關限制）</option></select></label>${field('bank_name','銀行名稱',config.bank_name,'text',60)}${field('bank_code','銀行代碼（三碼）',config.bank_code,'text',3)}${field('bank_holder','收款戶名',config.bank_holder,'text',80)}${field('bank_account','本店銀行帳號',config.bank_account,'text',24)}${field('fee','未設定商品的店家運費（每筆元）',config.shipping_fee_cents/100,'number')}${field('free','未設定商品的免運門檻（元；0 不設定）',config.free_shipping_cents/100,'number')}<p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，需由店家確認統一。未設定的商品沿用店家運費與免運門檻。</p><p>支援郵寄地址或手填超商門市。收款資料會保存於新訂單，修改設定不改變舊訂單的收款帳號。</p><button class="primary">儲存本店設定</button></form>`);
+    paint(`<nav class="shop-row"><button data-commerce="settings">收款／寄送設定</button><button data-commerce="orders">網路訂單</button>${['admin','full'].includes(result.cooperation_plan?.id)&&shop?.status==='active'&&!vendorView?prizeButtons:''}</nav><h2>本店收款與寄送</h2>${result.release_enabled?'':'<p class="shop-notice">系統尚未開放線上交易。可先儲存設定，不會開始收款。</p>'}<form data-commerce-form="settings" class="shop-box"><label>開放匯款下單<select name="enabled"><option value="false">關閉</option><option value="true" ${config.enabled?'selected':''}>開啟（仍受系統開關限制）</option></select></label>${field('bank_name','銀行名稱',config.bank_name,'text',60)}${field('bank_code','銀行代碼（三碼）',config.bank_code,'text',3)}${field('bank_holder','收款戶名',config.bank_holder,'text',80)}${field('bank_account','本店銀行帳號',config.bank_account,'text',24)}${field('fee','未設定商品的店家運費（每筆元）',config.shipping_fee_cents/100,'number')}${field('free','未設定商品的免運門檻（元；0 不設定）',config.free_shipping_cents/100,'number')}<p>同一家店每筆訂單計一次運費；若本次選購商品運費設定不一致，需由店家確認統一。未設定的商品沿用店家運費與免運門檻。</p><p>支援郵寄地址或手填超商門市。收款資料會保存於新訂單，修改設定不改變舊訂單的收款帳號。</p><button class="primary">儲存本店設定</button></form>`);
   }
   async function listOrders(next=0) {
     placedView=false;
@@ -243,6 +240,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
     event.stopPropagation();const button=event.target.closest('[data-commerce]');if(!button)return;
     void run(async()=>{
       const command=button.dataset.commerce;
+      if(command==='retry-settings')return loadMerchantSettings();
       if(command==='envelope-offers'){
         if(!window.openVendorEnvelopeOffers)throw Error('請重新開啟廠商專區後再試。');
         window.openVendorEnvelopeOffers(current);return;
@@ -370,6 +368,20 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
       }
     });
   };
+  async function loadMerchantSettings(){
+    paint('<p role="status">驗證線上商城設定…</p>');
+    try{
+      const capability=await api('/capabilities');
+      pointsEnabled=capability.points_enabled===true;
+      // The settings endpoint resolves the store from the verified LINE account.
+      settingsForm(await api('/settings'));
+    }catch(e){
+      if(!current())return;
+      paint('<button type="button" data-commerce="retry-settings">重新載入設定</button>');
+      error(e.status?e:new Error('暫時無法讀取本店設定，請重試。'));
+    }
+  }
+  if(mode==='merchant'&&!vendorView&&!orderId)return loadMerchantSettings();
   paint('<p role="status">驗證線上商城設定…</p>');
   try {
     const capability=await api('/capabilities');pointsEnabled=capability.points_enabled===true;
@@ -386,11 +398,7 @@ export async function mountCommerce(host,{base,mode,shop,products=[],selectedPro
         await listOrders();
       }
     }
-    else if(mode==='merchant'){
-      managedShops=(await api('/shops')).shops||[];
-      selectedShop=managedShops.some(s=>s.id===shop?.id)?shop.id:(managedShops[0]?.id||'');
-      settingsForm(await api('/settings'));
-    }
+
     else if(mode==='orders')await listOrders();
     else if(capability.enabled){
       if(capability.shopline_available&&shop?.id)cardMethods=(await api('/payment-options?shop_id='+encodeURIComponent(shop.id))).payments;
