@@ -60,6 +60,15 @@ body:has(.pp-env[open]) {overflow:hidden}
 .pp-env fieldset {background:#fff8ec}
 .pp-env .pp-import {margin:10px 0;padding:12px 12px 4px;background:#fff5e0;border-radius:12px}
 .pp-env .pp-import strong {color:#922019;font-size:17px}
+.pp-env .pp-progress {overflow:hidden;height:8px;background:#f4d0af;border-radius:99px}
+.pp-env .pp-progress::before {content:"";display:block;height:100%;width:40%;border-radius:inherit;background:linear-gradient(90deg,#ac1918,#f67419)}
+@media(prefers-reduced-motion:no-preference){
+  .pp-env .pp-progress::before {animation:pp-import-sweep 1s ease-in-out infinite alternate}
+}
+@keyframes pp-import-sweep {to{transform:translateX(150%)}}
+.pp-env .pp-note:not(:empty) {border-radius:9px;padding:8px 10px;margin:6px 0 10px;background:#ffebcb;color:#763000;font-size:14px;font-weight:700;scroll-margin-block:10px}
+.pp-env .pp-note.pp-failure {background:#ffe3df;color:#9b1714}
+.pp-env .pp-note.pp-success {background:#e0f5e8;color:#11613f}
 .pp-env .pp-import small {font-size:14px}
 .pp-env .pp-import .pp-row button {flex-basis:126px}
 .pp-env .pp-import textarea {display:block;width:100%;margin-top:4px;padding:9px;border:1px solid #d5b598;border-radius:9px;background:white;color:#321c17;font:16px/1.45 system-ui;resize:vertical}

@@ -33,7 +33,7 @@
     const mobileEntry=home && (navigator.userAgentData?.mobile ||
       /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent) ||
       window.matchMedia('(pointer: coarse) and (max-width: 1024px)').matches);
-    let busy=false,mode=manage?'manage':'draw',data;
+    let busy=false,mode=manage?'manage':'draw',data,nextImportAt=0;
     const valid=()=>box.open && session===token() && (!home||document.body.classList.contains('home-page'));
     const watcher=setInterval(()=>{if(!valid())box.close();},1200);
     box.onclose=()=>{clearInterval(watcher);box.remove();};
@@ -45,16 +45,18 @@
         body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(path==='?import=1'?60000:20000)});
       const result=await res.json();
       if(!valid())throw Error('登入身分已變更');
-      if(!res.ok||!result.success)throw Error(result.error||'無法確認結果，請查看紀錄。');
+      if(!res.ok||!result.success)throw Object.assign(Error(result.error||'無法確認結果，請查看紀錄。'),{status:res.status});
       return result;
     }
-    async function run(fn,msg='處理中…'){
+    async function run(fn,msg='處理中…',onError){
       if(busy||!valid())return;
       busy=true;status.textContent=msg;
       page.inert=tab.inert=true;
       try{await fn();if(status.textContent===msg)status.textContent='';}
       catch(e){
-        if(valid())status.textContent=e.name==='Error'?e.message:'連線中斷，請重新整理並查看紀錄。';
+        if(!valid())return;
+        if(onError)onError(e);
+        else status.textContent=e.name==='Error'?e.message:'連線中斷，請重新整理並查看紀錄。';
       }finally{
         page.inert=tab.inert=busy=false;
       }
@@ -242,9 +244,23 @@
       const footer=el(quick,'div',null,'pp-copy-actions');
       const counter=el(footer,'small');
       const fill=button(footer,'AI 帶入表單',()=>importDraft(recognize=>recognize({rows:textRows(copy.value)})),'pp-primary');
+      const meter=el(quick,'div',null,'pp-progress');
+      meter.setAttribute('role','progressbar');
+      meter.hidden=true;meter.setAttribute('aria-label','正在帶入活動資料');
+      const feedback=el(quick,'div',null,'pp-note');
+      const remaining=()=>Math.max(0,Math.ceil((nextImportAt-Date.now())/1000));
+      let importing=false,countdown;
+      function syncButton(){
+        clearTimeout(countdown);
+        if(!f.isConnected||!valid())return;
+        const wait=remaining(),length=copy.value.trim().length;
+        fill.disabled=importing||wait>0||!length||length>8000;
+        fill.textContent=importing?'帶入中…':wait?'請等 '+wait+' 秒':'AI 帶入表單';
+        if(wait&&!importing)countdown=setTimeout(syncButton,500);
+      }
       copy.oninput=()=>{
         const length=copy.value.trim().length;
-        fill.disabled=!length||length>8000;
+        syncButton();
         counter.textContent=length>8000?'超過 8,000 字，請縮短文案':length.toLocaleString('zh-TW')+' / 8,000 字';
       };
       copy.oninput();
@@ -303,15 +319,40 @@
         if(selected)importDraft((recognize,active)=>readFile(selected,shop,recognize,active));
       };
       function importDraft(read){
+        if(busy||!valid())return;
         if(dirty&&!confirm('匯入會取代目前表單，缺少的欄位將留白。要繼續嗎？'))return;
+        const active=()=>valid()&&f.isConnected;
+        const started=Date.now();
+        let stage='正在讀取資料',sentAt=0;
+        const update=()=>{
+          const seconds=Math.floor((Date.now()-started)/1000);
+          feedback.textContent=stage+'… 已等待 '+seconds+' 秒';
+        };
+        importing=true;
+        syncButton();
+        meter.hidden=false;
+        feedback.className='pp-note';
+        update();
+        feedback.scrollIntoView({block:'nearest'});
+        const timer=setInterval(update,1000);
         void run(async()=>{
-          const active=()=>valid()&&f.isConnected;
           const draft=await read(async payload=>{
             if(!active())return;
-            status.textContent='AI 辨識中…';
-            return (await api({scope:shop?'shop':'platform',...payload},'?import=1')).draft;
+            if(remaining())throw Error('請等倒數結束後再使用 AI 辨識。');
+            stage='AI 正在辨識活動與獎品';
+            status.textContent='AI 辨識中，請稍候。';
+            update();
+            sentAt=Date.now();
+            const result=await api({scope:shop?'shop':'platform',...payload},'?import=1');
+            nextImportAt=sentAt+15000;
+            if(!Array.isArray(result.draft?.prizes))throw Error('未收到完整的活動資料，請稍後再試。');
+            return result.draft;
           },active);
-          if(!draft||!active())return;
+          if(!active())return;
+          if(!draft){
+            feedback.textContent=status.textContent='已取消帶入，原表單未變更。';
+            return;
+          }
           for(const [input,value] of [[title,draft.title],[start,draft.starts],[end,draft.ends],
             [expiry,draft.expires],[chance,draft.winChancePercent],[attempts,draft.drawsPerMember]]){
             input.setCustomValidity('');input.value=value??'';
@@ -319,10 +360,33 @@
           list.replaceChildren();
           if(draft.prizes.length)draft.prizes.forEach(add);
           else add({});
-          dirty=true;f.classList.add('pp-imported');page.scrollTop=0;
+          dirty=true;f.classList.add('pp-imported');
           const missing=f.querySelector('input:invalid,select:invalid');
-          status.textContent='已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填標示欄位，':'')+'核對後再送審。';
-        },'讀取資料中…');
+          const first=missing?.closest('label')?.firstChild?.textContent||'獎品類型';
+          feedback.className='pp-note pp-success';
+          feedback.textContent=status.textContent='已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
+          title.parentNode.scrollIntoView({block:'start'});
+        },'讀取資料中…',error=>{
+          let reason=error.name==='Error'?error.message:'連線中斷，請檢查網路後再試。';
+          if(error.status===429){
+            nextImportAt=Date.now()+15000;
+            reason='辨識次數受限，請等倒數結束再試。若今日已用滿 60 次，請明天再試或手動填寫。';
+          }else if(error.name==='TimeoutError'||error.name==='AbortError'){
+            reason='辨識逾時，請稍後再試或手動填寫。';
+          }else if(error.name==='SyntaxError'){
+            reason='伺服器回應異常，請稍後再試。';
+          }
+          if(sentAt&&[422,502].includes(error.status))nextImportAt=sentAt+15000;
+          feedback.className='pp-note pp-failure';
+          feedback.textContent='帶入失敗。'+reason;
+          status.textContent='未帶入資料，已保留原文和表單。';
+          feedback.scrollIntoView({block:'nearest'});
+        }).finally(()=>{
+          clearInterval(timer);
+          importing=false;
+          meter.hidden=true;
+          if(active())syncButton();
+        });
       }
       const id=crypto.randomUUID();
       el(f,'button','送出待審核','pp-main').type='submit';
