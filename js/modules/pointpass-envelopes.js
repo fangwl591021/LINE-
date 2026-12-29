@@ -30,6 +30,9 @@
     const tab=box.querySelector('nav'),page=box.querySelector('.pp-page'),status=box.querySelector('.pp-status');
     box.querySelector('header button').onclick=()=>box.close();
     const session=token();
+    const mobileEntry=home && (navigator.userAgentData?.mobile ||
+      /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent) ||
+      window.matchMedia('(pointer: coarse) and (max-width: 1024px)').matches);
     let busy=false,mode=manage?'manage':'draw',data;
     const valid=()=>box.open && session===token() && (!home||document.body.classList.contains('home-page'));
     const watcher=setInterval(()=>{if(!valid())box.close();},1200);
@@ -62,6 +65,7 @@
       const tabs=[['draw','抽紅包'],['records','我的紀錄']];
       if(data.admin){
         if(manage)tabs.push(['manage','總管管理']);
+        else if(mobileEntry)tabs.push(['manage','管理核准']);
       }else if(data.shop)tabs.push(['manage','店家管理']);
       for(const [key,text] of tabs){
         const b=button(tab,text,()=>go(key));
@@ -157,7 +161,7 @@
       const now=Date.now();
       const reviewable=g=>g.state==='pending'&&g.ends>now;
       let queue;
-      if(manage&&data.admin){
+      if(data.admin&&(manage||mobileEntry)){
         const count=data.campaigns.filter(reviewable).length;
         queue=el(page,'section');
         queue.setAttribute('aria-label','抽紅包核准區');
