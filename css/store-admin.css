@@ -1,3 +1,17 @@
+.store-admin .shop-picks-admin {margin:auto;width:min(94vw,620px);max-width:96vw;height:85vh;height:85dvh;max-height:94vh;box-sizing:border-box;border:none;border-radius:16px;padding:14px;background:#fff;color:#173e59;font-size:15px}
+.shop-picks-admin::backdrop {background:#082c3b99}
+.shop-picks-admin[open] {display:flex;flex-direction:column;gap:8px}
+.shop-picks-admin :is(header,footer,form) {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.shop-picks-admin h2 {font-size:18px;font-weight:800;margin:0}
+.shop-picks-admin p {font-size:14px;margin:0;color:#4c6874}
+.shop-picks-admin input[type=search] {min-width:0;flex:1;min-height:44px;padding:8px;border-radius:10px;border:1px solid #bcd1d3}
+.shop-picks-admin [data-results] {flex:1 0 110px;overflow:auto;overscroll-behavior:contain}
+.shop-picks-admin [data-results] label {display:flex;gap:10px;align-items:center;min-height:48px;padding:6px 4px;cursor:pointer;border-bottom:1px solid #e5ecf0}
+.shop-picks-admin [data-results] input {width:21px;height:21px;min-height:21px;flex:none;accent-color:#007b61}
+.shop-picks-admin [data-selected] {display:flex;gap:6px;overflow:auto;flex:none}
+.shop-picks-admin [data-selected] button {background:#ecfaf5;color:#006445;max-width:82%;flex:none;text-overflow:ellipsis;overflow:hidden;display:block}
+.shop-picks-admin footer span {flex:1 0 72px;font-size:14px}
+.store-admin .shop-picks-admin [data-save] {background:#00765a;color:#fff}
 .store-admin{color:#173e59;max-width:1200px;margin:0 auto;padding:0 2px 22px;overflow-wrap:anywhere}
 .store-admin .store-admin-toolbar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 0;background:#fffaf1}
 .store-admin h2.store-admin-heading{font-size:1.4rem;margin:14px 0 5px}

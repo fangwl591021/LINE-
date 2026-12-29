@@ -24,6 +24,7 @@ import { handleStoreAdmin } from './worker/store-admin.mjs';
 import { handleAdminOverviewStats } from './worker/admin-overview-stats.mjs';
 import { handleStoreAdminPins } from './worker/store-admin-pins.mjs';
 import { handleStoreAdminProducts } from './worker/store-admin-products.mjs';
+import { handleHomeShopPicks } from './worker/home-shop-picks.mjs';
 import { handleStoreAdminCatalog } from './worker/store-admin-catalog.mjs';
 import { handlePartnerOnboarding } from './worker/partner-onboarding-ai.mjs';
 import { handleStoreConsumptionJournal } from './worker/store-consumption-journal.mjs';
@@ -597,6 +598,8 @@ export default {
     if (bonusSequenceConfirmResponse) return bonusSequenceConfirmResponse;
     const financeReportResponse = await handleAdminFinanceReport(request, env, storeInviteProfileView);
     if (financeReportResponse) return financeReportResponse;
+    const homePicks = await handleHomeShopPicks(request, env, storeInviteProfileView);
+    if (homePicks) return homePicks;
     const adminCatalogResponse = await handleStoreAdminCatalog(request, env, storeInviteProfileView);
     if (adminCatalogResponse) return adminCatalogResponse;
     const adminProductResponse = await handleStoreAdminProducts(request, env, storeInviteProfileView);
