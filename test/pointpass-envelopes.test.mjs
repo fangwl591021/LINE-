@@ -7,7 +7,8 @@ import {buildCampaign,resolveDraw} from '../shared/red-envelope/engine.mjs';
 import {consumeShopKeywords} from '../worker/store-line-keywords.mjs';
 
 const uid=key=>'U'+key.repeat(32);
-const setup=(t,pointService={})=>{
+import {formatTime,parseTime,readTable,columns,draftFields} from '../js/modules/envelope-fields.mjs';
+const setup=(t,pointService={},ai)=>{
   const db=new DatabaseSync(':memory:');
   t.after(()=>db.close());
   db.exec(`CREATE TABLE users(row_id TEXT,line_id TEXT,legacy_line_id TEXT,point_line_id TEXT,role TEXT,name TEXT,phone TEXT);
@@ -22,11 +23,13 @@ const setup=(t,pointService={})=>{
     first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),
     run:()=>({meta:db.prepare(q).run(...args)})
   })})};
-  const call=async(user,input,expected=200)=>{
+  db.exec(readFileSync('migrations/0041_partner_onboarding_ai_usage.sql','utf8'));
+  const call=async(user,input,expected=200,path='')=>{
     const post=typeof input==='object';
-    const req=new Request('https://example.test/v1/red-envelope'+(post?'':input||''),{
+    const req=new Request('https://example.test/v1/red-envelope'+(post?path:input||''),{
       method:post?'POST':'GET',headers:user?{Authorization:'Bearer '+user}:{},body:post?JSON.stringify(input):undefined});
-    const res=await handleEnvelopes(req,{ACTMASTER_DB},r=>r,pointService,async()=>Response.json({userId:uid(user)}));
+    const res=await handleEnvelopes(req,{ACTMASTER_DB,OPENAI_API_KEY:ai?'fixture':''},r=>r,pointService,
+      async(url,opts)=>url==='https://api.openai.com/v1/responses'?ai(JSON.parse(opts.body)):Response.json({userId:uid(user)}));
     const data=await res.json();
     assert.equal(res.status,expected,JSON.stringify(data).slice(0,120));
     return data;
@@ -132,4 +135,53 @@ test('only private OA keyword opens LIFF, preserving unrelated events without dr
   const replies=[];
   assert.deepEqual(await consumeShopKeywords([event,group,event,other],{},m=>replies.push(m)),[group,other]);
   assert.equal(replies.length,1);assert.match(JSON.stringify(replies),/liff.line.me.*redEnvelope=1/);
+});
+
+test('Taipei keyboard dates round trip and reject invalid calendar times',()=>{
+  for(const s of ['2026/12/29/14:00','202612291400','2026-12-29T14:00','2026年12月29日 14:00']){
+    assert.equal(parseTime(s),Date.UTC(2026,11,29,6));
+    assert.equal(formatTime(parseTime(s)),'2026/12/29/14:00');
+  }
+  for(const s of ['2027/2/29/14:00','2026/12/29/24:00','20261229','202612291460'])assert(Number.isNaN(parseTime(s)));
+  assert.equal(formatTime(parseTime('2028/02/29/00:00')),'2028/02/29/00:00');
+});
+
+test('local Excel draft has no guessed amounts, dates or mixed campaigns',()=>{
+  const first=['迎新','202612291400','','','80%','1','優惠券','滿百折十','5',''];
+  const rows=[columns,first,['','','','','','','購物金','','3','1,000']];
+  const raw=readTable(rows),draft=draftFields(raw,false);
+  assert.equal(draft.starts,'2026/12/29/14:00');assert.equal(draft.ends,'');assert.equal(draft.winChancePercent,80);
+  assert.deepEqual(draft.prizes[1],{kind:'credit',amount:1000,name:'',quantity:3});
+  assert.throws(()=>draftFields(raw,true),/店家/);
+  assert.equal(readTable([['非標準表格']]),null);
+  assert.throws(()=>readTable([...rows,['另一場']]),/不一致/);
+  assert.throws(()=>draftFields({...raw,prizes:Array(11).fill({})},false),/10/);
+  assert.equal(draftFields({...raw,prizes:[{kind:'credit',amount:'1,0',quantity:'10%'}]},false).prizes[0].amount,null);
+});
+
+test('AI import authorizes scope, isolates quota and only returns allowlisted draft fields',async t=>{
+  const calls=[];
+  const {db,call}=setup(t,{},body=>{
+    calls.push(body);
+    const draft={title:'新春',starts:'202612291400',action:'state',state:'active',prizes:[{kind:'credit',amount:50,quantity:8}]};
+    return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(draft)}]}]});
+  });
+  const ask=(user,p,status=200)=>call(user,p,status,'?import=1');
+  const p={scope:'platform',image:'data:image/jpeg;base64,/9j/4A=='};
+  await ask('b',p,403);await ask('c',p,403);await ask('a',{...p,image:'bad'},400);
+  await ask('a',{scope:'platform',rows:[['x'.repeat(501)]]},400);
+  assert.equal(calls.length,0);
+  const result=await ask('a',p);
+  assert.equal(result.draft.prizes[0].amount,50);assert(!('state' in result.draft));
+  assert.equal(calls[0].store,false);assert.equal(calls[0].input[0].content[0].type,'input_image');
+  await ask('a',p,429);
+  await ask('c',{scope:'shop',rows:[['活動','獎品']]},422);
+  assert.equal(calls[1].input[0].content[0].type,'input_text');assert.equal(calls.length,2);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM pp_envelope_campaigns').get().n,0);
+});
+test('AI errors never forward provider data or retry',async t=>{
+  let count=0;
+  const {call}=setup(t,{},()=>{count++;return new Response('private provider message',{status:500});});
+  const bad=await call('c',{scope:'shop',rows:[['活動']]},502,'?import=1');
+  assert(!bad.error.includes('private'));assert.equal(count,1);
 });

@@ -2,6 +2,7 @@ import {buildCampaign,resolveDraw,requireRule,RuleError} from '../shared/red-env
 import {authenticatedUid,resolveStoreAdminActor,DirectoryError} from './store-admin.mjs';
 import {authority} from './store-admin-pins.mjs';
 import {readJson,ShopError} from './store-shop.mjs';
+import {importEnvelope} from './envelope-import.mjs';
 import {resolveMemberIdentity} from './member-chat.mjs';
 import {vendorRoleSql} from '../js/modules/store-cooperation-plans.mjs';
 
@@ -179,6 +180,7 @@ export async function handleEnvelopes(request,env,profileMapper,points,fetcher=f
       return await overview(c,url.searchParams.get('manage')==='1',before);
     }
     if(request.method!=='POST')denied('不支援此操作',405);
+    if(url.searchParams.get('import')==='1')return json(await importEnvelope(c,request,fetcher));
     const p=await readJson(request,12000);
     requireRule(typeof p.id==='string'&&p.id.length<=80||p.action==='check');
     switch(p.action){
