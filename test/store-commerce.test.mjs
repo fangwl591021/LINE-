@@ -129,6 +129,47 @@ function fixture(t) {
 const config=(extra={})=>({version:0,enabled:true,bank_name:'測試銀行',bank_code:'004',bank_holder:'測試店',bank_account:'123456789012',shipping_fee_cents:6000,free_shipping_cents:1000000,...extra});
 const cart=(extra={})=>({shipping_rule_version:2,shop_id:'shop-a',items:[{id:'p-a',quantity:1}],payment_method:'REMITTANCE',points_used:0,buyer:{name:'購買小陳',phone:'0912345678',email:''},customer:{postal_code:'100',city:'台北市',district:'中正區',name:'收件小林',phone:'0912345678',carrier:'POST',address:'100 台北市測試路1號',store_info:'',note:''},...extra});
 
+test('merchant entry reads its own settings without a shop list and offers a read-only retry',async t=>{
+  const {mountCommerce}=await import('../js/modules/store-commerce.js');
+  const f=fixture(t);await f.setup();
+  const panel={innerHTML:'',querySelectorAll:()=>[],querySelector:s=>s==='.commerce-error'?{scrollIntoView(){}}:null};
+  const host={isConnected:true,querySelector:()=>panel};
+  const calls=[];
+  let actor='b',unavailable=false;
+  const substitute=(key,value)=>{
+    const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+    t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+    globalThis[key]=value;
+  };
+  substitute('window',{liff:{isLoggedIn:()=>true,getAccessToken:()=>actor}});
+  substitute('document',{getElementById:()=>true});
+  substitute('fetch',async(url,options)=>{
+    const path=new URL(url).pathname.slice('/v1/store-commerce'.length);
+    calls.push([options.method,path]);
+    if(unavailable&&path==='/settings')return Response.json({error:'暫時無法使用'},{status:503});
+    const data=await f.call(path,null,actor);
+    return Response.json(data,{status:data.status});
+  });
+  const open=()=>mountCommerce(host,{base:'https://example.test',mode:'merchant',shop:{status:'active'},isCurrent:()=>true});
+  await open();
+  assert.deepEqual(calls,[['GET','/capabilities'],['GET','/settings']]);
+  assert.match(panel.innerHTML,/本店收款與寄送/);
+  assert.match(panel.innerHTML,/紅包獎項專區/);
+  actor='a';unavailable=true;await open();
+  assert.doesNotMatch(panel.innerHTML,/驗證線上商城設定|bank_account/);
+  assert.match(panel.innerHTML,/重新載入設定/);
+  unavailable=false;
+  await panel.onclick({stopPropagation(){},target:{closest:()=>({dataset:{commerce:'retry-settings'}})}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.innerHTML,/本店收款與寄送/);
+  assert.match(panel.innerHTML,/紅包獎項專區/);
+  f.sql.prepare("UPDATE users SET role='redeem' WHERE line_id=?").run(A);
+  await open();
+  assert.match(panel.innerHTML,/本店收款與寄送/);
+  assert.doesNotMatch(panel.innerHTML,/紅包獎項專區/);
+  assert.ok(calls.every(([method])=>method==='GET'));
+});
+
 const orderEmailPath='/order-email/settings';
 function installSaleEmail(f) {
   for(const file of ['0103_store_shopline.sql','0105_store_order_sale_email.sql']){
