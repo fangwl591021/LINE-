@@ -160,6 +160,24 @@ test('local Excel draft has no guessed amounts, dates or mixed campaigns',()=>{
   assert.equal(draftFields({...raw,prizes:[{kind:'credit',amount:'1,0',quantity:'10%'}]},false).prizes[0].amount,null);
 });
 
+test('AI understands unsorted odds as a draft, without granting a shop permission to issue credits',async t=>{
+  const text='好友來玩，每位兩次，即日開始，十人中三人槓龜，其他有一百點';
+  const {call,db}=setup(t,{},body=>{
+    assert.match(body.instructions,/銘謝惠顧/);
+    assert(body.text.format.schema.properties.prizes.items.properties.percent);
+    const result={title:'好友來玩',startsNow:true,missPercent:30,drawsPerMember:2,
+      prizes:[{kind:'credit',amount:100,quantity:null,percent:70}]};
+    return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]});
+  });
+  const {draft}=await call('a',{scope:'platform',rows:textRows(text)},200,'?import=1');
+  assert.equal(draft.winChancePercent,70);
+  assert.equal(draft.step,10);
+  assert.equal(draft.drawsPerMember,2);
+  assert(Number.isFinite(parseTime(draft.starts)));
+  await call('c',{scope:'shop',rows:textRows(text)},422,'?import=1');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM pp_envelope_campaigns').get().n,0);
+});
+
 test('AI import authorizes scope, isolates quota and only returns allowlisted draft fields',async t=>{
   const calls=[];
   const {db,call}=setup(t,{},body=>{

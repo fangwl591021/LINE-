@@ -111,7 +111,7 @@
     function receipt(card,r){
       el(card,'small',r.store_name+' · '+date(r.drawn));
       el(card,'h3',r.title+' · 第 '+r.position+' 包');
-      el(card,'strong',r.prize?r.prize.name:'這次沒有中獎','pp-prize');
+      el(card,'strong',r.prize?r.prize.name:'銘謝惠顧','pp-prize');
       if(r.award_state==='pending'){
         el(card,'p','購物金待確認，請勿重複請領。');
         verify(card,r.id,'records');
@@ -222,7 +222,7 @@
     }
     function editor(shop){
       void run(async()=>{
-        const lib=await import('./envelope-import.mjs?v=3');
+        const lib=await import('./envelope-import.mjs?v=4');
         if(valid())renderEditor(shop,lib);
       },'準備表單…');
     }
@@ -231,7 +231,7 @@
       el(f,'h3',shop?'提報活動 · '+data.shop.name:'建立全站活動');
       const quick=el(f,'section',null,'pp-import');
       el(quick,'strong','AI 快速帶入');
-      el(quick,'small','點數比例文案和範例 Excel 直接帶入。圖片與其他文案送 AI 辨識。Excel 只讀第一張工作表，其他格式會先詢問。');
+      el(quick,'small','用自己的話描述活動，0 點代表銘謝惠顧。可直接判讀的文案和範例 Excel 在本機處理，其他文案與圖片交給 AI。Excel 只讀第一張工作表，其他格式會先詢問。');
       const actions=el(quick,'div',null,'pp-row');
       const file=el(quick,'input');
       file.type='file';file.hidden=true;
@@ -240,7 +240,7 @@
       button(actions,'下載 Excel 範例',()=>run(()=>template(valid),'準備範例…'));
       const label=el(quick,'label','活動文案');
       const copy=el(label,'textarea');
-      copy.rows=4;copy.placeholder='直接輸入或貼上 AI 生成的活動文案，包含活動名稱、時間、中獎率、每人次數和獎品份數。';
+      copy.rows=4;copy.placeholder='輸入或貼上活動內容，例如七成機會拿到 100 點，其餘銘謝惠顧。';
       const footer=el(quick,'div',null,'pp-copy-actions');
       const counter=el(footer,'small');
       const fill=button(footer,'AI 帶入表單',()=>importDraft(recognize=>
@@ -283,26 +283,29 @@
       function renderRatios(draft){
         ratios.hidden=false;
         el(ratios,'strong','點數紅包分配');
-        const total=field(ratios,'紅包總數（包）','number','',10000);
+        const miss=100-draft.winChancePercent;
+        el(ratios,'p','中獎率 '+draft.winChancePercent+'% · 銘謝惠顧 '+miss+'%');
+        if(miss)el(ratios,'small','按抽數換算備獎數量，每抽獨立判定。銘謝惠顧不占庫存，獎品送完為止。');
+        const total=field(ratios,miss?'備獎換算基準（抽）':'紅包總數（包）','number','',10000);
         total.min=total.step=draft.step;
         total.inputMode='numeric';
-        total.placeholder='請輸入 '+draft.step+' 的倍數，最多 10,000 包';
+        total.placeholder='請輸入 '+draft.step+' 的倍數，最多 10,000';
         const options=el(ratios,'div',null,'pp-row');
         for(const n of [draft.step,100,1000].filter((v,i,a)=>a.indexOf(v)===i)){
-          button(options,n+' 包',()=>{total.value=n;refresh();});
+          button(options,n+(miss?' 抽':' 包'),()=>{total.value=n;refresh();});
         }
         const summary=el(ratios,'div');
         summary.setAttribute('aria-live','polite');
         function refresh(){
           const pool=pointPool(draft,total.valueAsNumber);
-          const hint='請填 1 至 10,000 之間、可被 '+draft.step+' 整除的總包數。';
+          const hint='請填 1 至 10,000 之間、可被 '+draft.step+' 整除的數量。';
           total.setCustomValidity(!pool&&total.value?hint:'');
           summary.replaceChildren();
           draft.prizes.forEach((p,i)=>el(summary,'p',p.amount+' 點　'+p.percent+'%'+(pool?'　→　'+pool[i].quantity+' 包':'')));
           if(pool){
             const budget=pool.reduce((s,p)=>s+p.amount*p.quantity,0);
-            el(summary,'strong','共 '+total.value+' 包，購物金上限 '+budget.toLocaleString('zh-TW')+' 點');
-          }else el(summary,'small',total.value?hint:'選擇總包數後，會自動計算各獎項份數與總點數。');
+            el(summary,'strong','共 '+pool.reduce((s,p)=>s+p.quantity,0)+' 包，購物金上限 '+budget.toLocaleString('zh-TW')+' 點');
+          }else el(summary,'small',total.value?hint:'選擇數量後，會自動計算各獎項份數與總點數。');
           return pool;
         }
         total.oninput=refresh;
@@ -325,7 +328,11 @@
       const row=el(f,'div',null,'pp-row');
       const chance=field(row,'中獎率 (%)','number',100,100);
       const attempts=field(row,'每人抽幾次','number',1,9);
-      el(f,'p','中獎後依獎品數量隨機分配，送完為止。');
+      const odds=el(f,'p');
+      chance.oninput=()=>{
+        odds.textContent=(chance.validity.valid?'銘謝惠顧 '+(100-chance.valueAsNumber)+'%。':'')+'中獎後依獎品數量隨機分配，送完為止。';
+      };
+      chance.oninput();
       const list=el(f,'div');
       function add(prize){
         if(list.children.length>=10)return;
@@ -394,6 +401,8 @@
           list.replaceChildren();
           ratios.replaceChildren();ratios.hidden=true;readPool=null;
           more.style.display=draft.step?'none':'';
+          chance.readOnly=!!draft.step;
+          chance.oninput();
           if(draft.step)renderRatios(draft);
           else if(draft.prizes.length)draft.prizes.forEach(add);
           else add({});
@@ -401,7 +410,7 @@
           const missing=f.querySelector('input:invalid,select:invalid');
           const first=missing?.closest('label')?.firstChild?.textContent||'獎品類型';
           feedback.className='pp-note pp-success';
-          feedback.textContent=status.textContent=draft.step?'已帶入點數比例。請選總包數，預設每人 1 次、中獎率 100%。':'已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
+          feedback.textContent=status.textContent=draft.step?'已帶入中獎率 '+draft.winChancePercent+'%、銘謝惠顧 '+(100-draft.winChancePercent)+'%。請確認備獎數量。':'已帶入 '+draft.prizes.length+' 種獎品。'+(missing?'請補填「'+first+'」等標示欄位，':'')+'核對後再送審。';
           title.parentNode.scrollIntoView({block:'start'});
         },'讀取資料中…',error=>{
           let reason=error.name==='Error'?error.message:'連線中斷，請檢查網路後再試。';
@@ -437,7 +446,7 @@
         }
         void run(async()=>{
           const prizes=readPool?readPool():Array.from(list.children,p=>p.value());
-          if(!prizes)throw Error('請確認紅包總數符合分配比例。');
+          if(!prizes)throw Error('請確認備獎數量符合分配比例。');
           await api({action:'create',id,scope:shop?'shop':'platform',title:title.value,starts:time(start),ends:time(end),
             expires:time(expiry),winChancePercent:Number(chance.value),drawsPerMember:Number(attempts.value),
             prizes});
