@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findPostalTable,postalAccount,reviewAccount} from '../js/modules/bank-scan.mjs';
+import {findPostalTable,postalAccount,postalHolder,reviewAccount} from '../js/modules/bank-scan.mjs';
 
 const readings=['700','700','0012345','0012345','0765432','0765432'].map(value=>({value,confidence:95}));
 const scan={table:true,account:'00123450765432'};
@@ -40,4 +40,18 @@ test('postal scan corroborates complete account or separately labelled parts, ne
   assert.throws(()=>reviewAccount(draft,{table:true,account:''}));
   const generic={...draft,bank_code:'012',bank_name:'範例銀行'};
   assert.deepEqual(reviewAccount(generic,{}),generic);
+});
+test('a postal holder needs multiple consistent readings and can fill an empty provider name',()=>{
+  const same=[82,72,69].map(confidence=>({value:'測 試 戶',confidence}));
+  const holder=postalHolder(same);
+  assert.equal(holder,'測試戶');
+  assert.equal(postalHolder(same.slice(0,2)),'');
+  assert.equal(postalHolder([...same,{value:'測試所',confidence:85}]),'');
+  assert.equal(postalHolder(same.map(r=>({...r,value:'戶名測試戶'}))),'');
+  assert.equal(postalHolder(same.map(r=>({...r,value:'測試09'}))),'');
+  assert.equal(postalHolder(null),'');
+  assert.equal(reviewAccount({...draft,bank_holder:''},{...scan,holder}).bank_holder,holder);
+  assert.equal(reviewAccount(draft,{...scan,holder:''}).bank_holder,draft.bank_holder);
+  assert.equal(reviewAccount(draft,{...scan,holder}).bank_holder,holder);
+  assert.throws(()=>reviewAccount({...draft,bank_account:'9999999'},{...scan,holder}));
 });
