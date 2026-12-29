@@ -8686,6 +8686,10 @@ export function deliverRegistrationShoppingCredits(env) {
   return deliverMemberCredits(env.ACTMASTER_DB, (payload, options) => PointModule.insertUserPoint(payload, env, options));
 }
 
+export const envelopeWallet = Object.freeze({
+  insertUserPoint:(input,env)=>PointModule.insertUserPoint(input,env),
+  queryUserPoints:(input,env)=>PointModule.queryUserPoints(input,env)
+});
 export const storeCommercePointService = createCommercePointService(PointModule);
 
 export function storeVenueQrPointCallbacks(env) {

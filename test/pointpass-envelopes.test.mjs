@@ -1,0 +1,135 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {handleEnvelopes} from '../worker/pointpass-envelopes.mjs';
+import {buildCampaign,resolveDraw} from '../shared/red-envelope/engine.mjs';
+import {consumeShopKeywords} from '../worker/store-line-keywords.mjs';
+
+const uid=key=>'U'+key.repeat(32);
+const setup=(t,pointService={})=>{
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  db.exec(`CREATE TABLE users(row_id TEXT,line_id TEXT,legacy_line_id TEXT,point_line_id TEXT,role TEXT,name TEXT,phone TEXT);
+    CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
+    CREATE TABLE store_shop_stores(id TEXT PRIMARY KEY,name TEXT,status TEXT,owner_uid TEXT);`);
+  for(const [key,role] of Object.entries({a:'admin',b:'user',c:'store',d:'store',e:'user'})){
+    db.prepare("INSERT INTO users VALUES(?,?,'',?,?,?,'')").run(key,uid(key),key==='b'?uid('f'):'',role,key);
+    if(role==='store')db.prepare("INSERT INTO store_shop_stores VALUES(?,?,'active',?)").run(key,key,uid(key));
+  }
+  db.exec(readFileSync('migrations/0111_pointpass_envelopes.sql','utf8'));
+  const ACTMASTER_DB={prepare:q=>({bind:(...args)=>({
+    first:()=>db.prepare(q).get(...args),all:()=>({results:db.prepare(q).all(...args)}),
+    run:()=>({meta:db.prepare(q).run(...args)})
+  })})};
+  const call=async(user,input,expected=200)=>{
+    const post=typeof input==='object';
+    const req=new Request('https://example.test/v1/red-envelope'+(post?'':input||''),{
+      method:post?'POST':'GET',headers:user?{Authorization:'Bearer '+user}:{},body:post?JSON.stringify(input):undefined});
+    const res=await handleEnvelopes(req,{ACTMASTER_DB},r=>r,pointService,async()=>Response.json({userId:uid(user)}));
+    const data=await res.json();
+    assert.equal(res.status,expected,JSON.stringify(data).slice(0,120));
+    return data;
+  };
+  return {call,db};
+};
+const game=()=>({action:'create',scope:'shop',id:crypto.randomUUID(),title:'週末小確幸',starts:Date.now()-100,
+  ends:Date.now()+3600000,expires:Date.now()+7200000,drawsPerMember:1,winChancePercent:100,
+  prizes:[{kind:'coupon',name:'飲品兌換券',quantity:2}]});
+const publish=id=>({action:'state',id,state:'active',revision:1});
+const draw=(id,position=1)=>({action:'draw',id,position});
+test('portable interval engine conserves counts and never trusts a client-supplied pool order',()=>{
+  const p={...game(),winChancePercent:50,prizes:[...game().prizes,{kind:'product',name:'茶',quantity:1}],order:[9]};
+  const g=buildCampaign(p,Date.now(),()=>0);
+  assert.deepEqual([...g.order].sort(),[0,0,1]);
+  assert.equal(resolveDraw(g,1,0,()=>50),null);
+  assert.equal(resolveDraw(g,1,1,()=>49).kind,'product');
+  assert.throws(()=>buildCampaign({...p,drawsPerMember:10},Date.now()));
+});
+test('moderation, identity, position replay, shop-scoped redemption, last item and privacy',async t=>{
+  const {call,db}=setup(t),p=game(),id=p.id;
+  await call('','',401);
+  await call('b',p,403);
+  await call('c',{...p,scope:'platform'},403);
+  await call('c',{...p,prizes:[{kind:'credit',amount:10,quantity:1}]},403);
+  await call('c',p);
+  assert.equal((await call('b')).campaigns.length,0);
+  assert.equal((await call('d','?manage=1')).campaigns.length,0);
+  await call('b','?manage=1',403);
+  await call('b',draw(id),409);
+  await call('c',publish(id),403);
+  await call('a',publish(id));
+  await call('a',publish(id),409);
+  const listing=await call('b');assert.equal(listing.campaigns[0].remaining,2);
+  assert(!JSON.stringify(listing).includes('prize_order'));
+  const {record}=await call('b',{...draw(id),member:uid('e')});
+  assert.equal(record.prize.kind,'coupon');
+  assert.deepEqual((await call('b',draw(id))).record,record);
+  assert.equal((await call('e')).records.length,0);
+  await call('b',draw(id,2),409);
+  const check={action:'check',code:record.code};
+  await call('d',check,409);await call('b',check,403);
+  const ticket=(await call('c',check)).record;
+  await call('c',{...check,action:'redeem',id:ticket.id});
+  await call('c',{...check,action:'redeem',id:ticket.id},409);
+  assert((await call('b')).records[0].redeemed);
+  db.exec("UPDATE store_shop_stores SET status='draft' WHERE id='c'");
+  await call('e',draw(id),409);
+  db.exec("UPDATE store_shop_stores SET status='active' WHERE id='c'");
+  await call('e',draw(id));
+  await call('d',draw(id),400);
+  assert.equal(db.prepare('SELECT count(*) n FROM pp_envelope_draws').get().n,2);
+});
+test('credit goes once to canonical wallet, timeout is reconciled and never resent',async t=>{
+  const calls=[];let proof=[];
+  const {call}=setup(t,{
+    insertUserPoint:async input=>{calls.push(input);throw Error('timeout');},
+    queryUserPoints:async()=>({success:true,data:{source:'mother',list:proof}})
+  });
+  const p={...game(),scope:'platform',prizes:[{kind:'credit',amount:20,quantity:3}]};
+  await call('a',p);await call('a',publish(p.id));
+  const results=await Promise.all([1,1,1].map(()=>call('b',{...draw(p.id),amount:9000,userId:uid('e')})));
+  const {record}=results[0];
+  assert.equal(record.award_state,'pending');assert.equal(calls.length,1);
+  assert.equal(calls[0].userId,uid('f'));assert.equal(calls[0].points,20);
+  const verify={action:'verify',id:record.id};
+  await call('e',verify,403);await call('b',verify);
+  assert.equal((await call('a','?manage=1')).pending.length,1);
+  proof=[{shop_remark:calls[0].shop_remark,points:20,point_type:'gift_money',id:123}];
+  await call('a',verify);await call('b',verify);
+  assert.equal((await call('b')).records[0].award_state,'sent');
+  assert.equal(calls.length,1);
+});
+test('separate campaign pause, close and expiry do not erase earned prizes',async t=>{
+  const {call,db}=setup(t),p=game();
+  await call('c',p);await call('a',publish(p.id));
+  const {record}=await call('b',draw(p.id));
+  await call('a',{...publish(p.id),state:'paused',revision:2});
+  await call('e',draw(p.id),409);
+  await call('a',{...publish(p.id),state:'closed',revision:3});
+  await call('a',{...publish(p.id),revision:4},409);
+  await call('c',{action:'check',code:record.code});
+  db.exec('UPDATE pp_envelope_campaigns SET starts=1,ends=2,expires=3');
+  await call('c',{action:'check',code:record.code},409);
+});
+test('two members contest the last prize, one wins and can redeem after pause',async t=>{
+  const {call,db}=setup(t);
+  const p=game();p.prizes[0].quantity=1;
+  await call('c',p);await call('a',publish(p.id));
+  const outcomes=await Promise.allSettled(['b','e'].map(user=>call(user,draw(p.id))));
+  assert.equal(outcomes.filter(o=>o.status==='fulfilled').length,1);
+  const loser=outcomes.find(o=>o.status==='rejected');
+  assert([400,409].includes(loser.reason.actual));
+  const code=outcomes.find(o=>o.status==='fulfilled').value.record.code;
+  assert.equal(db.prepare('SELECT count(*) n FROM pp_envelope_draws').get().n,1);
+  await call('a',{...publish(p.id),state:'paused',revision:2});
+  const {record}=await call('c',{action:'check',code});
+  await call('c',{action:'redeem',id:record.id,code});
+});
+test('only private OA keyword opens LIFF, preserving unrelated events without drawing',async()=>{
+  const event={type:'message',message:{type:'text',text:'抽紅包'},source:{type:'user',userId:uid('b')},replyToken:'one'};
+  const group={...event,source:{type:'group'}},other={...event,message:{type:'text',text:'測試'}};
+  const replies=[];
+  assert.deepEqual(await consumeShopKeywords([event,group,event,other],{},m=>replies.push(m)),[group,other]);
+  assert.equal(replies.length,1);assert.match(JSON.stringify(replies),/liff.line.me.*redEnvelope=1/);
+});

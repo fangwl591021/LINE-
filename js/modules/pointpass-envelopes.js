@@ -1,0 +1,267 @@
+(() => {
+  const home = document.getElementById('home-envelope');
+  const base = (window.Config?.WORKER_URL || window.WORKER_URL || (typeof WORKER_URL==='string' ? WORKER_URL : '')).replace(/\/+$/,'');
+  const link = window.readActmasterInitialParams?.() || new URLSearchParams(location.search);
+  let auto = !!home && link.get('redEnvelope')==='1';
+  let current;
+  const date = n => new Date(n).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const token = () => window.liff?.isLoggedIn?.() ? window.liff.getAccessToken() : '';
+  const el = (parent,tag,label,cls) => {
+    const node=document.createElement(tag);
+    if(cls)node.className=cls;
+    if(label!=null)node.textContent=label;
+    parent.append(node);
+    return node;
+  };
+  const button=(parent,text,fn,cls='')=>{
+    const node=el(parent,'button',text,cls);
+    node.type='button';
+    node.onclick=fn;
+    return node;
+  };
+  const kinds={coupon:'優惠券',product:'商品',credit:'購物金'};
+  const lines = g => g.prizes.map(p=>kinds[p.kind]+' · '+p.name+' × '+p.quantity).join('、');
+  function show(manage=false){
+    if(current?.open)return;
+    const box=el(document.body,'dialog',null,'pp-env');
+    current=box;
+    box.setAttribute('aria-label','點數通抽紅包');
+    box.innerHTML='<header><strong>點數通抽紅包</strong><button type="button">關閉 ✕</button></header><nav></nav><div class="pp-status" role="status"></div><div class="pp-page"></div>';
+    const tab=box.querySelector('nav'),page=box.querySelector('.pp-page'),status=box.querySelector('.pp-status');
+    box.querySelector('header button').onclick=()=>box.close();
+    const session=token();
+    let busy=false,mode=manage?'manage':'draw',data;
+    const valid=()=>box.open && session===token() && (!home||document.body.classList.contains('home-page'));
+    const watcher=setInterval(()=>{if(!valid())box.close();},1200);
+    box.onclose=()=>{clearInterval(watcher);box.remove();};
+    box.showModal();
+    async function api(body,path=''){
+      if(!valid()||!session)throw Error('請先用 LINE 登入後重新開啟。');
+      const res=await fetch(base+'/v1/red-envelope'+path,{method:body?'POST':'GET',cache:'no-store',
+        headers:{Authorization:'Bearer '+session,...(body?{'Content-Type':'application/json'}:{})},
+        body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});
+      const result=await res.json();
+      if(!valid())throw Error('登入身分已變更');
+      if(!res.ok||!result.success)throw Error(result.error||'無法確認結果，請查看紀錄。');
+      return result;
+    }
+    async function run(fn,msg='處理中…'){
+      if(busy||!valid())return;
+      busy=true;status.textContent=msg;
+      page.inert=tab.inert=true;
+      try{await fn();if(status.textContent===msg)status.textContent='';}
+      catch(e){
+        if(valid())status.textContent=e.name==='Error'?e.message:'連線中斷，請重新整理並查看紀錄。';
+      }finally{
+        page.inert=tab.inert=busy=false;
+      }
+    }
+    const go=key=>run(()=>load(key),'載入中…');
+    function navigation(){
+      tab.replaceChildren();
+      for(const [key,text] of [['draw','抽紅包'],['records','我的紀錄'],['manage',data.admin?'總管管理':'店家管理']]){
+        if(key==='manage'&&!data.shop&&!data.admin)continue;
+        const b=button(tab,text,()=>go(key));
+        b.setAttribute('aria-pressed',String(mode===key));
+      }
+    }
+    function reset(){page.replaceChildren();page.scrollTop=0;navigation();}
+    async function load(key){
+      const result=await api(null,key==='manage'?'?manage=1':'');
+      data=result;mode=key;reset();
+      if(key==='manage')return management();
+      if(key==='records'){
+        if(!data.records.length)el(page,'p','還沒有抽獎紀錄。','pp-empty');
+        history(data);return;
+      }
+      if(!data.campaigns.length){
+        el(page,'strong','福','pp-empty-seal');
+        el(page,'h3','目前沒有進行中的活動','pp-empty');
+        el(page,'p','已抽過的獎品可在「我的紀錄」查看。','pp-empty');
+      }
+      for(const g of data.campaigns){
+        const card=el(page,'article');
+        el(card,'small',g.store_name);
+        el(card,'h3',g.title);
+        el(card,'p',lines(g));
+        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · 尚餘 '+g.remaining+' 份');
+        el(card,'small',date(g.ends)+' 截止');
+        const left=g.attempts-g.positions.length;
+        if(left&&g.remaining)button(card,'選紅包 · 還有 '+left+' 次',()=>wall(g),'pp-main');
+        else button(card,(left?'已抽完':'次數已用完')+' · 查看紀錄',()=>go('records'),'pp-wide');
+      }
+    }
+    function history(result){
+      for(const r of result.records)receipt(el(page,'article'),r);
+      if(result.next){
+        const more=button(page,'更早的紀錄',()=>run(async()=>{
+          const prev=await api(null,'?before='+result.next);more.remove();history(prev);
+        }),'pp-wide');
+      }
+    }
+    function receipt(card,r){
+      el(card,'small',r.store_name+' · '+date(r.drawn));
+      el(card,'h3',r.title+' · 第 '+r.position+' 包');
+      el(card,'strong',r.prize?r.prize.name:'這次沒有中獎','pp-prize');
+      if(r.award_state==='pending'){
+        el(card,'p','購物金待確認，請勿重複請領。');
+        verify(card,r.id,'records');
+      }else if(r.award_state==='sent')el(card,'p','購物金已入帳');
+      else if(r.code){
+        if(r.redeemed)el(card,'p','已核銷 · '+date(r.redeemed));
+        else if(r.expires<=Date.now())el(card,'p','已過兌換期限');
+        else{
+          el(card,'p','兌換時請向 '+r.store_name+' 出示此碼');
+          el(card,'code',r.code.match(/.{4}/g).join(' '));
+          el(card,'small',date(r.expires)+' 前有效');
+        }
+      }
+    }
+    function verify(parent,id,key){
+      button(parent,'重新查帳',()=>run(async()=>{await api({action:'verify',id});await load(key);}));
+    }
+    function wall(g){
+      reset();
+      const stage=el(page,'section',null,'pp-stage');
+      el(stage,'small',g.store_name);
+      el(stage,'h3',g.title);
+      el(stage,'p','選一個紅包 · 還有 '+(g.attempts-g.positions.length)+' 次');
+      const grid=el(stage,'div',null,'pp-grid');
+      for(let position=1;position<=9;position++){
+        const used=g.positions.includes(position);
+        const b=button(grid,'',()=>run(async()=>{
+          b.classList.add('opening');
+          try{
+            const [answer]=await Promise.all([api({action:'draw',id:g.id,position}),new Promise(r=>setTimeout(r,650))]);
+            if(!valid())return;
+            reset();const card=el(page,'article',null,'pp-result');
+            el(card,'div',answer.record.prize?'恭喜中獎！':'謝謝參加','pp-result-title');
+            receipt(card,answer.record);
+            button(card,'回活動列表',()=>go('draw'),'pp-main');
+          }catch(e){
+            for(const node of grid.children)node.disabled=true;
+            button(stage,'重新查詢我的紀錄',()=>go('records'),'pp-wide');throw e;
+          }
+        },'正在開紅包…'),'pp-packet');
+        b.disabled=used;
+        b.setAttribute('aria-label','第 '+position+' 包'+(used?'，已開':''));
+        el(b,'span',used?'已開':String(position));
+      }
+      el(stage,'p',lines(g));el(stage,'small','中獎率 '+g.chance+'% · '+date(g.ends)+' 截止');
+      button(page,'返回活動列表',()=>go('draw'),'pp-wide');
+    }
+    function management(){
+      const panel=el(page,'article');
+      el(panel,'h3',data.admin?'活動管理':data.shop.name);
+      const row=el(panel,'div',null,'pp-row');
+      if(data.admin)button(row,'建立全站活動',()=>editor(false),'pp-primary');
+      if(data.shop)button(row,'提報店家活動',()=>editor(true));
+      const input=el(panel,'input');
+      input.placeholder='16 碼商品或優惠券兌換碼';input.maxLength=22;
+      input.setAttribute('aria-label','兌換碼');
+      const result=el(panel,'div');
+      input.oninput=()=>result.replaceChildren();
+      button(panel,'查驗兌換碼',()=>run(async()=>{
+        result.replaceChildren();const code=input.value;
+        const {record:r}=await api({action:'check',code});
+        el(result,'p',r.store_name+' · '+r.title+' · '+r.prize.name);
+        button(result,'確認已交付並核銷',()=>run(async()=>{
+          await api({action:'redeem',code,id:r.id});
+          input.value='';result.textContent='核銷完成';
+        }),'pp-main');
+      }),'pp-wide');
+      for(const item of data.pending||[]){
+        const card=el(page,'article');
+        el(card,'p',item.title+' · '+date(item.drawn)+' 購物金待確認');
+        verify(card,item.id,'manage');
+      }
+      const labels={pending:'待審核',active:'已上架',paused:'已暫停',closed:'已結束'};
+      for(const g of data.campaigns){
+        const card=el(page,'article');
+        el(card,'small',g.store_name+' · '+(g.ends<=Date.now()?'已到期':labels[g.state]));
+        el(card,'h3',g.title);el(card,'p',lines(g));
+        el(card,'p','每人 '+g.attempts+' 次 · 中獎率 '+g.chance+'% · 剩餘 '+g.remaining+' 份');
+        el(card,'small',date(g.starts)+' 至 '+date(g.ends));
+        el(card,'small','兌換期限 '+date(g.expires));
+        if(!data.admin||g.state==='closed')continue;
+        const actions=el(card,'div',null,'pp-row');
+        function change(label,state){
+          button(actions,label,()=>{
+            const budget=g.prizes.reduce((total,p)=>total+(p.amount||0)*p.quantity,0);
+            if(!window.confirm('確認'+label+'「'+g.title+'」？'+(budget&&state==='active'?'\n本場購物金上限 '+budget.toLocaleString()+' 點，中獎後自動入帳。':'')))return;
+            void run(async()=>{await api({action:'state',state,id:g.id,revision:g.revision});await load('manage');});
+          },state==='active'?'pp-primary':'');
+        }
+        if(g.ends>Date.now()){
+          if(g.state==='active')change('暫停','paused');
+          else change(g.state==='pending'?'核准上架':'恢復上架','active');
+        }
+        change(g.state==='pending'?'不予上架':'結束活動','closed');
+      }
+    }
+    function editor(shop){
+      reset();const f=el(page,'form');
+      el(f,'h3',shop?'提報活動 · '+data.shop.name:'建立全站活動');
+      el(f,'p','時間採台灣時間，送出後需由總管核准。');
+      function field(parent,name,type,value,max){
+        const label=el(parent,'label',name);
+        const input=el(label,'input');
+        input.type=type;input.required=true;
+        if(type==='number'){input.min=1;input.max=max;input.step=1;}
+        if(type==='text')input.maxLength=100;
+        input.value=value;
+        return input;
+      }
+      const title=field(f,'活動名稱','text','');
+      const local=days=>new Date(Date.now()+28800000+86400000*days).toISOString().slice(0,16);
+      const start=field(f,'開始','datetime-local',local(0));
+      const end=field(f,'截止','datetime-local',local(7));
+      const expiry=field(f,'兌換期限','datetime-local',local(30));
+      const row=el(f,'div',null,'pp-row');
+      const chance=field(row,'中獎率 (%)','number',100,100);
+      const attempts=field(row,'每人抽幾次','number',1,9);
+      el(f,'p','中獎後依獎品數量隨機分配，送完為止。');
+      const list=el(f,'div');
+      function add(){
+        if(list.children.length>=10)return;
+        const panel=el(list,'fieldset'),kind=el(panel,'select');
+        kind.setAttribute('aria-label','獎品類型');
+        for(const k of shop?['coupon','product']:Object.keys(kinds))el(kind,'option',kinds[k]).value=k;
+        const name=field(panel,'獎品名稱及使用條件','text','');
+        const amount=field(panel,'每份購物金','number',10,10000);
+        const qty=field(panel,'份數','number',1,10000);
+        kind.onchange=()=>{
+          name.parentNode.hidden=name.disabled=kind.value==='credit';
+          amount.parentNode.hidden=amount.disabled=kind.value!=='credit';
+        };
+        kind.onchange();
+        button(panel,'移除此獎品',()=>{if(list.children.length>1)panel.remove();});
+        panel.value=()=>({kind:kind.value,quantity:Number(qty.value),...(kind.value==='credit'?{amount:Number(amount.value)}:{name:name.value})});
+      }
+      add();button(f,'＋ 增加獎品',add,'pp-wide');
+      const id=crypto.randomUUID();
+      el(f,'button','送出待審核','pp-main').type='submit';
+      button(f,'取消',()=>go('manage'),'pp-wide');
+      f.onsubmit=event=>{
+        event.preventDefault();
+        const time=input=>Date.parse(input.value+'+08:00');
+        void run(async()=>{
+          await api({action:'create',id,scope:shop?'shop':'platform',title:title.value,starts:time(start),ends:time(end),
+            expires:time(expiry),winChancePercent:Number(chance.value),drawsPerMember:Number(attempts.value),
+            prizes:Array.from(list.children,p=>p.value())});
+          await load('manage');status.textContent='已送出，待總管核准。';
+        });
+      };
+    }
+    button(page,'重新載入',()=>go(mode),'pp-wide');
+    go(mode);
+  }
+  for(const b of document.querySelectorAll('[data-envelope-open]'))b.onclick=()=>show(b.dataset.envelopeOpen==='manage');
+  if(auto){
+    const timer=setInterval(()=>{
+      if(!document.body.classList.contains('home-page')||!token())return;
+      clearInterval(timer);show();
+    },350);
+    setTimeout(()=>clearInterval(timer),60000);
+  }
+})();

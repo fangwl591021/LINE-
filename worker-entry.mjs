@@ -1,5 +1,6 @@
 import legacyWorker, { runAutomatedUploaderMatch, deliverRegistrationShoppingCredits, storeInviteProfileView, scoreMemberDirectoryBatch, storeCommercePointService, getContractAdminNotificationIds, getContractAdminNotificationNames, verifiedFriendReferralNetwork, CARD_VIDEO_UPLOAD_PATH, CARD_VIDEO_PREVIEW_PATH, handleCardVideoRequest } from './workerbackup.js';
-import { storeVenueQrPointCallbacks } from './workerbackup.js';
+import { storeVenueQrPointCallbacks, envelopeWallet } from './workerbackup.js';
+import { handleEnvelopes } from './worker/pointpass-envelopes.mjs';
 import { CustomerTagAnalysisModule } from './worker/customer-tag-analysis.mjs';
 import { CardFateTagAnalysisModule } from './worker/card-fate-tag-analysis.mjs';
 import { CardUploaderMatchModule } from './worker/card-uploader-match.mjs';
@@ -598,6 +599,9 @@ export default {
     if (bonusSequenceConfirmResponse) return bonusSequenceConfirmResponse;
     const financeReportResponse = await handleAdminFinanceReport(request, env, storeInviteProfileView);
     if (financeReportResponse) return financeReportResponse;
+    if (new URL(request.url).pathname === '/v1/red-envelope') {
+      return handleEnvelopes(request, env, storeInviteProfileView, envelopeWallet);
+    }
     const homePicks = await handleHomeShopPicks(request, env, storeInviteProfileView);
     if (homePicks) return homePicks;
     const adminCatalogResponse = await handleStoreAdminCatalog(request, env, storeInviteProfileView);
