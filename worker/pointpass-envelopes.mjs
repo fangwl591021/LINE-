@@ -14,12 +14,19 @@ const denied=(message='沒有操作權限',status=403)=>{throw new ShopError(mes
 const conflict=()=>denied('活動或獎品狀態已更新，請重新整理。',409);
 const shopLive=`(c.shop_id IS NULL OR EXISTS(SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
   WHERE s.id=c.shop_id AND s.owner_uid=c.creator AND s.status='active' AND ${vendorRoleSql()}))`;
+const unlimitedSql="json_extract(c.prize_order,'$.mode')='unlimited'";
+// The final digit holds the prize slot (0..9). Allocate a distinct prefix inside
+// the INSERT so repeated wins of the same prize keep their own immutable receipt.
+const nextSlot='(SELECT coalesce(max(prize_index)/10+1,0)*10 FROM pp_envelope_draws WHERE campaign=c.id)+?';
 const stock='(SELECT count(*) FROM pp_envelope_draws w WHERE w.campaign=c.id AND w.prize_index IS NOT NULL)';
 const open=`c.state='active' AND c.starts<=? AND c.ends>? AND ${shopLive}`;
 const campaignFields=`c.id,c.title,c.store_name,c.starts,c.ends,c.expires,c.chance,c.attempts,c.state,c.revision,c.prizes,
-  json_array_length(c.prize_order)-${stock} AS remaining`;
+  CASE WHEN ${unlimitedSql} THEN NULL ELSE json_array_length(c.prize_order)-${stock} END AS remaining,
+  CASE WHEN ${unlimitedSql} THEN 1 ELSE 0 END AS unlimited`;
 const receiptFields=`d.id,d.position,d.drawn,d.code,d.redeemed,d.award_state,c.id AS campaign,c.title,c.store_name,c.expires,
-  CASE WHEN d.prize_index IS NOT NULL THEN json_extract(c.prizes,'$['||json_extract(c.prize_order,'$['||d.prize_index||']')||']') END prize`;
+  CASE WHEN d.prize_index IS NULL THEN NULL
+    WHEN ${unlimitedSql} THEN json_extract(c.prizes,'$['||(d.prize_index%10)||']')
+    ELSE json_extract(c.prizes,'$['||json_extract(c.prize_order,'$['||d.prize_index||']')||']') END prize`;
 const receiptJoin='FROM pp_envelope_draws d JOIN pp_envelope_campaigns c ON c.id=d.campaign';
 const unpack=row=>({...row,prize:row.prize?JSON.parse(row.prize):null});
 const list=async(stmt)=>(await stmt.all()).results;
@@ -52,7 +59,7 @@ async function overview({sql,member,now,admin,shop},manage,before){
     FROM pp_envelope_campaigns c WHERE ${manage?(admin?'1=1':'c.creator=? AND c.shop_id=?'):open}
     ORDER BY ${manage?"c.state='pending' DESC,c.updated DESC":"c.ends ASC"},c.id LIMIT 100`,
     member,...(manage?(admin?[]:[member,shop.id]):[now,now])));
-  const campaigns=rows.map(r=>({...r,positions:JSON.parse(r.positions),prizes:JSON.parse(r.prizes)}));
+  const campaigns=rows.map(r=>({...r,unlimited:!!r.unlimited,positions:JSON.parse(r.positions),prizes:JSON.parse(r.prizes)}));
   const result={success:true,admin:!!admin,shop,campaigns};
   if(!manage){
     const records=await list(sql(`SELECT ${receiptFields},d.rowid cursor ${receiptJoin}
@@ -68,6 +75,7 @@ async function overview({sql,member,now,admin,shop},manage,before){
 async function create(c,p){
   const {member,shop,admin,sql,now}=c;
   if(!admin&&!shop)denied();
+  if(p.unlimited===true&&(!admin||p.scope!=='platform'))denied('不限量點數紅包限總管建立全站活動');
   const game=buildCampaign(p,now);
   const sponsored=p.scope==='shop';
   if(sponsored&&!shop||!sponsored&&!admin)denied();
@@ -91,8 +99,9 @@ async function transition({sql,member,admin,now},p){
   requireRule(Object.hasOwn(sources,p.state)&&Number.isSafeInteger(p.revision));
   await one(sql(`UPDATE pp_envelope_campaigns AS c SET state=?,updated=?,operator=?,revision=revision+1
     WHERE c.id=? AND c.revision=? AND c.state IN (SELECT value FROM json_each(?))
-    AND (?='closed' OR (c.ends>? AND ${shopLive})) AND ${admin.sql}`,
-    p.state,now,member,p.id,p.revision,JSON.stringify(sources[p.state]),p.state,now,...admin.args));
+    AND (?='closed' OR (c.ends>? AND ${shopLive}))
+    AND (coalesce(${unlimitedSql},0)=0 OR ?=1) AND ${admin.sql}`,
+    p.state,now,member,p.id,p.revision,JSON.stringify(sources[p.state]),p.state,now,p.state!=='active'||p.confirmUnlimited===true?1:0,...admin.args));
   return json({success:true});
 }
 
@@ -130,21 +139,24 @@ async function draw(c,p){
     p.id,member,p.position).first();
   const replay=await existing();
   if(replay)return json({success:true,record:unpack(replay)});
-  const row=await sql(`SELECT c.prizes,c.prize_order,c.chance,c.revision,${stock} won FROM pp_envelope_campaigns c
+  const row=await sql(`SELECT c.prizes,c.prize_order,c.chance,c.revision,CASE WHEN ${unlimitedSql} THEN NULL ELSE ${stock} END won FROM pp_envelope_campaigns c
     WHERE c.id=? AND ${open}`,p.id,now,now).first();
   if(!row)conflict();
-  const prize=resolveDraw({prizes:JSON.parse(row.prizes),order:JSON.parse(row.prize_order),chance:row.chance},p.position,row.won);
+  const prizes=JSON.parse(row.prizes),order=JSON.parse(row.prize_order);
+  const unlimited=order.mode==='unlimited';
+  const prize=resolveDraw({prizes,order,chance:row.chance},p.position,row.won);
   const credit=prize?.kind==='credit';
   const id=crypto.randomUUID();
-  // Compare the win cursor inside the insert; even simultaneous draws cannot consume the same item.
+  // Only finite pools need the win cursor. Both modes keep the same member and replay checks.
+  const prizeIndex=prize?(unlimited?prizes.indexOf(prize):row.won):null;
   const inserted=await sql(`INSERT INTO pp_envelope_draws
     (id,campaign,member,position,drawn,prize_index,code,wallet,award_state)
-    SELECT ?,c.id,?,?,?,?,?,CASE WHEN ? THEN coalesce(nullif(u.point_line_id,''),u.line_id) END,?
+    SELECT ?,c.id,?,?,?,${unlimited?nextSlot:'?'},?,CASE WHEN ? THEN coalesce(nullif(u.point_line_id,''),u.line_id) END,?
     FROM pp_envelope_campaigns c JOIN users u ON u.line_id=?
-    WHERE c.id=? AND c.revision=? AND ${open} AND ${stock}=? AND
+    WHERE c.id=? AND c.revision=? AND ${open} ${unlimited?'':`AND ${stock}=?`} AND
       (SELECT count(*) FROM pp_envelope_draws WHERE campaign=c.id AND member=?)<c.attempts
-    ON CONFLICT DO NOTHING`,id,member,p.position,now,prize?row.won:null,prize&&!credit?code():null,
-    credit?1:0,credit?'pending':null,member,p.id,row.revision,now,now,row.won,member).run();
+    ON CONFLICT DO NOTHING`,id,member,p.position,now,prizeIndex,prize&&!credit?code():null,
+    credit?1:0,credit?'pending':null,member,p.id,row.revision,now,now,...(unlimited?[]:[row.won]),member).run();
   if(credit&&inserted.meta.changes===1)await settle(c,id,true);
   const record=await existing();
   if(!record)conflict();

@@ -50,6 +50,43 @@ test('portable interval engine conserves counts and never trusts a client-suppli
   assert.equal(resolveDraw(g,1,1,()=>49).kind,'product');
   assert.throws(()=>buildCampaign({...p,drawsPerMember:10},Date.now()));
 });
+test('unlimited credits require explicit admin approval and retain receipts, replay protection and attempt limits',async t=>{
+  const writes=[];
+  const {call,db}=setup(t,{insertUserPoint:async x=>{writes.push(x.points);return {success:true,data:{success:true}};}});
+  const p={...game(),scope:'platform',unlimited:true,winChancePercent:70,prizes:[
+    {kind:'credit',amount:500,percent:5},{kind:'credit',amount:100,percent:65}]};
+  const id=p.id;
+  await call('c',p,403);
+  await call('a',{...p,scope:'shop'},403);
+  await call('a',{...p,winChancePercent:71},400);
+  await call('a',{...p,prizes:game().prizes},400);
+  await call('a',{...p,prizes:[{kind:'credit',amount:100,percent:70,quantity:1}]},400);
+  await call('a',p);
+  await call('a',publish(id),409);
+  await call('a',{...publish(id),confirmUnlimited:true});
+  const [campaign]=(await call('b')).campaigns;
+  assert.equal(campaign.unlimited,true);
+  assert.equal(campaign.remaining,null);
+  const rolls=[69,69,0,70];
+  const get=crypto.getRandomValues.bind(crypto);
+  t.mock.method(crypto,'getRandomValues',a=>a instanceof Uint32Array&&a.length===1?a.fill(rolls.shift()):get(a));
+  const first=(await call('b',draw(id))).record;
+  assert.equal(first.prize.amount,100);
+  assert.deepEqual((await call('b',draw(id))).record,first);
+  assert.equal((await call('c',draw(id))).record.prize.amount,100);
+  assert.equal((await call('d',draw(id))).record.prize.amount,500);
+  assert.equal((await call('e',draw(id))).record.prize,null);
+  await call('e',draw(id,2),409);
+  await call('b',draw(id,2),409);
+  assert.equal((await call('b')).records[0].prize.amount,100);
+  assert.deepEqual(writes,[100,100,500]);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM pp_envelope_draws').get().n,4);
+  await call('a',{action:'state',id,state:'paused',revision:2});
+  await call('a',draw(id),409);
+  await call('a',{...publish(id),revision:3},409);
+  await call('a',{...publish(id),revision:3,confirmUnlimited:true});
+});
+
 test('moderation, identity, position replay, shop-scoped redemption, last item and privacy',async t=>{
   const {call,db}=setup(t),p=game(),id=p.id;
   await call('','',401);
@@ -161,16 +198,18 @@ test('local Excel draft has no guessed amounts, dates or mixed campaigns',()=>{
 });
 
 test('AI understands unsorted odds as a draft, without granting a shop permission to issue credits',async t=>{
-  const text='好友來玩，每位兩次，即日開始，十人中三人槓龜，其他有一百點';
+  const text='好友來玩，每位兩次，即日開始，十人中三人槓龜，其他有一百點，紅包總數無上限';
   const {call,db}=setup(t,{},body=>{
     assert.match(body.instructions,/銘謝惠顧/);
     assert(body.text.format.schema.properties.prizes.items.properties.percent);
-    const result={title:'好友來玩',startsNow:true,missPercent:30,drawsPerMember:2,
+    assert(body.text.format.schema.properties.unlimited);
+    const result={title:'好友來玩',unlimited:true,startsNow:true,missPercent:30,drawsPerMember:2,
       prizes:[{kind:'credit',amount:100,quantity:null,percent:70}]};
     return Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(result)}]}]});
   });
   const {draft}=await call('a',{scope:'platform',rows:textRows(text)},200,'?import=1');
   assert.equal(draft.winChancePercent,70);
+  assert.equal(draft.unlimited,true);
   assert.equal(draft.step,10);
   assert.equal(draft.drawsPerMember,2);
   assert(Number.isFinite(parseTime(draft.starts)));

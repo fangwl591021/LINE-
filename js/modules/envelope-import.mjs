@@ -1,5 +1,5 @@
-import {columns,readTable,draftFields,formatTime,parseTime,importFields} from './envelope-fields.mjs?v=2';
-export {formatTime,parseTime} from './envelope-fields.mjs?v=2';
+import {columns,readTable,draftFields,formatTime,parseTime,importFields} from './envelope-fields.mjs?v=3';
+export {formatTime,parseTime} from './envelope-fields.mjs?v=3';
 
 // Only take the fast path if every condition is understood. Otherwise send the original copy to AI.
 function localRatios(value){
@@ -14,6 +14,9 @@ function localRatios(value){
   for(let part of parts){
     part=part.trim();
     if(!part)continue;
+    if(/^(?:(?:紅包|獎品|總量|份數|數量|發放|總數|包數|名額)\s*:?\s*)?(?:不限量|無限量|不限數量|不限制數量|無上限|不限)$/.test(part)&&part!=='不限'){
+      raw.unlimited=true;continue;
+    }
     const period=part.match(/^(?:即日起|即刻|現在起|今天起)\s*(?:至|到|~)\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:[T/]|\s+)\s*\d{1,2}:\d{2}|\d{12})$/);
     if(period&&!raw.ends){raw.ends=period[1];raw.startsNow=true;continue;}
     const attempts=part.match(/^每人(?:可|限)?抽?\s*(\d+)\s*次$/);
@@ -57,6 +60,7 @@ export function pointRatioDraft(value,shop,now=Date.now()){
 }
 
 export function pointPool(draft,total){
+  if(draft.unlimited)return draft.prizes.map(({amount,percent})=>({kind:'credit',amount,percent}));
   if(!Number.isInteger(total)||total<1||total>10000||total%draft.step!==0)return null;
   return draft.prizes.map(({amount,percent})=>({kind:'credit',amount,quantity:total*percent/100}));
 }
