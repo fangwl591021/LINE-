@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {handleMuse} from '../../worker/store-muse.mjs';
+// Only the isolated actor c is a platform administrator.
+export const storeInviteProfileView=row=>({role:row.line_id===uid('c')?'admin':'user'});
+export const uid=k=>'U'+k.repeat(32);
+export function fixture(t){
+  const sql=new DatabaseSync(':memory:');
+  t.after(()=>sql.close());
+  sql.exec(`CREATE TABLE users(line_id TEXT PRIMARY KEY,row_id TEXT,legacy_line_id TEXT,point_line_id TEXT,role TEXT,name TEXT,phone TEXT);
+    CREATE TABLE user_identity_links(old_line_id TEXT,new_line_id TEXT,status TEXT);
+    CREATE TABLE store_shop_stores(id TEXT PRIMARY KEY,owner_uid TEXT,name TEXT,status TEXT);
+    CREATE TABLE store_shop_products(id TEXT,shop_id TEXT,title TEXT,description TEXT,image_url TEXT,price_cents INTEGER,
+      redeem_type TEXT,redeem_value INTEGER,status TEXT,category TEXT,purchase_mode TEXT,shipping_fee_cents INTEGER,version INTEGER,updated_at TEXT);
+    INSERT INTO store_shop_products(id,shop_id,title,status) VALUES('p','A','測試商品','active');
+    CREATE TABLE store_commerce_orders(id TEXT,shop_id TEXT,payment_status TEXT,points_status TEXT,created_at TEXT,buyer_uid TEXT);
+    CREATE TABLE store_shopline_orders(order_id TEXT,shop_id TEXT,state TEXT);
+    INSERT INTO store_commerce_orders VALUES ('1','A','paid','none',datetime('now'),'private1'),('2','B','cancelled','none',datetime('now'),'private2');
+    INSERT INTO store_shopline_orders VALUES ('2','B','expired');`);
+  for(const [k,role] of [['a','store'],['b','店長'],['c','admin'],['d','member']]){
+    sql.prepare('INSERT INTO users(line_id,role) VALUES(?,?)').run(uid(k),role);
+    if(k==='a'||k==='b')sql.prepare("INSERT INTO store_shop_stores VALUES(?,?,'測試商店','active')").run(k.toUpperCase(),uid(k));
+  }
+  sql.exec(readFileSync(new URL('../../migrations/0113_store_muse.sql',import.meta.url),'utf8'));
+  const db={prepare(q){
+    const s=sql.prepare(q);let args=[];
+    return {bind(...a){args=a;return this;},async first(){return s.get(...args)||null;},
+      async all(){return {success:true,results:s.all(...args)};},async run(){return s.run(...args);}};
+  }};
+  const fetcher=async(url,{headers})=>{
+    assert.equal(url,'https://api.line.me/v2/profile');
+    const key=headers.Authorization.slice(7);
+    return /^[abcd]$/.test(key)?Response.json({userId:uid(key)}):new Response('',{status:401});
+  };
+  async function call(path,user,data,shop,status=200){
+    const headers={'content-type':'application/json'};
+    if(user)headers.authorization='Bearer '+user;
+    if(shop)headers['X-Workspace-Id']=shop;
+    const req=new Request('https://test.invalid/api/muse/'+path,{headers,method:data===undefined?'GET':'POST',body:JSON.stringify(data)});
+    const res=await handleMuse(req,{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
+    const out=await res.json();
+    if(status)assert.equal(res.status,status,path+' '+(out.code||''));
+    return {...out,http:res.status};
+  }
+  const enable=(shop='A',enabled=true)=>call('admin/access','c',{enabled,owner_uid:uid(shop.toLowerCase())},shop);
+  async function setup(shop='A'){
+    await enable(shop);
+    const issued=await call('binding/code',shop.toLowerCase(),{},shop);
+    const bound=await call('bind',null,{code:issued.code});
+    return {...bound,...issued,expiry:bound.expires_at};
+  }
+  const task=async(type='echo_test',payload={text:'測試'},u='a')=>(await call('tasks',u,{type,payload})).task.id;
+  const finish=(id,token,lease,text='測試',status=200)=>call('tasks/'+id+'/complete',token,{claim_token:lease,result:{text}},null,status);
+  return {call,enable,setup,task,finish,sql,db,fetcher};
+}
