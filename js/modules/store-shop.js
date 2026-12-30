@@ -245,6 +245,18 @@
       content.innerHTML=`${fromDiscovery?'<button data-do="discover-back">← 返回商品探索</button>':`<button data-do="view" data-id="${esc(viewedShop.id)}">← 返回 ${esc(viewedShop.name)}</button>`}<article class="shop-product-detail">${photo(p.image_url)}<span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><h2>${esc(p.title)}</h2>${fromDiscovery?`<p class="shop-meta">販售店家：${esc(viewedShop.name)}</p><button data-do="view" data-id="${esc(viewedShop.id)}">前往店家</button>`:''}<p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p>${esc(p.description)}</p><p class="shop-meta">${esc(viewedShop.merchant_enabled===0?'店面展示，未開放交易':policy(p))}，實際可用資格由系統確認。</p><div class="shop-row">${viewedShop.merchant_enabled===0?'':buy}${viewedShop.merchant_enabled===0?'':`<button data-do="member-qr" data-id="${esc(p.id)}">出示本商品 QR</button>`}</div></article>`;
     }
     const base=String(root.dataset.worker||window.Config?.WORKER_URL||'').replace(/\/+$/,'');
+    async function openMuse(adminShop=''){
+      const user=window.currentUserProfile?.userId,token=window.liff?.getAccessToken?.();
+      if(!user||!token||!base||(adminShop?!canAdmin():!canManage()))throw Error('請以店家帳號登入。');
+      const version=++epoch;
+      pageKind('muse');
+      alert.textContent='';
+      content.innerHTML='<button data-do="'+(adminShop?'admin-stores':'manage')+'">返回</button><p role="status">載入 Muse 助理…</p>';
+      const isCurrent=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&
+        window.currentUserProfile?.userId===user&&window.liff?.getAccessToken?.()===token;
+      const module=await import('./store-muse.js?v=1');
+      if(isCurrent())await module.mountMuse(content,{base,token,isCurrent,adminShop,onBack:()=>run(()=>adminShop?adminStores():manage())});
+    }
     async function adminStores() {
       if(!canAdmin())throw new Error('店家總列表僅開放管理員');
       const owner=window.currentUserProfile?.userId,token=window.liff?.isLoggedIn?.()?window.liff.getAccessToken():'';
@@ -254,9 +266,9 @@
       content.innerHTML='<button type="button" data-do="manage">返回商城管理</button><p role="status">載入管理員店家列表…</p>';
       const sameSession=()=>canAdmin()&&owner===window.currentUserProfile?.userId&&window.liff?.isLoggedIn?.()&&token===window.liff.getAccessToken();
       const current=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&sameSession();
-      const module=await import('./store-admin.js?v=8');
+      const module=await import('./store-admin.js?v=9');
       if(!current())return;
-      await module.mountStoreAdmin(content,{api,isCurrent:current,onReviewDrafts:()=>run(()=>adminDrafts()),onManageCatalog:(id,mode)=>run(()=>adminCatalog(id,mode)),onUploadProducts:id=>run(()=>adminProducts(id)),onManagePartners:()=>window.goPage('admin-partners'),onBack:()=>run(()=>manage()),onView:async id=>{
+      await module.mountStoreAdmin(content,{api,isCurrent:current,onMuse:id=>run(()=>openMuse(id)),onReviewDrafts:()=>run(()=>adminDrafts()),onManageCatalog:(id,mode)=>run(()=>adminCatalog(id,mode)),onUploadProducts:id=>run(()=>adminProducts(id)),onManagePartners:()=>window.goPage('admin-partners'),onBack:()=>run(()=>manage()),onView:async id=>{
         if(!current())return;
         await run(async()=>{
           await view(id);
@@ -657,6 +669,7 @@
       }
       addProductTags();
       if(managedShops.length>1)content.insertAdjacentHTML('afterbegin',`<label>管理店家<select data-manage-shop>${managedShops.map(s=>`<option value="${esc(s.id)}" ${s.id===shop?.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`);
+      if(shop) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="muse">Muse 助理</button>');
       if(shop&&canTransact()) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="sales" class="primary">業績查詢</button>');
       if(shop&&canTransact()) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="online-manage">網路訂單／收款設定</button>');
       if(shop&&canTransact()) {
@@ -911,6 +924,7 @@
             else filterProducts(button.dataset.category);
             break;
           case 'view': await view(button.dataset.id); break;
+          case 'muse': await openMuse(); break;
           case 'manage': await manage(); break;
           case 'store-registry-draft':
           case 'store-ai-draft': {

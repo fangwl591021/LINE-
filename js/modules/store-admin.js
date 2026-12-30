@@ -5,7 +5,7 @@ const number=value=>count(value).toLocaleString('zh-TW');
 const canPin=shop=>uuid.test(String(shop.id))&&typeof shop.pinned==='boolean'&&Number.isSafeInteger(shop.pin_version)&&shop.pin_version>=0&&['shop','partner'].includes(shop.pin_source);
 
 // Private directory data stays in this mount only, never in a shared/global cache.
-export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onManagePartners,onUploadProducts,onManageCatalog,onReviewDrafts}) {
+export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onManagePartners,onUploadProducts,onManageCatalog,onReviewDrafts,onMuse}) {
   if(!isCurrent())return;
   const doc=container.ownerDocument;
   if(!doc.getElementById(stylesheetId)){
@@ -123,6 +123,10 @@ export async function mountStoreAdmin(container,{api,isCurrent,onView,onBack,onM
       view.addEventListener('click',()=>{void navigate(onView,shop.id);});card.append(view);
     }else card.append(make('span','store-admin-unavailable','無公開店面'));
     if(onUploadProducts&&shop.listing_only!==1&&shop.owner_uid&&uuid.test(String(shop.id))&&['store','店長','admin','總管','redeem','扣點用戶'].includes(String(shop.owner_role).toLowerCase())){
+      if(onMuse){
+        const muse=button('Muse 開通設定','muse');
+        muse.addEventListener('click',()=>{void navigate(onMuse,shop.id);});card.append(muse);
+      }
       if(onManageCatalog){
         const edit=button('編輯店面','edit-store');edit.setAttribute('data-admin-shop',String(shop.id));
         edit.addEventListener('click',()=>{void navigate(onManageCatalog,shop.id,'store');});card.append(edit);
