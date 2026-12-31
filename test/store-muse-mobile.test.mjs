@@ -117,7 +117,7 @@ test('two store MCP echo and draft lifecycle hides credentials and preserves app
   const init=await (await a.rpc(ta,'initialize',{protocolVersion:'2025-06-18'})).json();
   assert.equal(init.result.protocolVersion,'2025-06-18');
   const tools=(await (await a.rpc(ta,'tools/list')).json()).result.tools;
-  assert.deepEqual(tools.map(x=>x.name),['connection_status','claim_task','complete_task']);
+  assert.deepEqual(tools.map(x=>x.name),['connection_status','claim_task','complete_task','check_reminders']);
   assert.equal((await a.tool(ta,'connection_status')).connected,true);
   const draft=await a.task('promo_copy',{text:'商品促銷'});
   assert.equal((await a.tool(ta,'claim_task',{echo_only:true})).task,null);
@@ -167,12 +167,12 @@ async function operations(t,mode='off'){
 test('operations require owner opt-in per binding, expose no customer fields, filter both sale channels and store',async t=>{
   const a=await operations(t,null);
   const list=async()=> (await (await a.rpc(a.token,'tools/list')).json()).result.tools.map(k=>k.name);
-  assert.equal((await list()).length,3);
+  assert.equal((await list()).length,4);
   const denied=()=>a.rpc(a.token,'tools/call',{name:'query_orders_summary'});
   assert.equal((await denied()).status,403);
   await a.call('shop/permissions','b',{binding_id:a.binding_id,enabled:true,reminder:'off'},'A',403);
   await a.grant();
-  assert.equal((await list()).length,8);
+  assert.equal((await list()).length,9);
   const orders=await a.invoke('query_orders_summary');
   assert.equal(orders.new_today,1);assert.equal(orders.awaiting_shipment,1);
   for(const productId of ['p','p2'])a.sql.prepare("INSERT INTO store_cashier_requests VALUES(?,'succeeded',datetime('now'),?)")
@@ -222,7 +222,7 @@ test('scheduled Muse checks do not duplicate alerts, stop on revoke and cannot c
   const order=s=>a.sql.prepare("INSERT INTO store_commerce_orders(id,shop_id,payment_status) VALUES('3',?,'pending')").run(s);
   order('B');assert.equal((await check()).notify,false);
   order('A');assert.equal((await Promise.all([check(),check()])).filter(i=>i.notify).length,1);
-  await a.invoke('draft_product',novel);assert.equal((await check()).pending_approval,1);
+  await a.invoke('draft_product',novel);assert.equal((await check()).operations.pending_approvals,1);
   await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
   assert.equal((await a.rpc(a.token,'tools/call',{name:'check_reminders'})).status,401);
 });
@@ -250,7 +250,7 @@ function radarSeed(a){
     send:(views,user='d',status=200)=>a.call('radar/views',user,{views},null,status),
     check:()=>a.invoke('check_reminders'),
     like:(k,actor)=>{
-      a.sql.prepare('INSERT INTO card_social_likes VALUES(?,?,?)').run('card'+k,uid(k),uid(actor));
+      a.sql.prepare('INSERT INTO card_social_likes(card_id,owner_user_id,liker_user_id) VALUES(?,?,?)').run('card'+k,uid(k),uid(actor));
       a.sql.prepare('INSERT INTO exchange_zone_post_likes(post_handle,user_id) VALUES(?,?)').run('post'+k,uid(actor));
       a.sql.prepare('INSERT INTO ai_match_interests(target_card_row_id,target_owner_user_id,sender_user_id) VALUES(?,?,?)')
         .run('card'+k,uid(k),uid(actor));
@@ -277,17 +277,19 @@ test('radar: opt-in watermark, per-store delta, all eight signals, no PII or dup
   const results=await Promise.all([check(),check()]);
   assert.equal(results.filter(r=>r.notify).length,1);
   const alert=results.find(r=>r.notify);
-  assert.deepEqual(alert.radar,{card_views:1,product_views:1,post_views:1,shop_views:1,card_likes:1,post_likes:1,card_interests:1,shop_interests:1});
+  const one={new:1,total:1};
+  assert.deepEqual(alert.radar,{card_views:one,product_views:one,post_views:one,mall_views:one,
+    likes:{new:2,total:4},interests:{new:2,total:3},top_items:[{type:'product',name:'測試商品',new_views:1}]});
   assert.doesNotMatch(JSON.stringify(alert),/U[a-f]{32}|carda|private|posta|stamp|cursor/);
   assert.equal((await check()).notify,false);
   like('b','d');await send([{kind:'shop',id:'B'}]);
   assert.equal((await check()).notify,false);
-  const cross=await bCheck();assert.equal(cross.radar.shop_views,1);assert.equal(cross.radar.post_likes,1);
+  const cross=await bCheck();assert.equal(cross.radar.mall_views.new,1);assert.equal(cross.radar.likes.new,2);
   assert.equal((await bCheck()).notify,false);
   a.sql.exec('UPDATE muse_radar_events SET created_at=created_at-901');
-  await send(views);assert.equal((await check()).radar.card_views,1);
+  await send(views);assert.equal((await check()).radar.card_views.new,1);
   await a.grant('off');await send(views,'b');like('a','b');
-  await a.grant('muse');const renewed=await check();assert.ok(Object.values(renewed.radar).every(n=>n===0));
+  await a.grant('muse');const renewed=await check();assert.ok(Object.values(renewed.radar).every(n=>Array.isArray(n)?!n.length:n.new===0));
 });
 test('radar: forbidden fake signals, non-public resources, disabled stores, ambiguous ownership and revoke',async t=>{
   const a=await operations(t,'muse'),{views,send,check,like}=radarSeed(a);
@@ -302,7 +304,7 @@ test('radar: forbidden fake signals, non-public resources, disabled stores, ambi
   a.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status) VALUES('A2',?,'Second','active')").run(uid('a'));
   await send(views);like('a','d');assert.equal((await check()).notify,false);
   a.sql.exec("DELETE FROM store_shop_stores WHERE id='A2';UPDATE store_shop_stores SET status='active'");
-  await send(views);assert.equal((await check()).radar.card_views,1);
+  await send(views);assert.equal((await check()).radar.card_views.new,1);
   await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
   const n=()=>a.sql.prepare('SELECT count(*) n FROM muse_radar_events').get().n;
   const before=n();await send(views,'b');assert.equal(n(),before);
@@ -347,7 +349,7 @@ test('explicit contact requires confirmed recipient, splits inbox and Muse field
   assert.equal((await call('a',{op:'unread'})).unread,0);
   const checks=await Promise.all([a.invoke('check_reminders'),a.invoke('check_reminders')]);
   assert.equal(checks.filter(c=>c.notify).length,1);
-  assert.deepEqual(checks.find(c=>c.notify).contacts,[{name:'會員d',kind:'shop',purpose:'interest'}]);
+  assert.deepEqual(checks.find(c=>c.notify).contacts,[{name:'會員d',source_type:'商城',intent:'我有興趣，請聯繫我'}]);
   assert.doesNotMatch(JSON.stringify([item,checks]),/privateD|U[a-f]{32}|rowU/);
   await call('d',{op:'withdraw',id:item.id});assert.deepEqual(await list('a'),[]);
 });
@@ -373,4 +375,66 @@ test('public card consent, blocked pairs, withdrawal, unbinding and expiration f
   assert.equal((await a.invoke('check_reminders')).notify,false);
   sql.exec('UPDATE muse_contact_requests SET created_at=created_at-2592001');
   await sweepMuse(a.db);assert.equal(sql.prepare('SELECT count(*) n FROM muse_contact_requests').get().n,0);
+});
+test('radar: discover empty input, require owner opt-in, reject extra fields and invalid credentials',async t=>{
+  const a=await operations(t,null);
+  const spec=(await (await a.rpc(a.token,'tools/list')).json()).result.tools.find(x=>x.name==='check_reminders');
+  assert.equal(spec.annotations.readOnlyHint,true);
+  assert.deepEqual(spec.inputSchema,{type:'object',properties:{},required:[],additionalProperties:false});
+  const call=async args=>(await (await a.rpc(a.token,'tools/call',{name:'check_reminders',arguments:args})).json()).result;
+  const disabled=await call({});
+  assert.ok(disabled.isError);assert.match(disabled.content[0].text,/授權/);
+  assert.doesNotMatch(JSON.stringify(disabled),/測試商店|contacts|operations/);
+  await a.grant('muse');
+  assert.ok((await call({shop_id:'B'})).isError);
+  assert.equal(a.sql.prepare('SELECT checked_at FROM muse_shop_access').get().checked_at,0);
+  assert.equal((await a.rpc('muse_bad','tools/call',{name:'check_reminders'})).status,401);
+});
+test('radar: 24h first check, totals after cleanup, public names only and new views while checking',async t=>{
+  const a=await operations(t,'muse'),{sql}=a,{views,send,like,check}=radarSeed(a);
+  await send(views,'c');like('a','c');
+  sql.exec(`UPDATE muse_radar_events SET created_at=unixepoch()-86401;
+    UPDATE card_social_likes SET created_at=datetime('now','-2 days');
+    UPDATE exchange_zone_post_likes SET created_at=datetime('now','-2 days');
+    UPDATE ai_match_interests SET created_at=datetime('now','-2 days');
+    UPDATE card_contacts SET name='公開名片'; UPDATE exchange_zone_posts SET title='公開貼文';`);
+  await send(views);like('a','d');
+  const first=await check();
+  assert.equal(first.shop_name,'測試商店');
+  assert.match(first.checked_at,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/);
+  assert.ok(Math.abs(Date.now()-Date.parse(first.checked_at))<5000);
+  for(const k of ['mall_views','card_views','post_views','product_views','interests'])assert.deepEqual(first.radar[k],{new:1,total:2});
+  assert.deepEqual(first.radar.likes,{new:2,total:4});
+  assert.deepEqual(first.radar.top_items.map(x=>x.name),['公開名片','公開貼文','測試商品']);
+  assert.deepEqual(first.contacts,[]);
+  sql.exec("UPDATE muse_radar_events SET created_at=unixepoch()-700000");await sweepMuse(a.db);
+  assert.deepEqual((await check()).radar.mall_views,{new:0,total:2});
+  await send(views);
+  const prepare=a.db.prepare;
+  a.db.prepare=q=>{
+    if(q.startsWith('UPDATE muse_shop_access SET radar_cursor')){
+      a.db.prepare=prepare;
+      sql.exec("INSERT INTO muse_radar_events(revision,kind,stamp) SELECT revision,'shop','another' FROM muse_shop_access");
+    }
+    return prepare(q);
+  };
+  assert.deepEqual((await check()).radar.mall_views,{new:2,total:4});
+  assert.deepEqual((await check()).radar.mall_views,{new:0,total:4});
+});
+test('radar: consent and order arrive together, subsequent stock persists with only the checkpoint changed',async t=>{
+  const a=await contactFixture(t),{sql,confirm,call}=a;
+  await call('d',await confirm({kind:'product',id:'p',purpose:'interest'}));
+  sql.exec(`INSERT INTO store_commerce_orders(id,shop_id,payment_status) VALUES
+    ('new','A','pending'),('other','B','pending'),('cancel','A','cancelled');
+    INSERT INTO muse_contact_requests(sender,recipient,workspace,revision,kind,resource,subject,purpose,display_name,card_id,consent)
+    SELECT sender,recipient,workspace,'',kind,resource,subject,purpose,'不可見',card_id,consent FROM muse_contact_requests;`);
+  const changes=()=>sql.prepare('SELECT total_changes() n').get().n;
+  const start=changes();
+  const first=await a.invoke('check_reminders'),second=await a.invoke('check_reminders');
+  assert.equal(changes()-start,2);
+  assert.deepEqual(first.operations,{new_orders:1,pending_shipments:1,pending_approvals:0});
+  assert.deepEqual(second.operations,first.operations);
+  assert.deepEqual(first.contacts,[{name:'會員d',source_type:'商品',intent:'我有興趣，請聯繫我'}]);
+  assert.deepEqual(second.contacts,[]);assert.equal(second.notify,false);
+  assert.equal(sql.prepare('SELECT sum(notified+seen) n FROM muse_contact_requests').get().n,0);
 });
