@@ -44,12 +44,63 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
       if(current())message.textContent=error.friendly?error.message:'連線逾時或失敗，請先重新整理確認結果。';
     }finally{locked=false;panel.removeAttribute('aria-busy');}
   }
+  // Background checks never lock controls or overwrite a newer action, another shop, or a draft.
+  let stopWatch=()=>{};
+  function watchPairing(){
+    stopWatch();
+    const initial=info?.binding;
+    if(adminShop||tab!=='binding'||initial?.state!=='waiting'||!initial.binding_id.startsWith('pp_'))return;
+    const controller=new AbortController(),options={signal:controller.signal};
+    const label=get('[data-pair-progress]');
+    let checking=false,next=0,failures=0;
+    const valid=()=>current()&&tab==='binding'&&info?.binding===initial&&label?.isConnected;
+    const until=initial.expires_at*1000;
+    async function tick(){
+      if(!valid()){stop();return;}
+      if(document.hidden||locked)return;
+      const left=Math.max(0,Math.ceil((until-Date.now())/1000));
+      label.textContent=left?'剩餘 '+Math.floor(left/60)+' 分 '+left%60+' 秒 · '+(failures?'連線中斷，正在重試':'自動更新中'):'正在核對配對期限…';
+      if(checking||Date.now()<next)return;
+      checking=true;
+      try{
+        const result=await request('binding');
+        if(!valid()||locked||result.workspace_id!==shop)return;
+        const b=result.binding;
+        if(b.state!==initial.state||b.binding_id!==initial.binding_id){
+          stop();info=result;binding();
+          message.textContent=b.state==='bound'?'Muse 已連線，可以交辦任務。':'';
+          return;
+        }
+        failures=0;
+      }catch(error){
+        if(!valid()||locked)return;
+        failures++;
+        if(error.friendly||failures>=3){
+          stop();label.textContent=error.friendly?error.message:'暫時無法確認進度，請按「重新整理」。';
+        }
+      }finally{
+        checking=false;next=Date.now()+(left>0?4000:1500);
+      }
+    }
+    const timer=setInterval(tick,1000);
+    function stop(){clearInterval(timer);controller.abort();}
+    function resume(){next=0;void tick();}
+    stopWatch=stop;
+    document.addEventListener('visibilitychange',resume,options);
+    window.addEventListener('pageshow',resume,options);
+    window.addEventListener('focus',resume,options);
+    window.addEventListener('online',resume,options);
+    next=Date.now()+3000;
+  }
   function phonePanel(b){
+    if(b.state==='expired'&&b.binding_id?.startsWith('pp_')&&!b.bound_at)
+      return note('這次配對已逾時，未完成連線。請用新指令重新配對，舊指令已失效。')+btn('mobile','重新配對 Muse',true);
     if(['unbound','revoked','expired'].includes(b.state))
       return btn('mobile','手機綁定 Muse',true)+note('免安裝接收程式。指令 5 分鐘內有效，須本人確認。');
     if(b.state!=='waiting'||!b.binding_id.startsWith('pp_'))return '';
     const [ref,step,num]=b.binding_id.split('.');
-    if(step==='ok')return note('已確認。請切回 Muse 授權頁完成連線，再回來重新整理。');
+    if(step==='ok')return '<h3>最後一步：切回 Muse</h3>'+note('店主已確認。請回到剛才顯示六位數的 Muse 授權頁，保持開啟直到跳回 Muse。若沒跳轉，按「我已確認，繼續連線」。')+
+      note('如果已關閉授權頁，請撤銷本次配對後重新開始。');
     if(step==='ask')return `<h3>兩邊的數字相同嗎？</h3><strong style="font-size:1.8rem;letter-spacing:4px">${esc(num)}</strong>
       ${note('只確認您剛在 Muse 發起的要求。若數字不同或來源不明，請撤銷綁定。')}
       ${btn('confirm-phone','數字相同，確認綁定',true)}`;
@@ -61,18 +112,23 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
         <textarea data-prompt readonly rows="5">${esc(prompt)}</textarea>
         <label>公開配對編號<input readonly value="${esc(ref)}"></label></details>
       ${note('② 在 Muse 開啟授權頁，按「向點數通提出配對」。若要求公開配對編號，可從上方複製。')}
-      ${note('③ 切回此頁按下方按鈕，核對六位數後確認，再回 Muse 完成。勿將憑證貼到聊天。')}
+      ${note('③ 切回此頁核對六位數並確認，再回 Muse 的六位數頁面完成連線。勿將憑證貼到聊天。')}
       ${btn('refresh','查看配對要求')}`;
   }
   function binding(invite){
     const b=info.binding;
-    body.innerHTML=`<section class="shop-box"><h3>Muse 綁定 · ${states[b.state]}</h3>
+    const waiting=b.state==='waiting'&&b.binding_id.startsWith('pp_');
+    const step=waiting&&b.binding_id.split('.')[1];
+    const title=waiting?(step==='ok'?'等待 Muse 完成授權':step==='ask'?'請核對六位數':'等待 Muse 提出配對'):states[b.state];
+    body.innerHTML=`<section class="shop-box"><h3>Muse 綁定 · ${title}</h3>
+      ${waiting?'<p class="shop-meta" data-pair-progress>自動更新中</p>':''}
       ${b.expires_at?note((b.state==='waiting'?(b.binding_id.startsWith('pp_')?'手機配對':'綁定碼'):'憑證')+'有效至 '+time(b.expires_at)):''}
       ${phonePanel(b)}
       ${invite?'<label>一次性綁定碼<input readonly autocomplete="off" data-code></label>'+note('請在 5 分鐘內輸入本店接收程式。離開後無法再查看，請勿貼到聊天。'):''}
       <div class="shop-row">${b.state==='bound'?btn('echo','連線測試',true):b.state==='waiting'&&b.binding_id.startsWith('pp_')?'':btn('issue',b.state==='waiting'?'重新產生綁定碼':'產生綁定碼',false)}
       ${['bound','waiting'].includes(b.state)?btn('revoke','撤銷綁定'):''}</div>
-      ${note(b.state==='bound'&&b.binding_id.endsWith('.linked')?'點「連線測試」後，請在 Muse 說「測試連線」，再從任務紀錄查看結果。':'「產生綁定碼」僅供電腦接收程式使用。')}</section>`;
+      ${waiting?'':note(b.state==='bound'&&b.binding_id.endsWith('.linked')?'點「連線測試」後，請在 Muse 說「測試連線」，再從任務紀錄查看結果。':'「產生綁定碼」僅供電腦接收程式使用。')}</section>`;
+    watchPairing();
     if(invite)get('[data-code]').value=invite;
   }
   function compose(){
@@ -100,6 +156,7 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
       ${r.status==='approved'?btn('copy:'+i,'複製已採用文案'):''}</article>`).join('')||note('目前沒有符合的任務。');
   }
   async function refresh(invite){
+    stopWatch();
     body.replaceChildren();
     if(adminShop){
       access=(await request('admin/access')).shop;
@@ -126,7 +183,7 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
   panel.onclick=e=>{
     const key=e.target.closest('[data-muse]')?.dataset.muse;
     if(!key||!current())return;
-    if(key==='back'){active=false;panel.remove();onBack();return;}
+    if(key==='back'){stopWatch();active=false;panel.remove();onBack();return;}
     void run(async()=>{
       const [op,index]=key.split(':');
       if(op==='toggle'){
