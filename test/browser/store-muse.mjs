@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash,randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {fixture,uid,storeInviteProfileView} from '../fixtures/store-muse.mjs';
@@ -62,6 +63,42 @@ try{
   await click('approve:0');await visible('已保存核准文字');
   await click('history');await visible('已採用');
   await click('binding');await click('revoke');await visible('已撤銷');
+  // A second, fully intercepted page behaves like the phone connector's OAuth browser.
+  await click('mobile');await click('copy-instruction');
+  const instruction=await page.locator('[data-prompt]').inputValue();
+  assert.ok(!/(?:muse_|oa_|mb_|mc_)[0-9a-f]{32}/.test(instruction));
+  const ref=instruction.match(/pp_[0-9a-f]{32}/)[0];
+  const oauth=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
+  oauth.setDefaultTimeout(8000);
+  let returned;
+  await oauth.route('**/*',async r=>{
+    const req=r.request(),url=new URL(req.url());
+    if(url.origin==='https://agent.meta.ai'){
+      returned=url.searchParams;return r.fulfill({contentType:'text/html',body:'<p>done</p>'});
+    }
+    if(url.origin!=='https://test.invalid'||!url.pathname.startsWith('/api/muse/oauth/'))return r.abort();
+    const res=await handleMuse(new Request(url,{method:req.method(),headers:req.headers(),body:req.postData()??undefined}),{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
+    await r.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()});
+  });
+  const verifier=randomBytes(32).toString('base64url'),redirect='https://agent.meta.ai/api/hatch/oauth/callback';
+  const challenge=createHash('sha256').update(verifier).digest('base64url');
+  const params=new URLSearchParams({response_type:'code',client_id:ref,redirect_uri:redirect,state:'synthetic-state',
+    code_challenge:challenge,code_challenge_method:'S256'});
+  await oauth.goto('https://test.invalid/api/muse/oauth/authorize?'+params);
+  await oauth.locator('#go').click();
+  await oauth.locator('#num').filter({hasText:/^\d{6}$/}).waitFor();
+  await press('查看配對要求');
+  await visible(await oauth.locator('#num').textContent());
+  await click('confirm-phone');await visible('已確認');
+  await oauth.locator('p').filter({hasText:'done'}).waitFor();
+  assert.equal(returned.get('state'),'synthetic-state');
+  const tokenReply=await handleMuse(new Request('https://test.invalid/api/muse/oauth/token',{
+    method:'POST',body:new URLSearchParams({client_id:ref,redirect_uri:redirect,code_verifier:verifier,
+      grant_type:'authorization_code',code:returned.get('code')})}),{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
+  assert.equal(tokenReply.status,200);
+  await click('refresh');await visible('已綁定');
+  await click('revoke');await visible('已撤銷');
+  await oauth.close();
   await click('back');await visible('Muse 助理');
   assert.deepEqual(unexpected,[]);
   console.log('Synthetic Muse admin, owner and receiver approved on viewport',width);

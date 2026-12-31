@@ -254,7 +254,7 @@
       content.innerHTML='<button data-do="'+(adminShop?'admin-stores':'manage')+'">返回</button><p role="status">載入 Muse 助理…</p>';
       const isCurrent=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&
         window.currentUserProfile?.userId===user&&window.liff?.getAccessToken?.()===token;
-      const module=await import('./store-muse.js?v=1');
+      const module=await import('./store-muse.js?v=2');
       if(isCurrent())await module.mountMuse(content,{base,token,isCurrent,adminShop,onBack:()=>run(()=>adminShop?adminStores():manage())});
     }
     async function adminStores() {

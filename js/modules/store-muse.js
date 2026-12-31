@@ -44,14 +44,35 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
       if(current())message.textContent=error.friendly?error.message:'連線逾時或失敗，請先重新整理確認結果。';
     }finally{locked=false;panel.removeAttribute('aria-busy');}
   }
+  function phonePanel(b){
+    if(['unbound','revoked','expired'].includes(b.state))
+      return btn('mobile','手機綁定 Muse',true)+note('免安裝接收程式。指令 5 分鐘內有效，須本人確認。');
+    if(b.state!=='waiting'||!b.binding_id.startsWith('pp_'))return '';
+    const [ref,step,num]=b.binding_id.split('.');
+    if(step==='ok')return note('已確認。請切回 Muse 授權頁完成連線，再回來重新整理。');
+    if(step==='ask')return `<h3>兩邊的數字相同嗎？</h3><strong style="font-size:1.8rem;letter-spacing:4px">${esc(num)}</strong>
+      ${note('只確認您剛在 Muse 發起的要求。若數字不同或來源不明，請撤銷綁定。')}
+      ${btn('confirm-phone','數字相同，確認綁定',true)}`;
+    const url=base+'/api/muse/mcp/'+ref;
+    const prompt='請建立「點數通店家助理」自訂連接器，用 Streamable HTTP MCP 連接 '+url+' ，以 OAuth 2.1（PKCE S256）授權。若需公開 Client ID 請用 '+ref+' ，不使用 client secret。請開啟授權頁讓我本人確認，不要在聊天索取或顯示密鑰。連線後請呼叫 connection_status 核對店名。之後我說「處理交辦」時請用 claim_task 領一件任務，將結果用 complete_task 交回。測試連線請只領 echo_only=true 並回傳原文。';
+    return `<h3>在手機連接 Muse</h3>
+      ${note('① 複製指令，貼到 Muse 對話並送出。')}${btn('copy-instruction','複製綁定指令',true)}
+      <details data-manual><summary>手動複製指令與公開編號</summary>
+        <textarea data-prompt readonly rows="5">${esc(prompt)}</textarea>
+        <label>公開配對編號<input readonly value="${esc(ref)}"></label></details>
+      ${note('② 在 Muse 開啟授權頁，按「向點數通提出配對」。若要求公開配對編號，可從上方複製。')}
+      ${note('③ 切回此頁按下方按鈕，核對六位數後確認，再回 Muse 完成。勿將憑證貼到聊天。')}
+      ${btn('refresh','查看配對要求')}`;
+  }
   function binding(invite){
     const b=info.binding;
     body.innerHTML=`<section class="shop-box"><h3>Muse 綁定 · ${states[b.state]}</h3>
-      ${b.expires_at?note((b.state==='waiting'?'綁定碼':'憑證')+'有效至 '+time(b.expires_at)):''}
+      ${b.expires_at?note((b.state==='waiting'?(b.binding_id.startsWith('pp_')?'手機配對':'綁定碼'):'憑證')+'有效至 '+time(b.expires_at)):''}
+      ${phonePanel(b)}
       ${invite?'<label>一次性綁定碼<input readonly autocomplete="off" data-code></label>'+note('請在 5 分鐘內輸入本店接收程式。離開後無法再查看，請勿貼到聊天。'):''}
-      <div class="shop-row">${b.state==='bound'?btn('echo','連線測試',true):btn('issue',b.state==='waiting'?'重新產生綁定碼':'產生綁定碼',true)}
+      <div class="shop-row">${b.state==='bound'?btn('echo','連線測試',true):b.state==='waiting'&&b.binding_id.startsWith('pp_')?'':btn('issue',b.state==='waiting'?'重新產生綁定碼':'產生綁定碼',false)}
       ${['bound','waiting'].includes(b.state)?btn('revoke','撤銷綁定'):''}</div>
-      ${note('連線測試由接收程式領取並回傳。請從任務紀錄確認完成狀態。')}</section>`;
+      ${note(b.state==='bound'&&b.binding_id.endsWith('.linked')?'點「連線測試」後，請在 Muse 說「測試連線」，再從任務紀錄查看結果。':'「產生綁定碼」僅供電腦接收程式使用。')}</section>`;
     if(invite)get('[data-code]').value=invite;
   }
   function compose(){
@@ -112,7 +133,18 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,onBack
         if(!confirm((access.enabled?'關閉':'開通')+'「'+access.name+'」的 Muse？'))return;
         await request('admin/access',{enabled:!access.enabled,owner_uid:access.owner_uid});
       }else if(op==='pick')shop=info.shops[index].id;
-      else if(op==='issue'){
+      else if(op==='mobile'){
+        const issued=await request('binding/mobile',{});
+        info.binding={...issued,state:'waiting'};
+        binding();return;
+      }else if(op==='copy-instruction'){
+        const area=get('[data-prompt]');
+        try{await navigator.clipboard.writeText(area.value);return '指令已複製，請貼到 Muse 對話並送出。';}
+        catch{get('[data-manual]').open=true;area.focus();area.select();return '請長按選取的指令並複製。';}
+      }else if(op==='confirm-phone'){
+        if(!confirm('確認 Muse 顯示相同數字，並允許它在 90 天內領取「'+info.name+'」交辦的任務與交回結果？'))return;
+        await request('binding/confirm',{binding_id:info.binding.binding_id});
+      }else if(op==='issue'){
         const issued=await request('binding/code',{});
         info.binding={...issued,state:'waiting'};
         delete info.binding.code;
