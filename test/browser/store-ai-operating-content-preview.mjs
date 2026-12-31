@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {handleStoreShop} from '../../worker/store-shop.mjs';
 import {createFixture,UID,SOURCE,registryCompany,providerResult} from '../fixtures/store-ai-draft.mjs';
 export const description='提供網站設計、APP 行銷與 LINE 群購服務。';
-const files=['js/modules/store-shop-entry.js','js/modules/store-shop.js','js/modules/store-ai-draft.js','css/store-shop.css','assets/points-logo-transparent-20260916.png'];
+const files=['js/modules/store-wallet-popup.js','css/store-reference-shell.css','css/store-merchant-workbench.css','css/store-explore-view.css','js/modules/store-shop-entry.js','js/modules/store-shop.js','js/modules/store-ai-draft.js','css/store-shop.css','assets/points-logo-transparent-20260916.png'];
 export function startPreview(port=0){
   const fixture=createFixture();
   const fields={name:registryCompany.Company_Name,description,category:'服務',address:registryCompany.Company_Location,phone:'',hours:''};
@@ -37,7 +37,7 @@ export function startPreview(port=0){
         }else fixture.setOutput(providerResult(output));
         fixture.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,description,category,address,phone,hours,status,updated_at) VALUES('local',?,?,'原有介紹','服務','原有地址','原有電話','原有時間','draft','2026-10-09')").run(UID,fields.name);
         res.setHeader('Content-Type','text/html; charset=utf-8');
-        res.end(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>店家實際營業內容測試</title><body style="margin:0"><p style="background:#fff4db;padding:8px;margin:0">隔離測試：合成 AI／登記資料，不連正式環境</p><main id="page-store-shop"></main><script>window.currentPage='store-shop';window.currentUserProfile={userId:'${UID}'};window.userRole='user';window.Config={WORKER_URL:location.origin};window.goPage=p=>window.currentPage=p;window.liff={isLoggedIn:()=>true,getAccessToken:()=>'${UID}'};</script><script src="/js/modules/store-shop-entry.js"></script><script>openStoreShop('','','','manage');</script></body></html>`);return;
+        res.end(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>店家實際營業內容測試</title><body style="margin:0"><p style="background:#fff4db;padding:8px;margin:0">隔離測試：合成 AI／登記資料，不連正式環境</p><main id="page-store-shop"></main><script>window.currentPage='store-shop';window.currentUserProfile={userId:'${UID}'};window.userRole='redeem';window.currentUser={...window.currentUserProfile,retailSellerEligible:true};window.Config={WORKER_URL:location.origin};window.goPage=p=>window.currentPage=p;window.liff={isLoggedIn:()=>true,getAccessToken:()=>'${UID}'};</script><script src="/js/modules/store-shop-entry.js"></script><script>openStoreShop('','','','manage');</script></body></html>`);return;
       }
       if(url.pathname==='/test-metrics'){
         res.setHeader('Content-Type','application/json');res.end(JSON.stringify({...fixture.metrics,providerSearches:fixture.calls.filter(c=>c.url.includes('openai')).map(c=>Boolean(JSON.parse(c.opts.body).tools)),businessItemLookups:fixture.calls.filter(c=>c.url.includes('236EE382')).length}));return;

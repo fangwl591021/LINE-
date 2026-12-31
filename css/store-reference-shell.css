@@ -38,3 +38,86 @@
 .store-shop.shop-points-theme.shop-reference-mode .merchant-workbench{max-width:none;padding-left:var(--reference-safe-left);padding-right:var(--reference-safe-right);border-radius:0}
 .store-shop.shop-points-theme.shop-reference-mode .mw-heading{padding-left:12px;padding-right:12px}
 .store-shop.shop-points-theme.shop-reference-mode .mw-plan-details{margin-left:0;margin-right:0;padding-left:12px;padding-right:12px}
+
+/* Owner settings only. The same shell also hosts checkout and the public directory. */
+.shop-points-theme[data-shop-view=manage]:has(.shop-settings-overview) {
+  --ss-green:#006d58;
+  --ss-line:#dbe9e4;
+  font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;
+  line-height:1.5;
+}
+.store-shop[data-shop-view=manage]:has(.shop-settings-overview)>:is(.shop-content,.shop-toolbar,.shop-bar,[role=alert]){
+  max-width:960px;margin-inline:auto
+}
+.store-shop:has(.shop-settings-overview)>.shop-safety-note,
+.store-shop:has(.shop-settings-overview)>[role=alert]:empty{display:none}
+.store-shop:has(.shop-settings-overview)>.shop-bar{
+  display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:3px;
+  border:1px solid var(--ss-line);border-radius:14px;margin-bottom:12px
+}
+.store-shop:has(.shop-settings-overview)>.shop-bar button{
+  padding:4px 0;min-width:0;border-radius:10px;color:#526963;font-size:clamp(12px,3.45vw,15px);font-weight:600
+}
+.store-shop:has(.shop-settings-overview)>.shop-bar [aria-current=page]{background:#007e67;color:#fff}
+@media(max-width:720px){.store-shop:has(.shop-settings-overview)>.shop-bar .ss-long{display:none}}
+.shop-settings-overview,.store-shop form.shop-settings-form{
+  background:#fff;border:1px solid var(--ss-line);border-radius:18px;box-shadow:0 3px 10px #173d3006
+}
+.ss-identity{display:flex;align-items:center;gap:12px;padding:16px;background:linear-gradient(105deg,#e1f6ee,#f6fcf9);border-radius:17px 17px 0 0}
+.ss-identity:only-child{border-radius:17px}
+.ss-mark{width:46px;height:46px;border-radius:14px;background:#007c64;color:white;display:grid;place-items:center;flex:none}
+.ss-mark svg{width:27px;height:27px}
+.ss-identity>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.store-shop .ss-identity h2{font-size:19px;line-height:1.35;font-weight:750;color:#113c34;margin:0}
+.store-shop .ss-identity p{margin:3px 0 0;font-size:13px;line-height:1.45;color:#4e6c62}
+.ss-state{display:inline-flex;align-items:center;gap:5px;color:#775116;background:#fff0ce;border-radius:30px;padding:4px 9px;font-weight:650;font-size:12px;white-space:nowrap}
+.ss-state:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ss-state.is-live{color:#006947;background:#cef2df}
+.ss-tools{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:9px 5px;gap:2px}
+.store-shop .ss-tools button{
+  flex-direction:column;gap:6px;border:0;min-width:0;padding:5px 0;background:#fff;color:#203d37;
+  font-weight:650;font-size:clamp(12px,3.5vw,15px);line-height:1.4
+}
+.ss-tools button span{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;color:#00735c;background:#def7ed}
+.ss-tools svg{width:23px;height:23px}
+.ss-tools [data-do=sales] span{color:#245fc2;background:#e7f0ff}
+.ss-tools [data-do=muse] span{color:#7347b6;background:#f0e9ff}
+.ss-tools [data-do=share-store] span{color:#b25b0e;background:#fff0db}
+.store-shop .ss-tools button:enabled:is(:hover,:active){background:#f3f9f6}
+.store-shop .ss-tools button:disabled{cursor:not-allowed}
+.shop-settings-guide{margin:2px 0 6px;color:#456459;font-size:14px}
+.shop-settings-guide summary{cursor:pointer;display:flex;align-items:center;min-height:44px;font-weight:600;padding:0 6px}
+.shop-settings-guide summary::-webkit-details-marker{display:none}
+.shop-settings-guide summary:after{content:"";width:8px;height:8px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.7px 1.7px 0;margin:-3px 6px 0 auto}
+.shop-settings-guide[open] summary:after{transform:rotate(225deg);margin-top:4px}
+.shop-settings-guide[open]{background:white;border-radius:14px;margin-block:10px;padding:4px 10px 10px}
+.shop-settings-guide ol{list-style:decimal;margin:0 0 8px;padding-left:28px}
+.shop-settings-guide p{margin:4px 6px}
+.store-shop form.shop-settings-form{padding:0 16px 16px}
+.shop-settings-form .ss-form-title{margin:0;display:flex;align-items:center;min-height:58px;font-size:18px;font-weight:750}
+.shop-settings-form>.ss-form-title,.ss-import{border-bottom:1px solid var(--ss-line)}
+.ss-import{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px}
+.ss-import>div{grid-column:1/-1;min-width:0}
+.store-shop .ss-import button[data-import-card]{font-size:14px;font-weight:650;gap:6px;background:transparent;color:var(--ss-green);border:0;padding:6px 0}
+.ss-import [data-import-card] svg{width:19px;height:19px}
+.shop-settings-form label{font-size:15px;color:#26483e}
+.shop-settings-form :is(input,textarea,select){font-size:16px;min-width:0;font-weight:400;border-color:#cbdcd6}
+.shop-settings-form .shop-store-name-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;margin:15px 0}
+.shop-settings-form .shop-store-name-row label{margin:0}
+.shop-settings-form .shop-store-name-row button{margin:0;padding:8px 12px;background:#e9f7f1;color:var(--ss-green);border:1px solid #c5e4d7;font-size:14px;font-weight:650;min-height:48px}
+.shop-settings-form>button.primary{width:100%;font-weight:700;min-height:48px}
+@media(max-width:360px){
+  .ss-identity{padding:12px;gap:8px}
+  .ss-mark{width:38px;height:38px;border-radius:12px}
+  .store-shop .ss-identity h2{font-size:17px}
+  .store-shop form.shop-settings-form{padding-inline:12px}
+  .shop-settings-form .shop-store-name-row{grid-template-columns:minmax(0,1fr)}
+  .shop-settings-form .shop-store-name-row button{min-height:44px}
+}
+@media(min-width:721px){
+  .ss-identity{padding:20px 24px}
+  .ss-tools{padding:12px}
+  .store-shop .ss-tools button{flex-direction:row;gap:12px;font-size:16px}
+  .store-shop form.shop-settings-form{padding:0 24px 22px}
+  .shop-settings-form .shop-store-name-row{grid-template-columns:minmax(0,1fr) 185px}
+}
