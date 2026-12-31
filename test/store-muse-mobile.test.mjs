@@ -1,7 +1,10 @@
+import {deliverMuseOwnerDigest} from '../worker/store-muse.mjs';
+import {listingPolicyVersion,listingReviewPromptVersion,listingCategories,readListingReviewSnapshot} from '../worker/store-listing-review.mjs';
+import {normalizeProduct} from '../worker/store-shop.mjs';
 import {test} from 'node:test';
 import {createHash,randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {fixture} from './fixtures/store-muse.mjs';
+import {fixture,uid} from './fixtures/store-muse.mjs';
 import worker from '../worker-entry.mjs';
 const origin='https://test.invalid',api='/api/muse/',redirect='https://agent.meta.ai/api/hatch/oauth/callback';
 async function mobile(t,shop='A',f=fixture(t),auto=true){
@@ -131,4 +134,106 @@ test('two store MCP echo and draft lifecycle hides credentials and preserves app
   assert.equal((await a.call('tasks/'+draft,'a')).task.adopted_copy,null);
   await a.call('tasks/'+draft+'/approve','a',{});
   assert.equal((await a.call('tasks/'+draft,'a')).task.adopted_copy,'滿額贈');
+});
+
+const novel={title:'紅茶',price_twd:60,description:'台灣茶葉',image_description:'白瓷茶杯',request_key:'request_01'};
+async function operations(t,mode='off'){
+  const a=await mobile(t),{sql,db,call}=a;
+  sql.exec(`ALTER TABLE store_shop_stores ADD COLUMN version INTEGER DEFAULT 1;
+   ALTER TABLE store_commerce_orders ADD COLUMN fulfillment_status TEXT DEFAULT 'unfulfilled';
+   ALTER TABLE store_commerce_orders ADD COLUMN paid_at TEXT;
+   ALTER TABLE store_commerce_orders ADD COLUMN total_cents INTEGER;
+   ALTER TABLE store_commerce_orders ADD COLUMN snapshot_json TEXT;
+   ALTER TABLE store_shop_products ADD COLUMN request_key TEXT;
+   CREATE UNIQUE INDEX ureq ON store_shop_products(shop_id,request_key);
+   CREATE TABLE store_cashier_requests(actor_id TEXT,status TEXT,updated_at TEXT,fingerprint TEXT);
+   CREATE TABLE store_listing_reviews(scope TEXT,content_hash TEXT,policy_version TEXT,decision TEXT,review_json TEXT,reviewed_at INTEGER);
+   INSERT INTO store_shop_products(id,shop_id,title,status) VALUES('p2','B','外店','active');
+   UPDATE store_commerce_orders SET total_cents=3000,paid_at=datetime('now'),payment_status='paid',
+   snapshot_json='{"phone":"private3","points_used":12,"items":[{"id":"p","title":"紅茶","quantity":2}]}';`);
+  db.batch=async q=>{
+    sql.exec('BEGIN');
+    try{const out=[];for(const s of q)out.push({meta:await s.run()});sql.exec('COMMIT');return out;}
+    catch(e){sql.exec('ROLLBACK');throw e;}
+  };
+  const token=await a.connect(),binding_id=a.ref+'.linked';
+  const owner=(op,data={},status)=>call('shop/'+op,'a',{binding_id,...data},'A',status);
+  const invoke=(name,args)=>a.tool(token,name,args);
+  const grant=(reminder='off',enabled=true)=>owner('permissions',{enabled,reminder});
+  if(mode!==null)await grant(mode);
+  return {...a,owner,token,binding_id,grant,invoke};
+}
+test('operations require owner opt-in per binding, expose no customer fields, filter both sale channels and store',async t=>{
+  const a=await operations(t,null);
+  const list=async()=> (await (await a.rpc(a.token,'tools/list')).json()).result.tools.map(k=>k.name);
+  assert.equal((await list()).length,3);
+  const denied=()=>a.rpc(a.token,'tools/call',{name:'query_orders_summary'});
+  assert.equal((await denied()).status,403);
+  await a.call('shop/permissions','b',{binding_id:a.binding_id,enabled:true,reminder:'off'},'A',403);
+  await a.grant();
+  assert.equal((await list()).length,8);
+  const orders=await a.invoke('query_orders_summary');
+  assert.equal(orders.new_today,1);assert.equal(orders.awaiting_shipment,1);
+  for(const productId of ['p','p2'])a.sql.prepare("INSERT INTO store_cashier_requests VALUES(?,'succeeded',datetime('now'),?)")
+    .run(uid('a'),JSON.stringify({productId,amount:60,deductPoints:6,mode:'redeem'}));
+  const sales=await a.invoke('query_sales_summary',{start:orders.taipei_date,end:orders.taipei_date});
+  assert.equal(sales.online.paid_cents,3000);assert.equal(sales.online.redeemed_points,12);
+  assert.equal(sales.in_store.payable_cents,5400);
+  assert.deepEqual(sales.online.top_products,[{title:'紅茶',quantity:2}]);
+  const items=await a.invoke('query_product_list');
+  assert.equal(items.products.length,1);assert.equal(items.inventory_available,false);
+  assert.doesNotMatch(JSON.stringify({orders,sales,items}),/private|phone|外店|buyer_uid/);
+  assert.ok((await (await a.rpc(a.token,'tools/call',{name:'query_sales_summary',arguments:{start:'2026-02-30',end:'2026-03-01'}})).json()).result.isError);
+  await a.grant('off',false);
+  assert.equal((await denied()).status,403);
+});
+test('draft replay, isolation, review required, explicit owner publication exactly once',async t=>{
+  const a=await operations(t),b=await mobile(t,'B',a),bt=await b.connect();
+  await a.call('shop/permissions','b',{binding_id:b.ref+'.linked',enabled:true,reminder:'off'},'B');
+  const d=await a.invoke('draft_product',novel),id=d.draft_id;
+  assert.equal((await a.invoke('draft_product',novel)).draft_id,id);
+  const count=()=>a.sql.prepare("SELECT count(*) n FROM store_shop_products WHERE shop_id='A'").get().n;
+  assert.equal(count(),1);assert.equal((await a.owner('products')).drafts[0].content.price_twd,60);
+  assert.equal((await a.call('binding','a',undefined,'A')).waiting,1);
+  assert.equal((await b.rpc(bt,'tools/call',{name:'query_product_drafts',arguments:{draft_id:id}})).status,403);
+  await a.call('shop/publish','b',{binding_id:b.ref+'.linked',id},'B',403);
+  await a.call('shop/publish',a.token,{binding_id:a.binding_id,id},null,403);
+  assert.equal((await a.owner('publish',{id},409)).code,'MUSE_LISTING_REVIEW');
+  assert.equal(count(),1);
+  const value=normalizeProduct({title:novel.title,description:novel.description,price_cents:6000,status:'active',redeem_type:'none',redeem_value:0});
+  const snapshot=await readListingReviewSnapshot(value,{name:'測試商店'});
+  const key=createHash('sha256').update(JSON.stringify({content_hash:snapshot.hash,prompt:listingReviewPromptVersion})).digest('hex');
+  a.sql.prepare("INSERT INTO store_listing_reviews VALUES(?,?,?,'allow',?,?)").run('product:A:'+id,key,listingPolicyVersion,
+    JSON.stringify({decision:'allow',checked_categories:listingCategories,image_count:0,issues:[]}),Date.now()-20);
+  assert.equal((await a.owner('publish',{id})).status,'approved');
+  assert.equal((await a.owner('publish',{id})).replayed,true);
+  assert.equal(count(),2);
+  assert.equal((await a.invoke('query_product_drafts',{draft_id:id})).drafts[0].status,'approved');
+  const d2=await a.invoke('draft_product',{...novel,request_key:'request_02'});
+  await a.owner('reject',{id:d2.draft_id,note:'換圖'});
+  await a.owner('publish',{id:d2.draft_id},409);assert.equal(count(),2);
+});
+test('scheduled Muse checks do not duplicate alerts, stop on revoke and cannot cross shops',async t=>{
+  const a=await operations(t,'muse');
+  const check=()=>a.invoke('check_reminders');
+  assert.equal((await check()).notify,true);
+  assert.equal((await check()).notify,false);
+  const order=s=>a.sql.prepare("INSERT INTO store_commerce_orders(id,shop_id,payment_status) VALUES('3',?,'pending')").run(s);
+  order('B');assert.equal((await check()).notify,false);
+  order('A');assert.equal((await Promise.all([check(),check()])).filter(i=>i.notify).length,1);
+  await a.invoke('draft_product',novel);assert.equal((await check()).pending_approval,1);
+  await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
+  assert.equal((await a.rpc(a.token,'tools/call',{name:'check_reminders'})).status,401);
+});
+test('daily summary only at Taipei 09 for current consenting owner, once a day, never for customer',async t=>{
+  const a=await operations(t),messages=[];
+  const send=async(url,o)=>{messages.push(JSON.parse(o.body));return Response.json({});};
+  const tick=(d=1,h=1)=>deliverMuseOwnerDigest({ACTMASTER_DB:a.db,LINE_CHANNEL_ACCESS_TOKEN:'fake'},send,new Date(Date.UTC(2026,8,d,h)));
+  await tick();await a.grant('line');await tick(1,0);assert.equal(messages.length,0);
+  await Promise.all([tick(),tick()]);await tick();assert.equal(messages.length,1);
+  assert.equal((await a.call('binding','a',undefined,'A')).operations.delivery,'accepted');
+  assert.equal(messages[0].to,uid('a'));assert.doesNotMatch(JSON.stringify(messages),/private/);
+  await a.grant();await tick(2);assert.equal(messages.length,1);
+  await a.grant('line');await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
+  await tick(3);assert.equal(messages.length,1);
 });

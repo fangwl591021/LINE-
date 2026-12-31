@@ -85,3 +85,14 @@
   .mu-panel [data-body]:has([data-muse=mobile]) .mu-guide{grid-column:2;grid-row:1/span 3}
   .mu-panel [data-body]:has([data-daily]) .mu-card:has(.mu-command){grid-column:2;grid-row:1/span 2}
 }
+.mu-panel .mu-ops-help{margin-top:14px;padding-top:14px;border-top:1px solid #dcebe5}
+.mu-panel .mu-ops-help button{margin-top:10px;width:100%}
+.mu-panel .mu-product strong{white-space:nowrap;color:#00745e}
+.mu-panel .mu-product img:not([hidden]){display:block;width:100%;max-height:240px;object-fit:contain;margin-top:8px}
+.mu-panel .mu-product [data-progress]{color:#975017}
+.mu-panel :is(.mu-product,.mu-ops) label{display:grid;gap:4px;margin:12px 0 4px;min-width:0}
+.mu-panel :is(.mu-product,.mu-ops) :is(input,select){width:100%;box-sizing:border-box}
+@media(min-width:720px){
+  .mu-panel [data-body]:has([data-daily]) .mu-card:has(.mu-command){grid-row:auto}
+  .mu-panel .mu-ops{grid-column:1/-1}
+}

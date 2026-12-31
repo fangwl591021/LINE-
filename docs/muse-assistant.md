@@ -10,16 +10,33 @@
 4. 在五分鐘內切回 LINE 原畫面，畫面會自動更新，也可按「查看配對要求」。如頁面已關閉，可重開「商店設定 → Muse 助理」。核對本店名稱、編號及兩邊六位數相同，按「數字相同，確認綁定」。不相符、非本人發起或不再繼續時，請按「撤銷綁定」。過期請重新產生指令。
 5. 保留顯示六位數的授權頁，確認後切回該頁完成跳轉。網路中斷會自動重試，也可按「我已確認，繼續連線」。若授權頁已關閉且尚未完成，撤銷本次配對或等待到期，再按「重新配對 Muse」。點數通會自動檢查進度，只有完成授權交換才顯示「已綁定」及有效期限。點「連線測試」後對 Muse 說「測試連線」，再到點數通「任務紀錄」重新整理，看見「已完成」才代表來回成功。
 6. 手機已綁定的店家開新對話時，可從「綁定 → 給 Muse 的指令」複製完整指令，沿用既有連接器。這份指令不含配對編號。「日常口令」可分別複製「確認連線」、「測試連線」和「處理交辦」。複製只會將文字放到剪貼簿，需自行貼入 Muse 送出。
-7. 到「交辦任務」建立任務，再從「任務紀錄」複製「處理交辦」給 Muse。測試任務則複製「測試連線」。手機連接器由 Muse 呼叫，未設定固定背景輪詢或定時推播。核准、退回和撤銷仍只在點數通操作。每家店使用獨立連接器。切換電腦接收程式與手機前需要先撤銷，撤銷後也請在 Muse 移除舊連接器。
+7. 到「交辦任務」建立任務，再從「任務紀錄」複製「處理交辦」給 Muse。測試任務則複製「測試連線」。交辦由 Muse 呼叫，營運提醒另行選擇。核准、退回和撤銷仍只在點數通操作。每家店使用獨立連接器。切換電腦接收程式與手機前需要先撤銷，撤銷後也請在 Muse 移除舊連接器。
 
-自訂連接器是否可用取決於 Muse 帳號及版本，請參閱 [Meta 的連接器說明](https://www.meta.com/en-gb/help/superintelligence/1687253048996149/)。端到端測試使用標準 MCP 用戶端與模擬手機授權頁，未使用真人 Muse 帳號。點數通僅允許連接器讀取連線狀態、領取該店交辦的資料和回傳結果。請勿把客戶個資放進工作內容。
+自訂連接器是否可用取決於 Muse 帳號及版本，請參閱 [Meta 的連接器說明](https://www.meta.com/en-gb/help/superintelligence/1687253048996149/)。端到端測試使用標準 MCP 用戶端與模擬手機授權頁，未使用真人 Muse 帳號。預設僅允許連接器讀取連線狀態、領取該店交辦的資料和回傳結果。請勿把客戶個資放進工作內容。
 
 ### 手機通訊與驗收
 
 - `POST /api/muse/binding/mobile` 和 `POST /api/muse/binding/confirm` 分別由已登入店主發起與確認。公開配對編號僅用於路由，身分與授權仍由伺服器核對。建立、請求、確認、完成的綁定狀態保留在現有事件紀錄中。
 - 遠端 MCP 位址為 `/api/muse/mcp/{公開配對編號}`，採 Streamable HTTP。透過 `/.well-known/oauth-protected-resource` 與 `/.well-known/oauth-authorization-server` 公開探索資訊。只接受預設的 Meta 回呼網址、PKCE S256 和一次性授權交換。手機授權有效 90 天，無自動延長。撤銷後須重新綁定。
-- 可用工具僅有 `connection_status`、`claim_task`、`complete_task`。測試用 `echo_only=true`，避免領取一般工作。工具輸出只給工作編號與批次編號，平台在伺服器端核對租約。全程使用既有店家資料表及權限，不擴充訂單、付款或發訊能力。
+- 基礎工具有 `connection_status`、`claim_task`、`complete_task`。測試用 `echo_only=true`，避免領取一般工作。領件時提供任務內容、工作編號與批次編號，平台在伺服器端核對租約。全程使用既有店家資料表及權限，不擴充訂單、付款或發訊能力。
 - 以 `node --test test/store-muse.test.mjs test/store-muse-mobile.test.mjs` 執行兩店隔離測試。以 `node test/browser/store-muse.mjs` 驗證兩個獨立瀏覽器視窗的授權往返。未使用正式店家，也不發送訊息。
+
+## 在 Muse 詢問營運和提報新品
+
+手機已綁定的雙向店家或總管自營店，到「綁定 → 營運查詢與提醒」，選擇提醒方式並按「授權並儲存」。複製營運指令到 Muse，請它重新列出工具並核對店名。換綁定須重新授權。所有店主操作沿用本人 LINE 驗證與目前店面。
+
+- 「昨天賣了多少？前五名商品是什麼？」用 `query_sales_summary`，台灣日期 start、end 含首尾，最多 366 天。網購按已付款日統計、含運費，熱銷按網購件數。到店只統計已確認商品折抵紀錄，另列應收。金額欄位以分計。
+- 「今天有幾筆新單、還有幾筆待出貨？」用 `query_orders_summary`。只給彙總，不回傳買家資料。`query_product_list` 每頁 20 筆，未提供庫存時不能推估。
+- 「提報一款 60 元紅茶，介紹是台灣茶葉，圖片希望是白瓷杯。」用 `draft_product`，必填 title、price_twd 整數元、description、request_key（8 到 80 個英數、底線或連字號，重試沿用），可加 image_description。每份有效 7 天，同時最多 20 份待核准。用 `query_product_drafts` 查進度。
+- 店主回「待核准」核對內容，可補照片、選分類和銷售方式，再按「核准並上架」。沿用原商品審核與件數上限，預設無折抵，網購沿用店面運費。原文案交辦仍只存文字。連接器不能核准、改價、刪除或發訊。
+
+提醒預設關閉，兩種方式擇一。
+
+1. Muse 模式需在 Muse 貼上排程指令，確認它能在離線時每 15 分鐘執行並回報下次時間。工具 `check_reminders` 記錄已檢查進度，有新增訂單或待出貨、待核准數增加才回 notify=true。重整綁定頁可查看上次檢查時間。若帳號不支援排程請改選 LINE，並移除舊排程。
+2. LINE 模式由點數通每天台灣時間上午 9 點起分批檢查，每店每天最多一則，只有新增訂單、待出貨或待核准才通知店主。請先加入官方帳號。受理不代表已讀，未確認送達當日不重送。既有訂單通知獨立運作。
+3. 選「不提醒」儲存可保留查詢與提報。「停用營運工具」會關閉新增工具與提醒。解除綁定後舊連接器無法再讀取，請先處理待核准新品。
+
+店主端 `POST /api/muse/shop/{permissions,products,publish,reject}` 皆需要 binding_id，分別管理授權、查待審、上架、退回。MCP 憑證不能用來呼叫這些端點。
 
 ## 管理員和店主
 
@@ -92,4 +109,4 @@ node tools/muse-receiver.mjs https://line-api.example.invalid ./my-muse-adapter.
 
 使用 `node --test test/store-muse.test.mjs` 驗證記憶體 SQLite 的合成店家。安裝 Playwright 與 Chrome 後，以 `node test/browser/store-muse.mjs` 驗證 375 和 1280 像素畫面，可用 PLAYWRIGHT_MODULE 指定本機模組。兩組測試均不需要正式帳號。現行商城原始結構對 owner_uid 有唯一限制，測試另以合成的多店資料驗證必須選店，沒有放寬正式商城限制。
 
-首次發布須先核對 LINE- 的 ACTMASTER_DB 和現役 Worker，再套用一次 [獨立遷移](../migrations/0113_store_muse.sql)，再套用 [店家自動資格遷移](../migrations/0114_muse_store_access.sql)，依序發布 Worker 與前端。請保留現行 Worker 的其他修正、綁定與排程。回退先還原前端與 Worker，保留兩張 Muse 表，不刪歷史資料。Smart Menu 帳號、憑證與資料庫不參與此流程。
+首次發布須先核對 LINE- 的 ACTMASTER_DB 和現役 Worker，再套用一次 [獨立遷移](../migrations/0113_store_muse.sql)，再套用 [店家自動資格遷移](../migrations/0114_muse_store_access.sql)，再套用 [營運授權與新品提報](../migrations/0115_muse_shop_operations.sql)，依序發布 Worker 與前端。請保留現行 Worker 的其他修正、綁定與排程。回退先還原前端與 Worker，保留全部 Muse 表，不刪歷史資料。Smart Menu 帳號、憑證與資料庫不參與此流程。

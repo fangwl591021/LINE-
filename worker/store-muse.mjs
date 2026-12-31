@@ -1,7 +1,9 @@
-// LINE- store boundary. No publishing, messaging, payment or model clients.
+// LINE- store boundary. Task approval saves text only. New product reviews require separate LINE owner actions.
 import {authenticatedUid,resolveStoreAdminActor,DirectoryError} from './store-admin.mjs';
 import {retailRoleSql,vendorRoleSql,ADMIN_ROLES} from '../js/modules/store-cooperation-plans.mjs';
 import {readJson} from './store-shop.mjs';
+import {museShopState,museShopOwner,deliverMuseOwnerDigest,museShopTools,museShopCall} from './muse-shop-operations.mjs';
+export {deliverMuseOwnerDigest};
 import {serveMobile,confirmMobile} from './muse-mobile.mjs';
 
 const base = '/api/muse';
@@ -257,7 +259,8 @@ async function status({db,ws,user,name}){
     WHEN scopes='bind' THEN 'waiting' ELSE 'bound' END AS state FROM muse_tokens WHERE workspace_id=? AND owner_uid=? AND enabled=1 AND binding_id IS NOT NULL`,ws,user);
   const counts=await one(db,`SELECT count(*) FILTER(WHERE status='failed') AS failed,
     count(*) FILTER(WHERE status='pending_approval') AS waiting FROM muse_tasks WHERE workspace_id=? AND created_by=?`,ws,user);
-  return {workspace_id:ws,name,binding:row||{state:'unbound'},...counts};
+  const operations=row?.state==='bound'?await museShopState(db,ws,user,row.binding_id):null;
+  return {workspace_id:ws,name,binding:row||{state:'unbound'},...counts,operations,waiting:counts.waiting+(operations?.pending||0)};
 }
 async function create({db,ws,user,input}){
   fields(input,['type','payload','priority']);
@@ -315,6 +318,7 @@ const decide=approve=>async({id,db,ws,user,input})=>{
 
 
 const actions=new Map([
+  ...['permissions','products','publish','reject'].map(name=>['POST /shop/'+name,ctx=>museShopOwner(ctx,{fields,plain})]),
   ['GET /binding',status],['POST /binding/code',issue],['POST /binding/revoke',revoke],
   ['POST /binding/mobile',ctx=>issue(ctx,true)],
   ['POST /binding/confirm',ctx=>confirmMobile(ctx,{one,ownerGuard,fields,fail,active})],
@@ -342,7 +346,7 @@ export async function handleMuse(request,env,profileMapper,fetcher=fetch){
       }
       const selected=selection(request,new URLSearchParams(),{});
       return await serveMobile({request,db,origin:url.origin,path,query:url.searchParams,input,selected},
-        {one,digest,active,enabled,permissions,random,machine,claim,complete,fields});
+        {one,digest,active,enabled,permissions,random,machine,claim,complete,fields,plain,museShopTools,museShopCall});
     }
     const id=path.match(/^\/tasks\/(mt_[0-9a-f]{32})(?:\/(?:complete|approve|reject))?$/)?.[1];
     const action=actions.get(request.method+' '+(id?path.replace(id,':id'):path));
@@ -355,7 +359,7 @@ export async function handleMuse(request,env,profileMapper,fetcher=fetch){
     }
     const selected=selection(request,url.searchParams,input);
     const db=env.ACTMASTER_DB.withSession?.('first-primary')||env.ACTMASTER_DB;
-    const ctx={request,db,query:url.searchParams,id,input,selected,profileMapper};
+    const ctx={request,db,env,fetcher,query:url.searchParams,id,input,selected,profileMapper};
     if(action===claim||action===complete){
       Object.assign(ctx,await machine(ctx));
     }else if(action!==bind){
