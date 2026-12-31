@@ -206,7 +206,7 @@ function selectColumns() {
 
 // Use the same account-name priority as withAuthor. Public discovery must not
 // expose a placeholder author or substitute names from a private card.
-const PUBLIC_AUTHOR_NAME = validMemberNameSql(`(SELECT name FROM (
+export const PUBLIC_AUTHOR_NAME = validMemberNameSql(`(SELECT name FROM (
   SELECT public_author.name,CASE WHEN public_author.line_id=p.author_user_id THEN 0 ELSE 1 END AS priority
   FROM users public_author WHERE public_author.line_id=p.author_user_id OR public_author.row_id=p.author_user_id
   ) ORDER BY priority LIMIT 1)`);

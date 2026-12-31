@@ -5,7 +5,11 @@
   const errors={
     CONTACT_PUBLIC_CARD_REQUIRED:'請先將本人名片公開，並通過 AI 審核後再留下名片。',
     CONTACT_CARD_REQUIRED:'請先建立本人名片，才能使用站內私訊。',
-    CONTACT_CLOSED:'未開放聯繫。請確認雙方已建立本人名片，且已開放私訊。',
+    CONTACT_MEMBER_REQUIRED:'目前登入的 LINE 帳號沒有完整會員資料，請先到會員專區確認註冊。',
+    CONTACT_CURRENT_ACCOUNT_REQUIRED:'你正在使用舊帳號，請改用目前綁定的 LINE 帳號登入。',
+    CONTACT_SELF:'這是你自己的內容，無法傳送聯繫請求給自己。',
+    CONTACT_INCOMING_DISABLED:'你已關閉新聯絡。請到「交流專區 → 我的聊天 → 設定」勾選「接受新聯絡」，再回來送出。',
+    CONTACT_CLOSED:'目前無法聯繫。請確認內容仍公開，或稍後再試。',
     CONTACT_CHANGED:'收件對象或授權已變更，請關閉後重新確認。',
     CONTACT_NAME_REQUIRED:'會員名稱不完整，請先更新會員資料。',
     CONTACT_LIMIT:'24 小時內已送過相同請求或已達每日上限，請查看寄件紀錄。'
