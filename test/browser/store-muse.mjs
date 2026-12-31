@@ -51,7 +51,11 @@ try{
     await press('關閉本店 Muse');await visible('開通本店 Muse');
     await press('開通本店 Muse');await visible('關閉本店 Muse');
   }
-  await visit(false);await press('Muse 助理');await click('issue');
+  await visit(false);await press('Muse 助理');await visible('手機綁定教學');
+  const fits=async()=>assert.ok(await page.locator('.mu-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await fits();
+  await page.locator('summary').filter({hasText:'電腦接收程式綁定'}).click();
+  await click('issue');
   const code=await page.locator('[data-code]').inputValue();
   const {token}=await call('bind',null,{code});
   await click('refresh');await click('echo');await visible('等待領取');
@@ -68,9 +72,17 @@ try{
   await click('history');await visible('已採用');
   await click('binding');await click('revoke');await visible('已撤銷');
   // A second, fully intercepted page behaves like the phone connector's OAuth browser.
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{
+    async writeText(value){if(window.deny)throw Error('denied');window.copied=value;}
+  }}));
+  const copied=()=>page.evaluate(()=>window.copied);
   await click('mobile');await click('copy-instruction');
   const instruction=await page.locator('[data-prompt]').inputValue();
   assert.ok(!/(?:muse_|oa_|mb_|mc_)[0-9a-f]{32}/.test(instruction));
+  assert.equal(await copied(),instruction);
+  assert.ok(instruction.includes('https://test.invalid/api/muse/mcp/pp_'));
+  assert.ok(!instruction.includes(id));
+  await fits();
   const ref=instruction.match(/pp_[0-9a-f]{32}/)[0];
   const oauth=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
   oauth.setDefaultTimeout(8000);
@@ -107,6 +119,27 @@ try{
   assert.equal(tokenReply.status,200);
   assert.ok(checks>=2);
   await visible('已綁定');
+  const before=sql.prepare('SELECT count(*) n FROM muse_tasks').get().n;
+  await click('daily');
+  const daily=await copied();
+  for(const tool of ['connection_status','claim_task','complete_task','echo_only','task_id','batch'])assert.ok(daily.includes(tool));
+  assert.ok(!daily.includes(ref)&&!daily.includes(id)&&!daily.includes('https://'));
+  for(const [i,text] of ['確認連線','測試連線','處理交辦'].entries()){
+    await click('phrase:'+i);assert.equal(await copied(),text);
+  }
+  assert.equal(sql.prepare('SELECT count(*) n FROM muse_tasks').get().n,before);
+  await page.evaluate(()=>window.deny=true);
+  await click('daily');
+  assert.equal(await page.locator('[data-daily]').evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),daily);
+  await click('phrase:2');
+  assert.equal(await page.locator('[data-feedback] textarea').inputValue(),'處理交辦');
+  await page.evaluate(()=>window.deny=false);
+  await fits();
+  await click('echo');await visible('等待領取');await click('phrase:1');assert.equal(await copied(),'測試連線');
+  await click('new');await page.locator('[data-kind]').selectOption('product_copy');
+  await page.locator('[data-text]').fill('測試商品');await click('send');await visible('處理交辦');
+  await click('phrase:2');assert.equal(await copied(),'處理交辦');await fits();
+  await click('failed');await visible('目前沒有失敗的任務');await click('binding');
   await click('revoke');await visible('已撤銷');
   await oauth.close();
   await click('mobile');await visible('等待 Muse 提出配對');
