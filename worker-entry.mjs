@@ -22,7 +22,7 @@ import { deliverStoreOrderLineNotices } from './worker/store-order-line-notices.
 import { deliverStoreOrderSaleEmail } from './worker/store-order-sale-email.mjs';
 import { handleStoreInviteBinding } from './worker/store-invite-binding.mjs';
 import { handleStoreAdmin } from './worker/store-admin.mjs';
-import { handleMuse, sweepMuse } from './worker/store-muse.mjs';
+import { handleMuse, sweepMuse, deliverMuseOwnerDigest } from './worker/store-muse.mjs';
 import { handleAdminOverviewStats } from './worker/admin-overview-stats.mjs';
 import { handleStoreAdminPins } from './worker/store-admin-pins.mjs';
 import { handleStoreAdminProducts } from './worker/store-admin-products.mjs';
@@ -705,6 +705,7 @@ export default {
     if (controller?.cron === '* * * * *') {
       if (env.ACTMASTER_DB && ctx?.waitUntil) {
         ctx.waitUntil(sweepMuse(env.ACTMASTER_DB).catch(() => console.error('muse_lease_sweep_failed')));
+        ctx.waitUntil(deliverMuseOwnerDigest(env).catch(() => console.error('muse_digest_failed')));
       }
       const orderNotices = deliverStoreOrderLineNotices(env).catch(() => console.error('store_order_line_notice_cron_failed'));
       if (ctx?.waitUntil) ctx.waitUntil(orderNotices);

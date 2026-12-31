@@ -118,7 +118,7 @@ async function management(db,shop,role,after='') {
   return {success:true,shop:publicStore(shop),store_invite_url:shop?.status==='active'?brandedStoreInviteUrl(shop.id):'',...(shop?await productPage(db,shop.id,true,after):{products:[],product_next:''}),product_count:count.total,product_limit:plan.productLimit,cooperation_plan:plan};
 }
 // Catalog-only quota; this does not grant cashier, payment or order-management access.
-const capacity = `EXISTS(SELECT 1 FROM users u WHERE u.line_id=? AND u.role IS ? AND ${retailRoleSql()} AND ${productQuotaSql('u.role',"SELECT count(*) FROM store_shop_products p WHERE p.shop_id=? AND p.status!='archived' AND p.id!=?")})`;
+export const capacity = `EXISTS(SELECT 1 FROM users u WHERE u.line_id=? AND u.role IS ? AND ${retailRoleSql()} AND ${productQuotaSql('u.role',"SELECT count(*) FROM store_shop_products p WHERE p.shop_id=? AND p.status!='archived' AND p.id!=?")})`;
 function publicStore(shop) { if(!shop) return null; const {owner_uid,...visible}=shop; return visible; }
 export async function handleStoreShop(request,env,fetcher=fetch) {
   const url=new URL(request.url);

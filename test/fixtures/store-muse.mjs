@@ -23,6 +23,7 @@ export function fixture(t){
     if(k==='a'||k==='b')sql.prepare("INSERT INTO store_shop_stores VALUES(?,?,'測試商店','active')").run(k.toUpperCase(),uid(k));
   }
   sql.exec(readFileSync(new URL('../../migrations/0113_store_muse.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../migrations/0115_muse_shop_operations.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0114_muse_store_access.sql',import.meta.url),'utf8'));
   const db={prepare(q){
     const s=sql.prepare(q);let args=[];

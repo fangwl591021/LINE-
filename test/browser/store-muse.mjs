@@ -119,6 +119,14 @@ try{
   assert.equal(tokenReply.status,200);
   assert.ok(checks>=2);
   await visible('已綁定');
+  await page.locator('[data-reminder]').selectOption('muse');
+  await click('ops-save');await visible('下一步，請 Muse 建立排程');
+  await click('ops-copy');assert.match(await copied(),/check_reminders/);await fits();
+  sql.prepare("INSERT INTO muse_product_drafts VALUES('draft',?,?,?,'request_1',?,'pending_approval',unixepoch(),unixepoch()+600,NULL,NULL,NULL,NULL)")
+    .run(id,uid('a'),ref+'.linked',JSON.stringify({title:'測試茶飲',description:'<b>商品文字</b>',price_twd:60}));
+  await click('pending');await visible('<b>商品文字</b>');await fits();
+  await click('return:0');await visible('已退回新品');
+  await click('binding');await click('ops-off');await visible('未授權');
   const before=sql.prepare('SELECT count(*) n FROM muse_tasks').get().n;
   await click('daily');
   const daily=await copied();
