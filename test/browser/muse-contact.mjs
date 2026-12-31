@@ -8,7 +8,8 @@ const id='22222222-2222-4222-8222-222222222222';
 try{
  for(const width of [375,1280]){
   const page=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
-  const views=[],errors=[],requests=[];page.setDefaultTimeout(5000);
+  const views=[],errors=[],requests=[];
+  let paused=false;page.setDefaultTimeout(5000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname;
@@ -24,6 +25,7 @@ try{
       if(req.method()==='OPTIONS')return route.fulfill({headers,status:204});
       assert.equal(req.headers().authorization,'Bearer fake');
       const data=req.postDataJSON();requests.push(data);
+      if(paused)return route.fulfill({status:403,headers,json:{success:false,code:'CONTACT_INCOMING_DISABLED'}});
       const item={name:'測試會員',kind:'product',subject:'試用商品',purpose:'interest',id:7,created:1800123456};
       return route.fulfill({headers,json:{success:true,items:[item],threadId:id,preview:{recipientName:'收件店家',displayName:item.name,muse:true,museShop:'合成店',subject:item.subject,card:'test-only'},confirmation:'mock'}});
     }
@@ -50,6 +52,12 @@ try{
   assert(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=innerWidth));
   await click('關閉');
   assert.deepEqual(requests.map(r=>r.op),['preview']);
+  paused=true;
+  await click('我有興趣');
+  await page.getByText(/勾選「接受新聯絡」/).waitFor();
+  assert.equal(await page.getByText('同意並送出').count(),0);
+  await click('關閉');
+  paused=false;
   await page.locator('button.shop-product-title').click();
   await click('我有興趣');
   await page.getByText('同意並送出').waitFor();

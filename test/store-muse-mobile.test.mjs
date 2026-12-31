@@ -241,6 +241,7 @@ test('daily summary only at Taipei 09 for current consenting owner, once a day, 
 
 
 function radarSeed(a){
+  a.sql.exec("UPDATE users SET name='測試會員' WHERE name IS NULL");
   for(const k of ['a','b']){
     a.sql.prepare('INSERT INTO card_contacts(row_id,line_id) VALUES(?,?)').run('card'+k,uid(k));
     a.sql.prepare('INSERT INTO exchange_zone_posts(post_handle,author_user_id) VALUES(?,?)').run('post'+k,uid(k));
@@ -324,7 +325,7 @@ async function contactFixture(t){
     const {confirmation}=await call('d',{op:'preview',...target});
     return {...target,op:'submit',consent:'contact-v1',confirmation};
   };
-  return {...a,call,list,confirm};
+  return {...a,api:a.call,call,list,confirm};
 }
 test('explicit contact requires confirmed recipient, splits inbox and Muse fields, never reveals a private card',async t=>{
   const a=await contactFixture(t),{call,list,confirm}=a;
@@ -437,4 +438,46 @@ test('radar: consent and order arrive together, subsequent stock persists with o
   assert.deepEqual(first.contacts,[{name:'會員d',source_type:'商品',intent:'我有興趣，請聯繫我'}]);
   assert.deepEqual(second.contacts,[]);assert.equal(second.notify,false);
   assert.equal(sql.prepare('SELECT sum(notified+seen) n FROM muse_contact_requests').get().n,0);
+});
+
+
+test('contact: the public wall, views, likes and opt-in follow author visibility, not a legacy expiry',async t=>{
+  const a=await contactFixture(t),{sql,call,confirm,list}=a;
+  sql.exec("UPDATE exchange_zone_posts SET expires_at='2025-01-01' WHERE post_handle='posta'");
+  const target={kind:'post',id:'posta',purpose:'interest'};
+  const submit=await confirm(target);
+  assert.equal((await list('a')).length,0);
+  sql.exec("UPDATE exchange_zone_posts SET status='hidden'");
+  await call('d',submit,403);
+  sql.exec("UPDATE exchange_zone_posts SET status='published'; UPDATE users SET name='未命名' WHERE name='會員a'");
+  await call('d',submit,403);
+  sql.exec("UPDATE users SET name='會員a' WHERE name='未命名'");
+  await call('d',submit);
+  await a.api('radar/views','d',{views:[{kind:'post',id:'posta'}]},null);
+  sql.prepare("INSERT INTO exchange_zone_post_likes(post_handle,user_id) VALUES('posta',?)").run(uid('d'));
+  assert.equal((await list('a')).length,1);
+  assert.deepEqual(await list('b'),[]);
+  const alert=await a.invoke('check_reminders');
+  assert.deepEqual(alert.contacts,[{name:'會員d',source_type:'貼文',intent:'我有興趣，請聯繫我'}]);
+  assert.equal(alert.radar.post_views.new,1);
+  assert.equal(alert.radar.likes.new,1);
+  assert.deepEqual((await a.invoke('check_reminders')).contacts,[]);
+});
+test('contact: distinguish own settings and account errors without disclosing a block or peer preferences',async t=>{
+  const {call,sql}=await contactFixture(t);
+  const reason=async who=>(await call(who,{op:'preview',kind:'shop',id:'A',purpose:'interest'},403)).code;
+  assert.equal(await reason('a'),'CONTACT_SELF');
+  sql.prepare('INSERT INTO member_chat_preferences VALUES(?,0)').run('row'+uid('d'));
+  assert.equal(await reason('d'),'CONTACT_INCOMING_DISABLED');
+  sql.prepare('UPDATE member_chat_preferences SET member_id=?').run('row'+uid('a'));
+  assert.equal(await reason('d'),'CONTACT_CLOSED');
+  sql.exec('DELETE FROM member_chat_preferences');
+  sql.prepare('INSERT INTO member_chat_blocks VALUES(?,?)').run('row'+uid('a'),'row'+uid('d'));
+  assert.equal(await reason('d'),'CONTACT_CLOSED');
+  sql.exec('DELETE FROM member_chat_blocks');
+  sql.prepare("INSERT INTO user_identity_links VALUES(?,?,'active')").run(uid('d'),uid('c'));
+  assert.equal(await reason('d'),'CONTACT_CURRENT_ACCOUNT_REQUIRED');
+  sql.prepare("DELETE FROM users WHERE line_id=?").run(uid('d'));
+  assert.equal(await reason('d'),'CONTACT_MEMBER_REQUIRED');
+  assert.equal(sql.prepare('SELECT count(*) n FROM muse_contact_requests').get().n,0);
 });

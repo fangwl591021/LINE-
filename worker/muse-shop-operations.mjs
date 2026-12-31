@@ -1,4 +1,5 @@
 // Every operation is bound to the explicitly opted-in phone pairing, including scheduled reads.
+import {PUBLIC_AUTHOR_NAME} from './exchange-zone.mjs';
 import {vendorRoleSql} from '../js/modules/store-cooperation-plans.mjs';
 import {normalizeProduct,requireProductRedemption,capacity} from './store-shop.mjs';
 import {requireListingReview,ListingReviewError} from './store-listing-review.mjs';
@@ -227,7 +228,8 @@ const muPublicCard=`c.source_type='self_profile' AND c.visibility='public'
   AND coalesce(c.ai_review_status,'passed')='passed'`;
 const muCardOwner="coalesce(nullif(c.profile_user_id,''),nullif(c.line_id,''),c.owner_user_id)";
 const muOnlyShop="(SELECT count(*) FROM store_shop_stores owned WHERE owned.owner_uid=s.owner_uid)=1";
-const muPublicPost="p.status='published' AND (coalesce(p.expires_at,'')='' OR datetime(p.expires_at)>=CURRENT_TIMESTAMP)";
+// The wall stopped expiring posts automatically. Historic dates do not hide published posts.
+const muPublicPost=`p.status='published' AND ${PUBLIC_AUTHOR_NAME}`;
 async function muRecord(db,actor,items){
   const signals=await Promise.all(items.map(async ({kind,id})=>{
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([actor,kind,id])));
@@ -411,7 +413,20 @@ async function mcPreview(db,user,{kind,id,purpose}){
     AND EXISTS(SELECT 1 FROM card_contacts c WHERE c.source_type='self_profile'
       AND coalesce(c.archived_at,'')='' AND coalesce(c.merged_into_row_id,'')=''
       AND ${muCardOwner} IN (b.line_id,b.row_id)) LIMIT 2`,id,user);
-  if(rows.length!==1)muFail('CONTACT_CLOSED',403);
+  if(rows.length!==1){
+    // Only diagnose the caller's own settings. Never disclose a block or the peer's preferences.
+    const me=await muRead(db,`SELECT a.row_id,
+      EXISTS(SELECT 1 FROM member_chat_preferences x WHERE x.member_id=a.row_id AND x.accepting=0) paused,
+      EXISTS(SELECT 1 FROM user_identity_links l JOIN users n ON n.line_id=l.new_line_id
+        WHERE l.old_line_id=a.line_id AND l.status='active' AND n.row_id<>a.row_id) outdated,
+      EXISTS(SELECT 1 FROM (${mcSources[kind]}) t WHERE t.who=a.line_id OR (t.shop='' AND t.who=a.row_id)) self
+      FROM users a WHERE a.line_id=?2`,id,user);
+    if(!me?.row_id)muFail('CONTACT_MEMBER_REQUIRED',403);
+    if(me.outdated)muFail('CONTACT_CURRENT_ACCOUNT_REQUIRED',403);
+    if(me.self)muFail('CONTACT_SELF',403);
+    if(me.paused)muFail('CONTACT_INCOMING_DISABLED',403);
+    muFail('CONTACT_CLOSED',403);
+  }
   const row=rows[0];
   if(!row.cardId)muFail(purpose==='card'?'CONTACT_PUBLIC_CARD_REQUIRED':'CONTACT_CARD_REQUIRED',403);
   const displayName=mcClean(row.displayName,48);
