@@ -7,6 +7,13 @@
   const productLabels={'食':'餐飲食品','宿':'住宿方案','遊':'旅遊休閒','購':'購物商品','行':'交通接送','服務':'服務方案','製造':'手作製品',unclassified:'未分類'};
   const categoryIcons={'':'✦','食':'☕','宿':'⌂','遊':'☀','購':'🛍','行':'🚆','服務':'♡','製造':'⚙'};
   const shellPaths={home:'M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10',store:'M3 9 5 3h14l2 6M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v9h14v-9M10 21v-6h4v6',scan:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',history:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5',user:'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 22v-3a8 8 0 0 1 16 0v3',bell:'M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10M9 21h6',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'};
+  Object.assign(shellPaths,{
+    orders:'M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6M9 12h4',
+    sales:'M3 20h18M5 16v-3m6 3V9m6 7v-5M4 9l6-5 5 2 5-4',
+    muse:'M10 3c1 6 2 7 8 9-6 1-7 3-8 9-1-6-3-8-8-9 5-2 7-3 8-9ZM19 2v6m-3-3h6M19 16v4m-2-2h4',
+    qr:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h2v3h-2zM20 14h1v3M14 21h3m3-1h1v1',
+    card:'M2 5h20v14H2zM6 10a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M5 15q2.5-3 5 0M13 10h5m-5 4h3'
+  });
   const shellIcon=name=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shellPaths[name]||shellPaths.store}"/></svg>`;
   let exploreModule,exploreLoading;
   function loadExploreView(){
@@ -158,7 +165,7 @@
     const initialProductCurrent=()=>!initialProductSession||(root.isConnected&&content.isConnected&&root.contains(content)&&window.currentPage==='store-shop'&&initialProductSession.owner===window.currentUserProfile?.userId&&initialProductSession.role===window.userRole&&initialProductSession.token===window.liff?.getAccessToken?.());
     root.classList.add('shop-lifestyle','shop-points-theme');
     root.classList.toggle('shop-compact-shell',!storefrontIsCurrent);
-    for(const [id,file,version]of [['store-reference-shell-css','store-reference-shell',5],['store-explore-view-css','store-explore-view',2],['store-merchant-workbench-css','store-merchant-workbench',1]]){
+    for(const [id,file,version]of [['store-reference-shell-css','store-reference-shell',6],['store-explore-view-css','store-explore-view',2],['store-merchant-workbench-css','store-merchant-workbench',1]]){
       if(!document.getElementById(id)){const link=document.createElement('link');link.id=id;link.rel='stylesheet';link.href='css/'+file+'.css?v='+version;document.head.appendChild(link);}
     }
     if(!storefrontIsCurrent){
@@ -644,34 +651,63 @@
       };
       box.querySelector('[data-discard]').onclick=()=>{preview.hidden=true;status.textContent='已保留原文。';};
     }
+    function settingsOverview(s) {
+      const plan=cooperationPlan?.label||(redeemOnly()?'折抵店家':productLimit===null?'平台管理員':'雙向完整版');
+      const fees=productLimit===20?'・年費未稅 NT$ 6,000／含稅 NT$ 6,300':redeemOnly()?'・免費':'';
+      const tool=(action,icon,label,name=label,disabled=false)=>
+        `<button type="button" data-do="${action}" aria-label="${name}" title="${name}" ${disabled?'disabled':''}><span>${shellIcon(icon)}</span>${label}</button>`;
+      const tools=[
+        shop&&canTransact()&&tool('online-manage','orders','訂單收款','網路訂單／收款設定'),
+        shop&&canTransact()&&tool('sales','sales','業績查詢'),
+        shop&&tool('muse','muse','Muse 助理'),
+        shop&&!standalone&&tool('share-store','qr','邀請分享','商城邀請 QR／網址',s.status!=='active')
+      ].filter(Boolean);
+      return `<section class="shop-settings-overview" aria-label="我的店面">
+        <div class="ss-identity">
+          <span class="ss-mark">${shellIcon('store')}</span>
+          <div><h2>${esc(s.name||'建立我的店面')}</h2><p data-shop-cooperation-plan>${esc(plan)}</p></div>
+          <span class="ss-state ${s.status==='active'?'is-live':''}">${!shop?'未建立':s.status==='active'?'已公開':s.status==='draft'?'草稿':'未公開'}</span>
+        </div>
+        ${tools.length?`<div class="ss-tools" role="group" aria-label="店家常用功能">${tools.join('')}</div>`:''}
+      </section>
+      <details class="shop-settings-guide" ${shop?'':'open'}>
+        <summary>合作方案與上架說明</summary>
+        <p>合作方案：${esc(plan)}${fees}</p>
+        <ol class="shop-listing-steps" aria-label="公司與商品上架步驟"><li>填寫公司介紹、電話與地址</li><li>選擇公開狀態，儲存店面</li><li>按「新增商品」，核對後儲存上架</li></ol>
+        <p>草稿不對外顯示，公開後才能分享商城邀請。</p>
+        <p>${esc(root.querySelector('.shop-notice').textContent)}</p>
+      </details>`;
+    }
     function renderManage(card=null,unavailable=false) {
       const s=shop||{};
       const quotaNotice=productLimit===null?'管理員不設商品總數上限，每頁載入 100 件。':redeemOnly()?'折抵店家免費，可上架 1 件商品，支援網購及購物金折抵、實體店家交易與到店消費；不能贈點，到店取貨尚待確認。草稿也計入名額，封存後可更換。':'雙向完整版年費未稅 NT$ 6,000（含稅 NT$ 6,300），可上架 20 件商品，支援網購、到店取貨、贈點與折抵。草稿也計入名額，封存後可更換。';
-      content.innerHTML=`<h2>我的店面</h2><p>只有按「儲存店面」才會建立或更新。草稿不對外顯示。</p><form data-form="store" class="shop-box" data-version="${s.version||0}">${input('name','店家名稱 *',s.name,80)}${input('description','店家介紹',s.description,2000,true)}${storeCategorySelect(s.category)}${input('address','地址',s.address,200)}${input('phone','聯絡電話',s.phone,40)}${input('hours','營業時間',s.hours,200)}${imageInput('店面封面圖片',s.image_url,'store',s.cover_video_url)}${select('status','公開狀態',[['draft','草稿／暫不公開'],['active','公開店面']],s.status||'draft')}<button class="primary">儲存店面</button></form>${shop?`<div class="shop-row"><button data-do="view" data-id="${esc(shop.id)}" ${shop.status!=='active'?'disabled':''}>查看公開店面</button><button data-do="copy" data-id="${esc(shop.id)}">複製商城網址</button><button data-do="new" class="primary" ${atCapacity()?'disabled':''}>新增商品</button></div><h2>商品管理（${productCount} 件${productLimit===null?'・不限件數':`／上限 ${productLimit} 件`}）</h2><p class="shop-meta">${quotaNotice}</p><div class="shop-editor"></div><div class="shop-grid">${items.map(p=>product(p,true)).join('')}</div>`:'<p>儲存店面後即可新增商品。</p>'}`;
-      content.querySelector('h2').insertAdjacentHTML('afterend','<ol class="shop-listing-steps" aria-label="公司與商品上架步驟"><li>填寫公司介紹、電話與地址</li><li>選擇公開狀態，儲存店面</li><li>按「新增商品」，核對後儲存上架</li></ol>');
-      content.querySelector('h2').insertAdjacentHTML('afterend',`<p data-shop-cooperation-plan>合作方案：${esc(cooperationPlan?.label||(redeemOnly()?'折抵店家':productLimit===null?'平台管理員':'雙向完整版'))}${productLimit===20?'・年費未稅 NT$ 6,000／含稅 NT$ 6,300':redeemOnly()?'・免費':''}</p>`);
+      content.innerHTML=`<form data-form="store" class="shop-box shop-settings-form" data-version="${s.version||0}">${input('name','店家名稱 *',s.name,80)}${input('description','店家介紹',s.description,2000,true)}${storeCategorySelect(s.category)}${input('address','地址',s.address,200)}${input('phone','聯絡電話',s.phone,40)}${input('hours','營業時間',s.hours,200)}${imageInput('店面封面圖片',s.image_url,'store',s.cover_video_url)}${select('status','公開狀態',[['draft','草稿／暫不公開'],['active','公開店面']],s.status||'draft')}<p class="shop-meta">只有按「儲存店面」才會建立或更新。草稿不對外顯示。</p><button class="primary">儲存店面</button></form>${shop?`<div class="shop-row"><button data-do="view" data-id="${esc(shop.id)}" ${shop.status!=='active'?'disabled':''}>查看公開店面</button><button data-do="copy" data-id="${esc(shop.id)}">複製商城網址</button><button data-do="new" class="primary" ${atCapacity()?'disabled':''}>新增商品</button></div><h2>商品管理（${productCount} 件${productLimit===null?'・不限件數':`／上限 ${productLimit} 件`}）</h2><p class="shop-meta">${quotaNotice}</p><div class="shop-editor"></div><div class="shop-grid">${items.map(p=>product(p,true)).join('')}</div>`:'<p>儲存店面後即可新增商品。</p>'}`;
       content.querySelector('[data-form="store"] [name="phone"]').type='tel';
       content.querySelector('[data-form="store"] [name="status"]').closest('label').insertAdjacentHTML('afterend',`<p class="shop-meta">${listingNotice}</p>`);
       content.insertAdjacentHTML('beforeend',moreButton(productNext,true));
-      if(shop&&!standalone) content.insertAdjacentHTML('afterbegin',`<button type="button" data-do="share-store" ${shop.status!=='active'?'disabled':''}>商城邀請 QR／網址</button>`);
-      if(canAdmin())content.insertAdjacentHTML('afterbegin','<button type="button" data-do="admin-stores">管理員・店家列表</button>');
+      content.insertAdjacentHTML('afterbegin',settingsOverview(s));
       const storeName=content.querySelector('[data-form="store"] [name="name"]').closest('label');
       const nameRow=document.createElement('div');nameRow.className='shop-store-name-row';
       storeName.before(nameRow);nameRow.append(storeName);
-      nameRow.insertAdjacentHTML('beforebegin','<div class="shop-store-name-row"><label>統一編號（選填）<input type="text" inputmode="numeric" maxlength="8" data-store-tax-id placeholder="填 8 位統編，名稱可留白"></label><button type="button" data-do="store-registry-draft">統編查公司</button></div>');
-      nameRow.insertAdjacentHTML('beforeend','<button type="button" data-do="store-ai-draft">✨ AI 產生店家草稿</button>');
-      nameRow.insertAdjacentHTML('afterend','<p class="shop-meta">統編／公司名稱用來找到正確商家；AI 自行搜尋官網、品牌與公開社群的營業內容，不用登記項目作介紹。網址非必填；先預覽、核對來源，勾選帶入後再儲存。</p><div data-store-ai-draft></div>');
+      nameRow.insertAdjacentHTML('beforebegin','<div class="shop-store-name-row"><label>統一編號（選填）<input type="text" inputmode="numeric" maxlength="8" data-store-tax-id placeholder="輸入 8 位統編"></label><button type="button" data-do="store-registry-draft">統編查公司</button></div>');
+      nameRow.insertAdjacentHTML('beforeend','<button type="button" data-do="store-ai-draft" aria-label="✨ AI 產生店家草稿">AI 產生草稿</button>');
+      nameRow.insertAdjacentHTML('afterend','<p class="shop-meta">AI 可依統編或店名搜尋公開資料，網址非必填。請核對來源後再帶入。</p><div data-store-ai-draft></div>');
       renderStoreCoverPreview(content.querySelector('[data-form="store"]'));
       content.querySelector('[data-form="store"] .shop-image-field>p')?.insertAdjacentHTML('afterend','<p class="shop-meta" data-shop-cover-guide>建議尺寸：800 × 533 px（約 3:2 橫式）。前台依版位滿版置中裁切，重要文字與主體請置中並預留四周邊界；上傳原圖仍完整保留。</p>');
       if(cooperationPlan?.id==='full'||(canAdmin()&&cardImportAdminOwner&&cardImportAdminOwner===window.currentUserProfile?.userId)){
         const form=content.querySelector('[data-form="store"]');
         if(shop)existingStoreImport(form);else applyStoreCard(form,card,unavailable);
       }
+      const storeForm=content.querySelector('[data-form="store"]');
+      const heading='<h3 class="ss-form-title">店面資料</h3>';
+      const importButton=storeForm.querySelector('[data-import-card]');
+      if(importButton?.parentElement){
+        importButton.insertAdjacentHTML('afterbegin',shellIcon('card'));
+        importButton.closest('section').classList.add('ss-import');
+        importButton.insertAdjacentHTML('beforebegin',heading);
+      }else storeForm.insertAdjacentHTML('afterbegin',heading);
       addProductTags();
       if(managedShops.length>1)content.insertAdjacentHTML('afterbegin',`<label>管理店家<select data-manage-shop>${managedShops.map(s=>`<option value="${esc(s.id)}" ${s.id===shop?.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>`);
-      if(shop) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="muse">Muse 助理</button>');
-      if(shop&&canTransact()) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="sales" class="primary">業績查詢</button>');
-      if(shop&&canTransact()) content.insertAdjacentHTML('afterbegin','<button type="button" data-do="online-manage">網路訂單／收款設定</button>');
       if(shop&&canTransact()) {
         content.querySelector('.shop-grid').insertAdjacentHTML('beforebegin',onlineWarningBox('catalog'));
         void checkOnlineWarnings();
@@ -1246,8 +1282,8 @@
       });
       return;
     }
-    if(!standalone)root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button data-do="online-orders">我的網路訂單</button>');
-    if(canAdmin())root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button type="button" data-do="admin-stores">管理員・店家列表</button>');
+    if(!standalone)root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button data-do="online-orders" aria-label="我的網路訂單">我的<span class="ss-long">網路</span>訂單</button>');
+    if(canAdmin())root.querySelector('.shop-bar').insertAdjacentHTML('beforeend','<button type="button" data-do="admin-stores" aria-label="管理員・店家列表">管理員<span class="ss-long">・店家列表</span></button>');
     void run(async()=>{
       if((standalone&&new URL(location.href).searchParams.has('shop'))||(!standalone&&section==='store')) {
         if(!isShopId(id))throw new Error('商城連結格式不正確，請向店家取得新的邀請網址');

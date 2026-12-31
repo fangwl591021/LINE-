@@ -9,7 +9,15 @@ const {mkdirSync}=require('node:fs');
     for(const width of [320,390,1366]){
       const context=await browser.newContext({viewport:{width,height:844}}),page=await context.newPage();
       const external=[];page.on('request',r=>{if(!r.url().startsWith(base))external.push(r.url());});
-      await page.goto(base,{waitUntil:'networkidle'});await page.locator('[data-store-tax-id]').fill('24456660');
+      await page.goto(base,{waitUntil:'networkidle'});
+      const overview=page.locator('.shop-settings-overview');
+      await overview.waitFor();
+      assert.equal(await overview.locator('.ss-tools button').count(),4);
+      assert.equal(await overview.locator('[data-do=share-store]').isDisabled(),true);
+      assert.equal(await page.locator('[data-do=admin-stores]').count(),0);
+      assert.equal(await page.locator('.shop-settings-guide').evaluate(el=>el.open),false);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      await page.locator('[data-store-tax-id]').fill('24456660');
       await page.getByRole('button',{name:'統編查公司',exact:true}).click();
       await page.getByRole('status').filter({hasText:'官方登記資料已查到'}).waitFor();
       assert.equal(await page.locator('[data-ai-field="description"]').count(),0);
