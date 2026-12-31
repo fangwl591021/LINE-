@@ -254,6 +254,9 @@ async function rpc(ctx,ops){
     return error(-32602,'Unknown tool');
   }catch(e){
     if(e.museStatus===401)return denied();
+    if(e.message==='MUSE_REMINDERS_DISABLED')return result({isError:true,content:[{type:'text',
+      text:'請店主至點數通「商店設定 → Muse 助理 → 營運查詢與提醒」選擇「Muse 每 15 分鐘檢查」並授權儲存，再重新檢查。'}]});
+    if(e.message==='MUSE_CHECK_BUSY')return result({isError:true,content:[{type:'text',text:'其他巡店檢查正在進行，請稍後重試。'}]});
     if(e.museStatus===403)throw e;
     if(!e.museStatus)throw e;
     return result({isError:true,content:[{type:'text',text:e.museStatus===409?'租約、結果或任務狀態不符，請勿重複處理。':'請核對欄位與文字，勿包含憑證。'}]});

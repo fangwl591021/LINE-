@@ -13,9 +13,9 @@ export function fixture(t){
     CREATE TABLE card_contacts(row_id TEXT PRIMARY KEY,profile_user_id TEXT,line_id TEXT,owner_user_id TEXT,
       visibility TEXT DEFAULT 'public',source_type TEXT DEFAULT 'self_profile',archived_at TEXT,merged_into_row_id TEXT,ai_review_status TEXT);
     CREATE TABLE exchange_zone_posts(post_handle TEXT PRIMARY KEY,author_user_id TEXT,status TEXT DEFAULT 'published',expires_at TEXT);
-    CREATE TABLE card_social_likes(card_id TEXT,owner_user_id TEXT,liker_user_id TEXT);
-    CREATE TABLE exchange_zone_post_likes(like_id INTEGER PRIMARY KEY AUTOINCREMENT,post_handle TEXT,user_id TEXT);
-    CREATE TABLE ai_match_interests(interest_id INTEGER PRIMARY KEY AUTOINCREMENT,target_card_row_id TEXT,target_owner_user_id TEXT,sender_user_id TEXT);
+    CREATE TABLE card_social_likes(card_id TEXT,owner_user_id TEXT,liker_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE exchange_zone_post_likes(like_id INTEGER PRIMARY KEY AUTOINCREMENT,post_handle TEXT,user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE ai_match_interests(interest_id INTEGER PRIMARY KEY AUTOINCREMENT,target_card_row_id TEXT,target_owner_user_id TEXT,sender_user_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE store_shop_stores(id TEXT PRIMARY KEY,owner_uid TEXT,name TEXT,status TEXT);
     CREATE TABLE store_shop_products(id TEXT,shop_id TEXT,title TEXT,description TEXT,image_url TEXT,price_cents INTEGER,
       redeem_type TEXT,redeem_value INTEGER,status TEXT,category TEXT,purchase_mode TEXT,shipping_fee_cents INTEGER,version INTEGER,updated_at TEXT);
@@ -33,6 +33,7 @@ export function fixture(t){
   sql.exec(readFileSync(new URL('../../migrations/0114_muse_store_access.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0116_muse_opportunity_radar.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0117_muse_contact_requests.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../migrations/0118_muse_reminder_summary.sql',import.meta.url),'utf8'));
   sql.exec(`CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
     CREATE TABLE member_chat_preferences(member_id TEXT,accepting INTEGER);
     ALTER TABLE card_contacts ADD COLUMN name TEXT;
