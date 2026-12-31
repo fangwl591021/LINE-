@@ -1,6 +1,6 @@
 // LINE- store boundary. No publishing, messaging, payment or model clients.
 import {authenticatedUid,resolveStoreAdminActor,DirectoryError} from './store-admin.mjs';
-import {retailRoleSql,ADMIN_ROLES} from '../js/modules/store-cooperation-plans.mjs';
+import {retailRoleSql,vendorRoleSql,ADMIN_ROLES} from '../js/modules/store-cooperation-plans.mjs';
 import {readJson} from './store-shop.mjs';
 import {serveMobile,confirmMobile} from './muse-mobile.mjs';
 
@@ -18,14 +18,19 @@ const invalid = () => fail('MUSE_TOKEN_INVALID',401);
 const one = (db,sql,...args) => db.prepare(sql).bind(...args).first();
 const active = "revoked_at IS NULL AND expires_at>unixepoch()";
 
+// An absent entitlement follows the vendor role. An explicit denial or a
+// different owner always wins, even if the current owner is an admin.
+const museRole = alias => `${retailRoleSql()} AND (${alias}.requires_vendor=0 OR ${vendorRoleSql()})`;
+const shopAccess = `CASE WHEN m.workspace_id IS NULL THEN coalesce(${vendorRoleSql()},0)
+  WHEN m.owner_uid=s.owner_uid AND m.enabled=1 AND ${museRole('m')} THEN 1 ELSE 0 END`;
 const enabled = `enabled=1 AND issued_by=owner_uid AND EXISTS(
   SELECT 1 FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
-  WHERE s.id=muse_tokens.workspace_id AND s.owner_uid=muse_tokens.owner_uid AND ${retailRoleSql()})`;
+  WHERE s.id=muse_tokens.workspace_id AND s.owner_uid=muse_tokens.owner_uid AND ${museRole('muse_tokens')})`;
 const liveToken = `EXISTS(SELECT 1 FROM muse_tokens WHERE workspace_id=? AND token_hash=?
   AND scopes='${permissions}' AND ${active} AND ${enabled} AND owner_uid=muse_tasks.created_by)`;
 const ownerGuard = `EXISTS(SELECT 1 FROM muse_tokens m JOIN store_shop_stores s ON s.id=m.workspace_id
   JOIN users u ON u.line_id=s.owner_uid WHERE m.enabled=1 AND m.owner_uid=s.owner_uid
-  AND s.id=? AND s.owner_uid=? AND ${retailRoleSql()})`;
+  AND s.id=? AND s.owner_uid=? AND ${museRole('m')})`;
 function fields(obj,keys) {
   if(!obj || Array.isArray(obj) || typeof obj!=='object' || Object.keys(obj).some(k=>!keys.includes(k))) fail('MUSE_INVALID_FIELDS');
 }
@@ -65,9 +70,9 @@ async function platform({db,selected:ws,user,input,request,profileMapper}){
   if(!ws)fail('MUSE_SELECT_SHOP',409);
   const actor=await resolveStoreAdminActor(db,user,profileMapper);
   if(actor.line_id!==user||!ADMIN_ROLES.includes(String(actor.role).toLowerCase()))forbidden();
-  const shop=await one(db,`SELECT s.name,s.owner_uid,coalesce(m.enabled,0) AS enabled
-    FROM store_shop_stores s LEFT JOIN muse_tokens m ON m.workspace_id=s.id AND m.owner_uid=s.owner_uid
-    WHERE s.id=?`,ws);
+  const shop=await one(db,`SELECT s.name,s.owner_uid,${shopAccess} AS enabled
+    FROM store_shop_stores s LEFT JOIN users u ON u.line_id=s.owner_uid
+    LEFT JOIN muse_tokens m ON m.workspace_id=s.id WHERE s.id=?`,ws);
   if(!shop)forbidden();
   if(request.method==='GET')return {shop};
   fields(input,['enabled','owner_uid']);
@@ -79,9 +84,11 @@ async function platform({db,selected:ws,user,input,request,profileMapper}){
       AND EXISTS(SELECT 1 FROM users WHERE line_id=? AND lower(role) IN ('admin','總管'))
       AND (?=0 OR EXISTS(SELECT 1 FROM users u WHERE u.line_id=s.owner_uid AND ${retailRoleSql()}))
     ON CONFLICT(workspace_id) DO UPDATE SET enabled=excluded.enabled,changed_by=excluded.changed_by,
-      owner_uid=excluded.owner_uid,token_hash=NULL,revoked_at=unixepoch(),revoked_by=excluded.changed_by,
+      owner_uid=excluded.owner_uid,requires_vendor=0,token_hash=NULL,revoked_at=unixepoch(),revoked_by=excluded.changed_by,
       scopes=NULL,binding_id=NULL,issued_by=NULL,issued_at=NULL,bound_at=NULL,expires_at=NULL
     WHERE muse_tokens.enabled<>excluded.enabled OR muse_tokens.owner_uid<>excluded.owner_uid
+       OR (muse_tokens.requires_vendor=1 AND excluded.enabled=1 AND NOT EXISTS(
+         SELECT 1 FROM users u WHERE u.line_id=excluded.owner_uid AND ${vendorRoleSql()}))
     RETURNING enabled`,flag,user,flag?'enabled':'disabled',user,ws,shop.owner_uid,user,flag);
   if(!row&&shop.enabled!==flag)fail('MUSE_SHOP_CHANGED',409);
   return {enabled:!!flag};
@@ -89,9 +96,9 @@ async function platform({db,selected:ws,user,input,request,profileMapper}){
 
 async function owner(ctx){
   const {db,user,selected}=ctx;
-  const shops=(await db.prepare(`SELECT s.id,s.name,coalesce(m.enabled,0) AS enabled
+  const shops=(await db.prepare(`SELECT s.id,s.name,${shopAccess} AS enabled
     FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
-    LEFT JOIN muse_tokens m ON m.workspace_id=s.id AND m.owner_uid=s.owner_uid
+    LEFT JOIN muse_tokens m ON m.workspace_id=s.id
     WHERE s.owner_uid=? AND ${retailRoleSql()} ORDER BY s.id`).bind(user).all()).results;
   if(!selected&&shops.length>1)
     return response({success:false,code:'MUSE_SELECT_SHOP',error:'MUSE_SELECT_SHOP',shops},409);
@@ -217,6 +224,14 @@ async function issue({db,ws,user,input},mobile=false){
   fields(input,[]);
   const binding=mobile?'pp_'+random(16):crypto.randomUUID();
   const code=mobile?random(32):'mb_'+random(16);
+  // Only the selected, authenticated owner starting pairing can provision a row.
+  // A concurrent manual block cannot be overwritten by this insert or the update below.
+  await db.prepare(`INSERT INTO muse_tokens(workspace_id,owner_uid,enabled,requires_vendor,changed_by,audit_json)
+    SELECT s.id,s.owner_uid,1,1,s.owner_uid,json_array(json_object(
+      'event','auto_enabled','by',s.owner_uid,'owner',s.owner_uid,'at',unixepoch()))
+    FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid
+    WHERE s.id=? AND s.owner_uid=? AND ${vendorRoleSql()} AND ${retailRoleSql()}
+    ON CONFLICT(workspace_id) DO NOTHING`).bind(ws,user).run();
   const row=await one(db,`UPDATE muse_tokens SET binding_id=?,token_hash=?,scopes='bind',
     issued_by=?,issued_at=unixepoch(),changed_by=?,expires_at=unixepoch()+300,
     bound_at=NULL,revoked_at=NULL,revoked_by=NULL

@@ -46,7 +46,11 @@ try{
   const press=name=>page.getByRole('button',{name,exact:true}).click();
   const visible=name=>page.getByText(name,{exact:false}).first().waitFor();
   const click=key=>page.locator('[data-muse="'+key+'"]').click();
-  await visit(true);await press('Muse 開通設定');await press('開通本店 Muse');await visible('關閉本店 Muse');
+  await visit(true);await press('Muse 開通設定');await visible('關閉本店 Muse');
+  if(width===1280){
+    await press('關閉本店 Muse');await visible('開通本店 Muse');
+    await press('開通本店 Muse');await visible('關閉本店 Muse');
+  }
   await visit(false);await press('Muse 助理');await click('issue');
   const code=await page.locator('[data-code]').inputValue();
   const {token}=await call('bind',null,{code});
