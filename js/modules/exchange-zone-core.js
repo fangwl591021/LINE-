@@ -321,6 +321,7 @@
     }).join('');
     bindAvatarImages(list);
     checkWallPosters(list);
+    list.querySelectorAll('[data-exchange-post-handle]').forEach(el=>window.observeMuseView?.(el,'post',el.dataset.exchangePostHandle));
   }
 
   function pauseWallVideos() {
@@ -882,6 +883,7 @@
       await restoreWallFrame(result.post);
       if (!current()) return;
       renderDrawer(result.post);
+      window.observeMuseView?.(document.getElementById('exchange-zone-drawer-content')?.firstElementChild,'post',handle);
     } catch (error) {
       if (!current()) return;
       const title = document.getElementById('exchange-zone-drawer-title');

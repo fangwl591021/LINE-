@@ -1,4 +1,5 @@
-import {deliverMuseOwnerDigest} from '../worker/store-muse.mjs';
+import {recordMuseShopInterest} from '../worker/muse-shop-operations.mjs';
+import {deliverMuseOwnerDigest,sweepMuse} from '../worker/store-muse.mjs';
 import {listingPolicyVersion,listingReviewPromptVersion,listingCategories,readListingReviewSnapshot} from '../worker/store-listing-review.mjs';
 import {normalizeProduct} from '../worker/store-shop.mjs';
 import {test} from 'node:test';
@@ -236,4 +237,74 @@ test('daily summary only at Taipei 09 for current consenting owner, once a day, 
   await a.grant();await tick(2);assert.equal(messages.length,1);
   await a.grant('line');await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
   await tick(3);assert.equal(messages.length,1);
+});
+
+
+function radarSeed(a){
+  for(const k of ['a','b']){
+    a.sql.prepare('INSERT INTO card_contacts(row_id,line_id) VALUES(?,?)').run('card'+k,uid(k));
+    a.sql.prepare('INSERT INTO exchange_zone_posts(post_handle,author_user_id) VALUES(?,?)').run('post'+k,uid(k));
+  }
+  return {
+    views:[{kind:'shop',id:'A'},{kind:'product',id:'p'},{kind:'card',id:'carda'},{kind:'post',id:'posta'}],
+    send:(views,user='d',status=200)=>a.call('radar/views',user,{views},null,status),
+    check:()=>a.invoke('check_reminders'),
+    like:(k,actor)=>{
+      a.sql.prepare('INSERT INTO card_social_likes VALUES(?,?,?)').run('card'+k,uid(k),uid(actor));
+      a.sql.prepare('INSERT INTO exchange_zone_post_likes(post_handle,user_id) VALUES(?,?)').run('post'+k,uid(actor));
+      a.sql.prepare('INSERT INTO ai_match_interests(target_card_row_id,target_owner_user_id,sender_user_id) VALUES(?,?,?)')
+        .run('card'+k,uid(k),uid(actor));
+    }
+  };
+}
+test('radar: opt-in watermark, per-store delta, all eight signals, no PII or duplicate reminders',async t=>{
+  const a=await operations(t),{views,send,check,like}=radarSeed(a);
+  like('a','c');await send(views);
+  await a.grant('muse');
+  const b=await mobile(t,'B',a),bt=await b.connect();
+  await a.call('shop/permissions','b',{binding_id:b.ref+'.linked',enabled:true,reminder:'muse'},'B');
+  const bCheck=()=>b.tool(bt,'check_reminders');
+  await check();await bCheck();
+  assert.equal((await check()).notify,false);
+  await send(views,'a');like('a','a');
+  assert.equal((await check()).notify,false);
+  await Promise.all([send(views),send(views)]);
+  await send([...views,...views]);
+  like('a','d');
+  await recordMuseShopInterest(a.db,uid('d'),'A');
+  await recordMuseShopInterest(a.db,uid('d'),'A');
+  assert.equal((await bCheck()).notify,false);
+  const results=await Promise.all([check(),check()]);
+  assert.equal(results.filter(r=>r.notify).length,1);
+  const alert=results.find(r=>r.notify);
+  assert.deepEqual(alert.radar,{card_views:1,product_views:1,post_views:1,shop_views:1,card_likes:1,post_likes:1,card_interests:1,shop_interests:1});
+  assert.doesNotMatch(JSON.stringify(alert),/U[a-f]{32}|carda|private|posta|stamp|cursor/);
+  assert.equal((await check()).notify,false);
+  like('b','d');await send([{kind:'shop',id:'B'}]);
+  assert.equal((await check()).notify,false);
+  const cross=await bCheck();assert.equal(cross.radar.shop_views,1);assert.equal(cross.radar.post_likes,1);
+  assert.equal((await bCheck()).notify,false);
+  a.sql.exec('UPDATE muse_radar_events SET created_at=created_at-901');
+  await send(views);assert.equal((await check()).radar.card_views,1);
+  await a.grant('off');await send(views,'b');like('a','b');
+  await a.grant('muse');const renewed=await check();assert.ok(Object.values(renewed.radar).every(n=>n===0));
+});
+test('radar: forbidden fake signals, non-public resources, disabled stores, ambiguous ownership and revoke',async t=>{
+  const a=await operations(t,'muse'),{views,send,check,like}=radarSeed(a);
+  await check();
+  await send(views,null,401);await send(views,a.token,403);
+  await send([{kind:'shop_interest',id:'A'}],'d',400);
+  await send([{kind:'post',id:'posta',owner_uid:uid('b')}],'d',400);
+  await send(Array(9).fill(views[0]),'d',400);
+  a.sql.exec("UPDATE card_contacts SET source_type='scanned'; UPDATE exchange_zone_posts SET status='hidden'; UPDATE store_shop_products SET status='draft';UPDATE store_shop_stores SET status='draft'");
+  await send(views);like('a','c');assert.equal((await check()).notify,false);
+  a.sql.exec("UPDATE card_contacts SET source_type='self_profile';UPDATE exchange_zone_posts SET status='published'");
+  a.sql.prepare("INSERT INTO store_shop_stores(id,owner_uid,name,status) VALUES('A2',?,'Second','active')").run(uid('a'));
+  await send(views);like('a','d');assert.equal((await check()).notify,false);
+  a.sql.exec("DELETE FROM store_shop_stores WHERE id='A2';UPDATE store_shop_stores SET status='active'");
+  await send(views);assert.equal((await check()).radar.card_views,1);
+  await a.call('binding/revoke','a',{binding_id:a.binding_id},'A');
+  const n=()=>a.sql.prepare('SELECT count(*) n FROM muse_radar_events').get().n;
+  const before=n();await send(views,'b');assert.equal(n(),before);
+  a.sql.exec('UPDATE muse_radar_events SET created_at=created_at-604801');await sweepMuse(a.db);assert.equal(n(),0);
 });
