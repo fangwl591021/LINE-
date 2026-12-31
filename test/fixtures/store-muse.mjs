@@ -32,6 +32,13 @@ export function fixture(t){
   sql.exec(readFileSync(new URL('../../migrations/0115_muse_shop_operations.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0114_muse_store_access.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0116_muse_opportunity_radar.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../migrations/0117_muse_contact_requests.sql',import.meta.url),'utf8'));
+  sql.exec(`CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
+    CREATE TABLE member_chat_preferences(member_id TEXT,accepting INTEGER);
+    ALTER TABLE card_contacts ADD COLUMN name TEXT;
+    ALTER TABLE card_contacts ADD COLUMN updated_at TEXT;
+    ALTER TABLE card_contacts ADD COLUMN pool_eligible INTEGER DEFAULT 0;
+    ALTER TABLE exchange_zone_posts ADD COLUMN title TEXT;`);
   const db={prepare(q){
     const s=sql.prepare(q);let args=[];
     return {bind(...a){args=a;return this;},async first(){return s.get(...args)||null;},
@@ -47,7 +54,7 @@ export function fixture(t){
     if(user)headers.authorization='Bearer '+user;
     if(shop)headers['X-Workspace-Id']=shop;
     const req=new Request('https://test.invalid/api/muse/'+path,{headers,method:data===undefined?'GET':'POST',body:JSON.stringify(data)});
-    const res=await handleMuse(req,{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
+    const res=await handleMuse(req,{ACTMASTER_DB:db,EXCHANGE_ZONE_ACCESS_MODE:'open'},storeInviteProfileView,fetcher);
     const out=await res.json();
     if(status)assert.equal(res.status,status,path+' '+(out.code||''));
     return {...out,http:res.status};

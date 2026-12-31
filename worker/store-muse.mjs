@@ -2,7 +2,8 @@
 import {authenticatedUid,resolveStoreAdminActor,DirectoryError} from './store-admin.mjs';
 import {retailRoleSql,vendorRoleSql,ADMIN_ROLES} from '../js/modules/store-cooperation-plans.mjs';
 import {readJson} from './store-shop.mjs';
-import {recordMuseViews,museShopState,museShopOwner,deliverMuseOwnerDigest,museShopTools,museShopCall} from './muse-shop-operations.mjs';
+import {handleMemberChat} from './member-chat.mjs';
+import {museContact,recordMuseViews,museShopState,museShopOwner,deliverMuseOwnerDigest,museShopTools,museShopCall} from './muse-shop-operations.mjs';
 export {deliverMuseOwnerDigest};
 import {serveMobile,confirmMobile} from './muse-mobile.mjs';
 
@@ -122,6 +123,7 @@ export async function sweepMuse(db,ws=null) {
     WHERE ${ws?'workspace_id=? AND ('+due+')':'id IN (SELECT id FROM muse_tasks WHERE '+due+' LIMIT 200)'}`;
   const stmt=db.prepare(sql);
   await (ws?stmt.bind(ws):stmt).run();
+  if(!ws)await db.prepare("DELETE FROM muse_contact_requests WHERE id IN (SELECT id FROM muse_contact_requests WHERE created_at<=unixepoch()-2592000 LIMIT 500)").run();
   if(!ws)await db.prepare("DELETE FROM muse_radar_events WHERE id IN (SELECT id FROM muse_radar_events WHERE created_at<unixepoch()-604800 LIMIT 500)").run();
 }
 
@@ -318,8 +320,10 @@ const decide=approve=>async({id,db,ws,user,input})=>{
 };
 
 
+const contact=ctx=>museContact(ctx,{fields,digest,chat:handleMemberChat});
 const recordViews=ctx=>recordMuseViews(ctx.db,ctx.user,ctx.input,fields);
 const actions=new Map([
+  ['POST /radar/contact',contact],
   ['POST /radar/views',recordViews],
   ...['permissions','products','publish','reject'].map(name=>['POST /shop/'+name,ctx=>museShopOwner(ctx,{fields,plain})]),
   ['GET /binding',status],['POST /binding/code',issue],['POST /binding/revoke',revoke],
@@ -368,7 +372,7 @@ export async function handleMuse(request,env,profileMapper,fetcher=fetch){
     }else if(action!==bind){
       if(/^Bearer muse_/i.test(request.headers.get('Authorization')||'')){await machine(ctx);forbidden();}
       ctx.user=await authenticatedUid(request,fetcher);
-      if(action!==platform&&action!==recordViews){
+      if(action!==platform&&action!==recordViews&&action!==contact){
         const choice=await owner(ctx);
         if(choice)return choice;
       }

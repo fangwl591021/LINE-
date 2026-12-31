@@ -303,6 +303,113 @@ async function muRadarDelta(db,ws,g){
   return {mark,radar:{card_views,shop_views,product_views,post_views,shop_interests,...likes}};
 }
 
+
+// Explicit requests are isolated from anonymous radar events. No reverse lookup of stamps.
+const mcAllowed=`a.row_id IS NOT NULL AND a.row_id<>'' AND b.row_id IS NOT NULL AND b.row_id<>'' AND a.line_id<>b.line_id
+  AND NOT EXISTS(SELECT 1 FROM member_chat_blocks x WHERE (x.member_id=a.row_id AND x.blocked_id=b.row_id)
+    OR (x.member_id=b.row_id AND x.blocked_id=a.row_id))
+  AND NOT EXISTS(SELECT 1 FROM member_chat_preferences x WHERE x.member_id IN (a.row_id,b.row_id) AND x.accepting=0)
+  AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND l.old_line_id IN (a.line_id,b.line_id)
+    AND EXISTS(SELECT 1 FROM users linked WHERE linked.line_id=l.new_line_id))`;
+const mcCard=`c.source_type='self_profile' AND coalesce(c.archived_at,'')='' AND coalesce(c.merged_into_row_id,'')=''
+  AND ${muCardOwner} IN (a.line_id,a.row_id)`;
+const mcShare=`c.visibility='public' AND c.ai_review_status='passed' AND c.pool_eligible=1`;
+const mcCurrent=`FROM muse_contact_requests r JOIN users a ON a.line_id=r.sender JOIN users b ON b.line_id=r.recipient
+  JOIN card_contacts c ON c.row_id=r.card_id AND ${mcCard}
+  WHERE r.created_at>unixepoch()-2592000 AND ${mcAllowed} AND (r.purpose='interest' OR (${mcShare}))
+  AND (r.workspace='' OR EXISTS(SELECT 1 FROM store_shop_stores s WHERE s.id=r.workspace AND s.owner_uid=b.line_id))`;
+const mcSources={
+  shop:"SELECT owner_uid who,name topic,id shop FROM store_shop_stores WHERE id=?1 AND status='active'",
+  product:"SELECT s.owner_uid who,p.title topic,s.id shop FROM store_shop_products p JOIN store_shop_stores s ON s.id=p.shop_id WHERE p.id=?1 AND p.status='active' AND s.status='active'",
+  card:`SELECT ${muCardOwner} who,c.name topic,'' shop FROM card_contacts c WHERE c.row_id=?1 AND ${muPublicCard}`,
+  post:`SELECT p.author_user_id who,p.title topic,'' shop FROM exchange_zone_posts p WHERE p.post_handle=?1 AND ${muPublicPost}`
+};
+const mcClean=(s,n)=>String(s||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,n);
+async function mcPreview(db,user,{kind,id,purpose}){
+  if(!Object.hasOwn(mcSources,kind)||!['interest','card'].includes(purpose)||typeof id!=='string'||!id||id.length>180)muFail();
+  const rows=await muRows(db,`SELECT a.name displayName,b.name recipientName,b.line_id recipient,t.topic,t.shop,
+    (SELECT c.row_id FROM card_contacts c WHERE ${mcCard} ${purpose==='card'?'AND '+mcShare:''}
+      ORDER BY c.updated_at DESC,c.row_id LIMIT 1) cardId
+    FROM (${mcSources[kind]}) t JOIN users b ON b.line_id=t.who OR (t.shop='' AND b.row_id=t.who)
+    JOIN users a ON a.line_id=?2 WHERE ${mcAllowed}
+    AND EXISTS(SELECT 1 FROM card_contacts c WHERE c.source_type='self_profile'
+      AND coalesce(c.archived_at,'')='' AND coalesce(c.merged_into_row_id,'')=''
+      AND ${muCardOwner} IN (b.line_id,b.row_id)) LIMIT 2`,id,user);
+  if(rows.length!==1)muFail('CONTACT_CLOSED',403);
+  const row=rows[0];
+  if(!row.cardId)muFail(purpose==='card'?'CONTACT_PUBLIC_CARD_REQUIRED':'CONTACT_CARD_REQUIRED',403);
+  const displayName=mcClean(row.displayName,48);
+  const recipientName=mcClean(row.shop&&kind==='shop'?row.topic:row.recipientName,64);
+  if(!displayName||!recipientName)muFail('CONTACT_NAME_REQUIRED',409);
+  const grant=await muRead(db,`SELECT g.revision,s.id ws,s.name shopName ${muScope}
+    AND g.enabled=1 AND g.reminder='muse' AND s.owner_uid=?
+    AND (s.id=? OR (?='' AND ${muOnlyShop})) LIMIT 1`,row.recipient,row.shop,row.shop);
+  return {recipient:row.recipient,cardId:row.cardId,workspace:row.shop||grant?.ws||'',revision:grant?.revision||'',
+    preview:{displayName,recipientName,subject:mcClean(row.topic,90)||recipientName,museShop:mcClean(grant?.shopName,64),
+      muse:!!grant,...(purpose==='card'?{card:row.cardId}:{})}};
+}
+export async function museContact({db,user,input:x,selected,request,env,fetcher},{fields,digest,chat}){
+  if(selected)muFail();
+  const op=x.op;
+  if(op==='preview'||op==='submit'){
+    fields(x,op==='preview'?['op','kind','id','purpose']:['op','kind','id','purpose','consent','confirmation']);
+    const info=await mcPreview(db,user,x);
+    const {recipient,workspace,revision,cardId,preview}=info;
+    const confirmation=await digest(JSON.stringify(['contact-v1',user,x.kind,x.id,x.purpose,info]));
+    if(op==='preview')return {preview,confirmation};
+    if(x.consent!=='contact-v1'||x.confirmation!==confirmation)muFail('CONTACT_CHANGED',409);
+    const created=await muRead(db,`INSERT INTO muse_contact_requests
+      (sender,recipient,workspace,revision,kind,resource,subject,purpose,display_name,card_id,consent)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'contact-v1'
+      WHERE NOT EXISTS(SELECT 1 FROM muse_contact_requests WHERE sender=?1 AND recipient=?2
+        AND kind=?5 AND resource=?6 AND purpose=?8 AND created_at>unixepoch()-86400)
+      AND (SELECT count(*) FROM muse_contact_requests WHERE sender=?1 AND created_at>unixepoch()-86400)<30
+      RETURNING id`,user,recipient,workspace,revision,x.kind,x.id,preview.subject,x.purpose,preview.displayName,cardId);
+    if(!created)muFail('CONTACT_LIMIT',429);
+    return {sent:true};
+  }
+  if(op==='unread'){
+    fields(x,['op']);
+    return muRead(db,`SELECT count(*) unread ${mcCurrent} AND r.recipient=? AND r.seen=0`,user);
+  }
+  if(op==='list'){
+    fields(x,['op','sent','before']);
+    if(typeof x.sent!=='boolean'||!Number.isSafeInteger(x.before)||x.before<0)muFail();
+    // Keep withdrawal available to the sender even after hiding a card or blocking a recipient.
+    const rows=x.sent?await muRows(db,`SELECT r.id,r.kind,r.subject,r.purpose,r.created_at created,b.name recipientName
+      FROM muse_contact_requests r LEFT JOIN users b ON b.line_id=r.recipient
+      WHERE r.sender=?1 AND r.created_at>unixepoch()-2592000 AND (?2=0 OR r.id<?2) ORDER BY r.id DESC LIMIT 21`,user,x.before)
+      :await muRows(db,`SELECT r.id,r.kind,r.subject,r.purpose,r.display_name name,r.created_at created,r.seen,
+      CASE WHEN r.purpose='card' THEN r.card_id ELSE '' END card ${mcCurrent}
+      AND r.recipient=?1 AND (?2=0 OR r.id<?2) ORDER BY r.id DESC LIMIT 21`,user,x.before);
+    return {items:rows.slice(0,20),more:rows.length>20};
+  }
+  fields(x,['op','id']);
+  if(!Number.isSafeInteger(x.id)||x.id<=0)muFail();
+  if(op==='withdraw'){
+    const row=await muRead(db,'DELETE FROM muse_contact_requests WHERE id=? AND sender=? RETURNING id',x.id,user);
+    if(!row)muFail('CONTACT_CLOSED',403);
+    return {withdrawn:true};
+  }
+  if(!['seen','reply'].includes(op))muFail();
+  const row=await muRead(db,`UPDATE muse_contact_requests SET seen=1 WHERE id IN
+    (SELECT r.id ${mcCurrent} AND r.id=? AND r.recipient=?) RETURNING card_id`,x.id,user);
+  if(!row)muFail('CONTACT_CLOSED',403);
+  if(op==='seen')return {seen:true};
+  // Reuse private chat authentication, identity resolution, blocks and permissions. No message is sent.
+  const res=await chat(new Request(new URL('/v1/member-chat/threads',request.url),{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:request.headers.get('Authorization')},
+    body:JSON.stringify({cardHandle:row.card_id})}),env,fetcher);
+  const result=await res.json();
+  if(!res.ok||!result.success||!result.id)muFail('CONTACT_CLOSED',403);
+  return {threadId:result.id};
+}
+async function mcNotifications(db,ws,g){
+  return muRows(db,`UPDATE muse_contact_requests SET notified=1 WHERE id IN
+    (SELECT r.id ${mcCurrent} AND r.revision=? AND r.workspace=? AND r.recipient=? AND r.notified=0
+     ORDER BY r.id LIMIT 20) RETURNING display_name AS name,kind,purpose`,g.revision,ws,g.owner_uid);
+}
+
 async function muCheck(db,ws,binding,g){
   const {cursor,...counts}=await muCounts(db,ws,binding,g.owner_uid,g.last_order);
   const {mark,radar}=await muRadarDelta(db,ws,g);
@@ -310,7 +417,9 @@ async function muCheck(db,ws,binding,g){
     WHERE binding_id=? AND revision=? AND last_order=? AND shipping=? AND waiting=? AND radar_cursor=? AND reminder='muse' AND enabled=1
     RETURNING checked_at`,cursor,counts.awaiting_shipment,counts.pending_approval,mark,binding,g.revision,g.last_order,g.shipping,g.waiting,g.radar_cursor);
   const notify=!!changed&&(counts.new_orders>0||counts.awaiting_shipment>g.shipping||counts.pending_approval>g.waiting||Object.values(radar).some(n=>n>0));
-  return changed?{notify,...counts,radar}:{notify:false};
+  if(!changed)return {notify:false};
+  const contacts=await mcNotifications(db,ws,g);
+  return {notify:notify||contacts.length>0,...counts,radar,...(contacts.length?{contacts}:{})};
 }
 
 // Only owners who chose LINE. One fixed summary per Taiwan day, never a recipient or message from MCP.
