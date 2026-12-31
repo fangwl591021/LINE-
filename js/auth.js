@@ -849,6 +849,7 @@ async function renderElectronicCard(content, loadCard, refId, netId, isCurrent =
         '</section>' +
       '</main>';
     setTimeout(() => {
+      if (isCurrent()) window.observeMuseView?.(content.firstElementChild,'card',cardId);
       if (isCurrent()) window.initSocialLikeWidget?.(cardId, netId || 'admin', content);
     }, 0);
     return true;
@@ -3718,6 +3719,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               };
               document.getElementById('ro-card-container').innerHTML = window.getPreviewHTML(sc, 'ro', cfgParams);
               document.getElementById('readonly-card-modal').classList.remove('hidden');
+              window.observeMuseView?.(document.getElementById('ro-card-container'),'card',sc.rowId);
             }
           }
         } catch(e){}

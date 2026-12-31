@@ -38,6 +38,15 @@
 
 店主端 `POST /api/muse/shop/{permissions,products,publish,reject}` 皆需要 binding_id，分別管理授權、查待審、上架、退回。MCP 憑證不能用來呼叫這些端點。
 
+### AI 商機雷達
+
+在「綁定 → 營運查詢與提醒」選 Muse 每 15 分鐘，儲存並複製新版營運與排程指令給 Muse。已有排程請更新同一份。點數通不替店主啟用排程。LINE 每日摘要不含商機。
+
+- `check_reminders` 每次成功檢查時前移進度。只有商機增加也會讓 `notify` 為 true。`radar` 回傳相較上次檢查新增的次數，不代表不重複訪客人數。沒有通知就不打擾店主。
+- `card_views`、`shop_views`、`product_views`、`post_views` 分別計入登入會員查看公開本人名片、店面、商品詳情、動態牆貼文或內文。畫面可見至少一秒才回報，同一會員與同一項目 15 分鐘內去重。只看列表縮圖、未登入、店主本人及隱藏頁面不計。網路失敗可能漏計。只在啟用 Muse 排程期間收集，事件最多保留約七天，按批清除。
+- `card_likes`、`post_likes`、`card_interests` 統計檢查時仍有效的新增按讚與名片配對興趣，取消不算新增。`shop_interests` 來自馬車商路「我有興趣」通知受理成功，同會員同店 24 小時合併。共用同一店主而無法確定歸屬哪家店的個人名片與貼文不分派。
+- `POST /api/muse/radar/views` 使用既有 LINE 身分，只接受最多八筆 views（kind、id）。客戶端不能指定收件店家、次數或互動類型。伺服器核對公開狀態、歸屬與各店目前的授權版本。Muse 只收到計數，無法取得訪客或原始資料。重綁與重開不補送歷史紀錄。
+
 ## 管理員和店主
 
 1. 雙向店與總管自營店依店主角色自動取得資格。折抵店家仍需個別開通。總管在「管理員・店家列表 → Muse 開通設定」可逐店關閉或重新開通。手動關閉優先，店主異動後須重新審核。總管不能替別人綁定或核准任務。讀取狀態不建立憑證，首次發起配對才記錄自動開通。降為折抵店家後自動授權失效。
@@ -109,4 +118,4 @@ node tools/muse-receiver.mjs https://line-api.example.invalid ./my-muse-adapter.
 
 使用 `node --test test/store-muse.test.mjs` 驗證記憶體 SQLite 的合成店家。安裝 Playwright 與 Chrome 後，以 `node test/browser/store-muse.mjs` 驗證 375 和 1280 像素畫面，可用 PLAYWRIGHT_MODULE 指定本機模組。兩組測試均不需要正式帳號。現行商城原始結構對 owner_uid 有唯一限制，測試另以合成的多店資料驗證必須選店，沒有放寬正式商城限制。
 
-首次發布須先核對 LINE- 的 ACTMASTER_DB 和現役 Worker，再套用一次 [獨立遷移](../migrations/0113_store_muse.sql)，再套用 [店家自動資格遷移](../migrations/0114_muse_store_access.sql)，再套用 [營運授權與新品提報](../migrations/0115_muse_shop_operations.sql)，依序發布 Worker 與前端。請保留現行 Worker 的其他修正、綁定與排程。回退先還原前端與 Worker，保留全部 Muse 表，不刪歷史資料。Smart Menu 帳號、憑證與資料庫不參與此流程。
+首次發布須先核對 LINE- 的 ACTMASTER_DB 和現役 Worker，再套用一次 [獨立遷移](../migrations/0113_store_muse.sql)，再套用 [店家自動資格遷移](../migrations/0114_muse_store_access.sql)，再套用 [營運授權與新品提報](../migrations/0115_muse_shop_operations.sql) 和 [商機雷達](../migrations/0116_muse_opportunity_radar.sql)，依序發布 Worker 與前端。請保留現行 Worker 的其他修正、綁定與排程。回退先還原前端與 Worker，保留全部 Muse 表，不刪歷史資料。Smart Menu 帳號、憑證與資料庫不參與此流程。

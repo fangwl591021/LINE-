@@ -190,7 +190,8 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,prepar
 我問業績時用 query_sales_summary，start、end 用台灣日期 YYYY-MM-DD，金額以分除以100轉為元，分開說網購已付款和到店應收。訂單用 query_orders_summary，商品用 query_product_list，沒有庫存資料就說未提供。
 我要求提報新品才使用 draft_product，核對 title、price_twd 整數元、description 和選填 image_description，缺資料先問。每次新品產生不同的 request_key（8 至 80 個英數字或底線），重試使用相同內容與識別碼。用 query_product_drafts 查進度，待核准時提醒我回點數通補圖和審核。`+
       (reminder==='muse'?`
-請確認排程能在我離線時呼叫此連接器並提醒我。能做到才建立或更新唯一一個本店排程，每 15 分鐘呼叫 check_reminders，只在 notify=true 時私下提醒我新增訂單、待出貨及待核准件數，不領任務。回報排程是否已建立與下次時間。授權失效或工具停用就停止。若不支援，清楚告知我改用 LINE 每日摘要。`:
+請確認能離線執行並私下提醒我，再建立或更新唯一一個本店 AI 商機雷達排程，每 15 分鐘呼叫一次 check_reminders，不領任務。回報是否成功與下次台灣時間。若不支援請明說，LINE 每日摘要只涵蓋營運待辦。授權失效或工具停用請停止。
+只在 notify=true 時提醒，商機單獨增加也要通知。彙整新增訂單 new_orders、目前待出貨 awaiting_shipment 和待核准 pending_approval，以及 radar 回傳的新增次數。card_views 名片、shop_views 商城、product_views 商品、post_views 貼文瀏覽，card_likes 名片讚、post_likes 貼文讚、card_interests 名片有興趣、shop_interests 店家有興趣。商機只列正數，無資料不推測。不重複累加、不猜訪客或推算人數。用繁體中文附店名、台灣時間和一則行動建議。`:
         '\n若之前有本店的 check_reminders 提醒排程，請取消，不建立新排程。');
     return `<section class="mu-card mu-ops"><div class="mu-title"><h3>營運查詢與提醒</h3>
       <span class="ss-state ${enabled?'is-live':''}">${enabled?'已授權':'未授權'}</span></div>
@@ -198,10 +199,11 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,prepar
       <label>主動提醒<select data-reminder>
       ${[['off','不提醒，只開放查詢與提報'],['line','LINE 每天早上 9 點摘要'],['muse','Muse 每 15 分鐘檢查（需排程）']].map(([v,l])=>`<option value="${v}" ${v===reminder?'selected':''}>${l}</option>`).join('')}
       </select></label>
+      ${note('AI 商機雷達隨 Muse 排程啟用。彙整登入會員的名片、商城、商品、貼文瀏覽與新增按讚、興趣，不顯示訪客身分。')}
       ${note('LINE 以台灣時間彙整新增訂單、待出貨和待核准，有待辦才通知店主。')}
       <div class="shop-row">${btn('ops-save',enabled?'儲存提醒設定':'授權並儲存',true)}${enabled?btn('ops-off','停用營運工具'):''}</div>
       ${enabled?`<div class="mu-ops-help"><strong>${reminder==='muse'?'下一步，請 Muse 建立排程':reminder==='line'?'已選 LINE 每日摘要':'已關閉主動提醒'}</strong>
-      ${note(reminder==='muse'?'貼上指令後，請確認 Muse 回報下次執行時間。若不支援排程，可改選 LINE。':'貼上指令後，可以問 Muse「今天有幾筆待出貨？」')}
+      ${note(reminder==='muse'?'已有排程也請貼上新版指令，讓 Muse 更新商機提醒，並確認下次執行時間。':'貼上指令後，可以問 Muse「今天有幾筆待出貨？」')}
       ${reminder!=='off'?note(checked_at?'上次檢查 '+time(checked_at)+({accepted:' · LINE 已受理',quiet:' · 沒有待辦',unconfirmed:' · 未確認送達，請檢查官方帳號'}[delivery]||''):'尚未收到排程檢查，請稍後重新整理。'):''}
       ${copyButton('ops-copy',reminder==='muse'?'複製營運與排程指令':'複製營運指令',true)}
       <details><summary>查看指令</summary><textarea readonly aria-label="營運指令" rows="6" data-ops-text>${esc(command)}</textarea></details></div>`:''}

@@ -937,6 +937,7 @@
       panel.onCard(card);
     } else if (typeof window.goPage === "function") {
       window.goPage("card-detail");
+      window.observeMuseView?.($("page-card-detail"),'card',window.currentCardRowId);
     }
   };
 

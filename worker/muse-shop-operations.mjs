@@ -3,11 +3,12 @@ import {vendorRoleSql} from '../js/modules/store-cooperation-plans.mjs';
 import {normalizeProduct,requireProductRedemption,capacity} from './store-shop.mjs';
 import {requireListingReview,ListingReviewError} from './store-listing-review.mjs';
 
-const muScope=`FROM muse_tokens m JOIN store_shop_stores s ON s.id=m.workspace_id AND s.owner_uid=m.owner_uid
+const muPermissionSql=(join='')=>`FROM muse_tokens m JOIN store_shop_stores s ON s.id=m.workspace_id AND s.owner_uid=m.owner_uid
  JOIN users u ON u.line_id=s.owner_uid
  LEFT JOIN muse_shop_access g ON g.binding_id=m.binding_id AND g.owner_uid=m.owner_uid AND g.workspace_id=m.workspace_id
- WHERE m.enabled=1 AND m.issued_by=m.owner_uid AND m.expires_at>unixepoch() AND m.revoked_at IS NULL
+ ${join} WHERE m.enabled=1 AND m.issued_by=m.owner_uid AND m.expires_at>unixepoch() AND m.revoked_at IS NULL
  AND m.scopes='tasks:claim tasks:complete' AND m.binding_id GLOB 'pp_*.linked' AND m.token_hash IS NOT NULL AND ${vendorRoleSql()}`;
+const muScope=muPermissionSql();
 const muFail=(code='MUSE_INVALID_FIELDS',status=400)=>{throw Object.assign(Error(code),{museStatus:status});};
 const muRead=(db,sql,...args)=>db.prepare(sql).bind(...args).first();
 const muRows=async(db,sql,...args)=>(await db.prepare(sql).bind(...args).all()).results;
@@ -22,11 +23,11 @@ const muTools=[
  ['query_product_list','列出本店在售和草稿商品，每頁 20 筆。未建庫存時不可推算。',{page:muPage}],
  ['draft_product','僅建立待店主核准的新品，圖片說明不是照片。price_twd 為整數元。相同請求重試沿用 request_key。',{title:muStr,description:muStr,price_twd:{type:'integer',minimum:1,maximum:1000000},image_description:muStr,request_key:muStr},['title','description','price_twd','request_key']],
  ['query_product_drafts','查本次綁定的新品草稿和核准結果，不能核准。',{page:muPage,draft_id:muStr}],
- ['check_reminders','僅按店主排程檢查新增訂單、待出貨及待核准變化。會記錄進度，僅於 notify=true 時提醒店主。']
+ ['check_reminders','按店主排程檢查訂單、待出貨、待核准及 radar 商機增量（公開名片、商城、商品、貼文瀏覽與按讚、興趣）。會記錄進度，僅於 notify=true 時提醒店主。']
 ].map(([name,description,fields,required])=>({name,description,inputSchema:muShape(fields,required),
  annotations:{readOnlyHint:name.startsWith('query_')}}));
 async function muGrant(db,actor){
-  return muRead(db,`SELECT g.reminder,g.revision,g.owner_uid,g.last_order,g.shipping,g.waiting
+  return muRead(db,`SELECT g.reminder,g.revision,g.owner_uid,g.last_order,g.shipping,g.waiting,g.radar_cursor
     ${muScope} AND m.token_hash=? AND m.workspace_id=? AND m.binding_id=? AND g.enabled=1`,
     actor.hash,actor.ws,actor.binding);
 }
@@ -137,13 +138,13 @@ export async function museShopOwner(ctx,{fields,plain}){
     fields(a,['binding_id','enabled','reminder']);
     if(typeof a.enabled!=='boolean'||!['off','muse','line'].includes(a.reminder)||!a.enabled&&a.reminder!=='off')muFail();
     if(grant.enabled===+a.enabled&&grant.reminder===a.reminder)return {enabled:grant.enabled,reminder:grant.reminder};
-    const row=await muRead(db,`INSERT INTO muse_shop_access(binding_id,workspace_id,owner_uid,enabled,reminder,revision,updated_at,last_order,audit_json)
+    const row=await muRead(db,`INSERT INTO muse_shop_access(binding_id,workspace_id,owner_uid,enabled,reminder,revision,updated_at,last_order,radar_cursor,audit_json)
       SELECT m.binding_id,m.workspace_id,m.owner_uid,?,?,?,unixepoch(),
       (SELECT coalesce(max(rowid),0) FROM store_commerce_orders WHERE shop_id=m.workspace_id),
-      json_array(json_object('enabled',?,'reminder',?,'at',unixepoch()))
+      ${muRadarHigh},json_array(json_object('enabled',?,'reminder',?,'at',unixepoch()))
       ${muScope} AND m.workspace_id=? AND m.owner_uid=? AND m.binding_id=?
       ON CONFLICT(binding_id) DO UPDATE SET enabled=excluded.enabled,reminder=excluded.reminder,revision=excluded.revision,
-      last_order=excluded.last_order,shipping=0,waiting=0,checked_at=0,delivery='',updated_at=unixepoch(),
+      radar_cursor=excluded.radar_cursor,last_order=excluded.last_order,shipping=0,waiting=0,checked_at=0,delivery='',updated_at=unixepoch(),
       audit_json=json_insert(muse_shop_access.audit_json,'$[#]',json_extract(excluded.audit_json,'$[0]'))
       RETURNING enabled,reminder`,+a.enabled,a.reminder,crypto.randomUUID(),+a.enabled,a.reminder,ws,user,binding);
     if(!row)muFail('MUSE_BINDING_CHANGED',409);
@@ -213,13 +214,103 @@ async function muCounts(db,ws,binding,uid,last){
     (SELECT count(*) FROM muse_tasks WHERE workspace_id=? AND created_by=? AND ${muPending}) pending_approval
     FROM store_commerce_orders WHERE shop_id=?`,last,ws,binding,ws,uid,ws);
 }
+// Only the signed-in viewer and a public resource id participate in attribution.
+// No visitor identifiers or item text go to Muse. Ignore an ambiguous owner/store.
+const muRadarHigh=`json_array(
+  coalesce((SELECT max(rowid) FROM card_social_likes),0),
+  coalesce((SELECT max(like_id) FROM exchange_zone_post_likes),0),
+  coalesce((SELECT max(interest_id) FROM ai_match_interests),0),
+  coalesce((SELECT max(id) FROM muse_radar_events),0))`;
+const muPublicCard=`c.source_type='self_profile' AND c.visibility='public'
+  AND coalesce(c.archived_at,'')='' AND coalesce(c.merged_into_row_id,'')=''
+  AND coalesce(c.ai_review_status,'passed')='passed'`;
+const muCardOwner="coalesce(nullif(c.profile_user_id,''),nullif(c.line_id,''),c.owner_user_id)";
+const muOnlyShop="(SELECT count(*) FROM store_shop_stores owned WHERE owned.owner_uid=s.owner_uid)=1";
+const muPublicPost="p.status='published' AND (coalesce(p.expires_at,'')='' OR datetime(p.expires_at)>=CURRENT_TIMESTAMP)";
+async function muRecord(db,actor,items){
+  const signals=await Promise.all(items.map(async ({kind,id})=>{
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([actor,kind,id])));
+    return {kind,id,stamp:Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')};
+  }));
+  await db.prepare(`WITH incoming AS (
+    SELECT DISTINCT json_extract(value,'$.kind') kind,json_extract(value,'$.id') target,json_extract(value,'$.stamp') stamp
+    FROM json_each(?1)
+  ), targets AS (
+    SELECT i.*,i.target shop,NULL owner FROM incoming i WHERE kind IN ('shop','shop_interest')
+    UNION ALL SELECT i.*,pr.shop_id,NULL FROM incoming i JOIN store_shop_products pr
+      ON pr.id=i.target WHERE i.kind='product' AND pr.status='active'
+    UNION ALL SELECT i.*,NULL,${muCardOwner} FROM incoming i JOIN card_contacts c
+      ON c.row_id=i.target WHERE i.kind='card' AND ${muPublicCard}
+    UNION ALL SELECT i.*,NULL,p.author_user_id FROM incoming i JOIN exchange_zone_posts p
+      ON p.post_handle=i.target WHERE i.kind='post' AND ${muPublicPost}
+  )
+  INSERT INTO muse_radar_events(revision,kind,stamp)
+    SELECT DISTINCT g.revision,t.kind,t.stamp ${muPermissionSql('JOIN targets t ON (t.shop=s.id OR (t.owner IN (s.owner_uid,u.row_id) AND '+muOnlyShop+'))')}
+    AND g.enabled=1 AND g.reminder='muse' AND s.owner_uid<>?2
+    AND (t.shop IS NULL OR s.status='active')
+    AND NOT EXISTS(SELECT 1 FROM user_identity_links l WHERE l.status='active' AND
+      ((l.old_line_id=s.owner_uid AND l.new_line_id=?2) OR (l.new_line_id=s.owner_uid AND l.old_line_id=?2)))
+    AND NOT EXISTS(SELECT 1 FROM muse_radar_events e WHERE e.revision=g.revision AND e.stamp=t.stamp
+      AND e.created_at>unixepoch()-CASE WHEN t.kind='shop_interest' THEN 86400 ELSE 900 END)`)
+    .bind(JSON.stringify(signals),actor).run();
+}
+
+export async function recordMuseShopInterest(db,actor,shopId){
+  await muRecord(db,actor,[{kind:'shop_interest',id:shopId}]);
+}
+
+export async function recordMuseViews(db,user,input,fields){
+  fields(input,['views']);
+  if(!Array.isArray(input.views)||!input.views.length||input.views.length>8)muFail();
+  for(const v of input.views){
+    fields(v,['kind','id']);
+    if(!['shop','product','post','card'].includes(v.kind)||typeof v.id!=='string'||!v.id.trim()||v.id.length>180)muFail();
+  }
+  await muRecord(db,user,input.views);
+  // Identical response for unknown, self, private, unbound and recorded views.
+  return {};
+}
+
+// Read all four upper bounds in the same statement as the scoped counts. Keep
+// the previous high-water mark if an unlike removed the largest source id.
+async function muRadarDelta(db,ws,g){
+  const row=await muRead(db,`WITH limits AS MATERIALIZED (
+    SELECT ${muRadarHigh} hi,nullif(?1,'') lo
+  ), bounds AS MATERIALIZED (SELECT ${[0,1,2,3].map(i=>
+    "coalesce(json_extract(lo,'$["+i+"]'),"+(i===3?"0":"json_extract(hi,'$["+i+"]')")+") b"+i+
+    ",json_extract(hi,'$["+i+"]') h"+i).join(',')} FROM limits),
+  own AS (SELECT s.id,s.owner_uid,u.row_id,${muOnlyShop} single_shop
+    FROM store_shop_stores s JOIN users u ON u.line_id=s.owner_uid WHERE s.id=?2 AND s.owner_uid=?3)
+  SELECT json_array(max(b0,h0),max(b1,h1),max(b2,h2),max(b3,h3)) mark,
+    (SELECT count(*) FROM card_social_likes l JOIN card_contacts c ON c.row_id=l.card_id
+      WHERE single_shop AND l.rowid>b0 AND l.rowid<=h0 AND l.owner_user_id IN (own.owner_uid,own.row_id)
+      AND ${muCardOwner} IN (own.owner_uid,own.row_id) AND l.liker_user_id NOT IN (own.owner_uid,coalesce(own.row_id,''))
+      AND ${muPublicCard}) card_likes,
+    (SELECT count(*) FROM exchange_zone_post_likes l JOIN exchange_zone_posts p ON p.post_handle=l.post_handle
+      WHERE single_shop AND l.like_id>b1 AND l.like_id<=h1 AND p.author_user_id IN (own.owner_uid,own.row_id)
+      AND l.user_id NOT IN (own.owner_uid,coalesce(own.row_id,'')) AND ${muPublicPost}) post_likes,
+    (SELECT count(*) FROM ai_match_interests a JOIN card_contacts c ON c.row_id=a.target_card_row_id
+      WHERE single_shop AND a.interest_id>b2 AND a.interest_id<=h2 AND a.target_owner_user_id IN (own.owner_uid,own.row_id)
+      AND ${muCardOwner} IN (own.owner_uid,own.row_id) AND a.sender_user_id NOT IN (own.owner_uid,coalesce(own.row_id,''))
+      AND ${muPublicCard}) card_interests,
+    (SELECT json_array(count(*) FILTER(WHERE kind='card'),count(*) FILTER(WHERE kind='shop'),
+      count(*) FILTER(WHERE kind='product'),count(*) FILTER(WHERE kind='post'),count(*) FILTER(WHERE kind='shop_interest'))
+      FROM muse_radar_events e WHERE e.revision=?4 AND e.id>b3 AND e.id<=h3) events
+    FROM own,bounds`,g.radar_cursor,ws,g.owner_uid,g.revision);
+  if(!row)muFail('MUSE_FORBIDDEN',403);
+  const {mark,events,...likes}=row;
+  const [card_views,shop_views,product_views,post_views,shop_interests]=JSON.parse(events);
+  return {mark,radar:{card_views,shop_views,product_views,post_views,shop_interests,...likes}};
+}
+
 async function muCheck(db,ws,binding,g){
   const {cursor,...counts}=await muCounts(db,ws,binding,g.owner_uid,g.last_order);
-  const changed=await muRead(db,`UPDATE muse_shop_access SET checked_at=unixepoch(),last_order=?,shipping=?,waiting=?
-    WHERE binding_id=? AND revision=? AND last_order=? AND shipping=? AND waiting=? AND reminder='muse' AND enabled=1
-    RETURNING checked_at`,cursor,counts.awaiting_shipment,counts.pending_approval,binding,g.revision,g.last_order,g.shipping,g.waiting);
-  const notify=!!changed&&(counts.new_orders>0||counts.awaiting_shipment>g.shipping||counts.pending_approval>g.waiting);
-  return {notify,...counts};
+  const {mark,radar}=await muRadarDelta(db,ws,g);
+  const changed=await muRead(db,`UPDATE muse_shop_access SET checked_at=unixepoch(),last_order=?,shipping=?,waiting=?,radar_cursor=?
+    WHERE binding_id=? AND revision=? AND last_order=? AND shipping=? AND waiting=? AND radar_cursor=? AND reminder='muse' AND enabled=1
+    RETURNING checked_at`,cursor,counts.awaiting_shipment,counts.pending_approval,mark,binding,g.revision,g.last_order,g.shipping,g.waiting,g.radar_cursor);
+  const notify=!!changed&&(counts.new_orders>0||counts.awaiting_shipment>g.shipping||counts.pending_approval>g.waiting||Object.values(radar).some(n=>n>0));
+  return changed?{notify,...counts,radar}:{notify:false};
 }
 
 // Only owners who chose LINE. One fixed summary per Taiwan day, never a recipient or message from MCP.

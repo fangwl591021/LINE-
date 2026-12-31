@@ -11,6 +11,7 @@ import { CARRIAGE_VISITS_PATH, handleCarriageVisits } from './alliance-carriage-
 const PATH = '/v1/alliance-quest';
 const AUDIENCE_PATH = PATH+'/line-audience';
 const LEADERBOARD_PATH = PATH+'/invite-leaderboard';
+import {recordMuseShopInterest} from './muse-shop-operations.mjs';
 const STORE_INTEREST_PATH = PATH+'/store-interest';
 const PAGE_SIZE = 24;
 const UID = /^U[0-9a-f]{32}$/i;
@@ -191,7 +192,11 @@ async function carriageStoreInterest(request, url, env, fetcher) {
     });
     const accepted = push.ok || (push.status===409 && Boolean(push.headers.get('x-line-accepted-request-id')));
     if (push.body) await push.body.cancel().catch(()=>{});
-    if (accepted) return respond({success:true});
+    if (accepted) {
+      // A retry accepted earlier (409) must not register a second interaction.
+      if(push.ok)await recordMuseShopInterest(db,actor.user.line_id,shop.id).catch(()=>{});
+      return respond({success:true});
+    }
   } catch (error) {
     if (['MEMBER_REQUIRED','REGISTRATION_REQUIRED','IDENTITY_CONFLICT'].includes(error.code)) {
       return respond({error:error.message},error.status);

@@ -563,6 +563,7 @@ export function openAllianceCarriage({parent,opener,owner,cityId,isCurrent,onVis
         body.append(element('p','這家店目前沒有上架商品。','carriage-no-products'),viewCard);
       }
       done.disabled = false;
+      window.observeMuseView?.(body,'shop',data.id);
       interest.disabled = notifiedShops.has(stop.shop.id);
       if (interest.disabled) interest.textContent = '已送出通知';
     } catch (error) {

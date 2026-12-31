@@ -37,7 +37,7 @@
   const entries=document.querySelectorAll('#alliance-quest-entry,#home-alliance-quest-entry');
   const enter=onceReady(async()=>{
     await market();
-    await import('./modules/alliance-quest.js?v=37');
+    await import('./modules/alliance-quest.js?v=37&radar=1');
     entries.forEach(el=>el.removeEventListener('click',launch));
   },entry=>{if(entry.isConnected)entry.click();});
   function launch(event){void enter(event.currentTarget);}

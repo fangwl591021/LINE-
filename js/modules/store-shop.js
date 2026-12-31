@@ -250,6 +250,7 @@
       ++epoch;pageKind('product');alert.textContent='';
       const buy=p.purchase_mode==='online'?(standalone?`<a class="shop-link" href="${esc(loginLink(viewedShop.id,p.id))}">登入後購買本商品</a>`:`<button class="primary" data-do="online-buy" data-id="${esc(viewedShop.id)}" data-product-id="${esc(p.id)}">購買本商品</button>`):'<span class="shop-meta">限店內購買；目前未開放本商品網購</span>';
       content.innerHTML=`${fromDiscovery?'<button data-do="discover-back">← 返回商品探索</button>':`<button data-do="view" data-id="${esc(viewedShop.id)}">← 返回 ${esc(viewedShop.name)}</button>`}<article class="shop-product-detail">${photo(p.image_url)}<span class="shop-category-badge">${esc(p.category||'未分類')}</span><span class="shop-category-badge">${p.purchase_mode==='online'?'網購':'限店內'}</span><h2>${esc(p.title)}</h2>${fromDiscovery?`<p class="shop-meta">販售店家：${esc(viewedShop.name)}</p><button data-do="view" data-id="${esc(viewedShop.id)}">前往店家</button>`:''}<p class="shop-price">NT$ ${(Number(p.price_cents)/100).toLocaleString('zh-TW')}</p><p>${esc(p.description)}</p><p class="shop-meta">${esc(viewedShop.merchant_enabled===0?'店面展示，未開放交易':policy(p))}，實際可用資格由系統確認。</p><div class="shop-row">${viewedShop.merchant_enabled===0?'':buy}${viewedShop.merchant_enabled===0?'':`<button data-do="member-qr" data-id="${esc(p.id)}">出示本商品 QR</button>`}</div></article>`;
+      window.observeMuseView?.(content.querySelector('.shop-product-detail'),'product',p.id);
     }
     const base=String(root.dataset.worker||window.Config?.WORKER_URL||'').replace(/\/+$/,'');
     async function openMuse(adminShop=''){
@@ -261,7 +262,7 @@
       content.innerHTML='<button data-do="'+(adminShop?'admin-stores':'manage')+'">返回</button><p role="status">載入 Muse 助理…</p>';
       const isCurrent=()=>version===epoch&&root.isConnected&&window.currentPage==='store-shop'&&
         window.currentUserProfile?.userId===user&&window.liff?.getAccessToken?.()===token;
-      const module=await import('./store-muse.js?v=5');
+      const module=await import('./store-muse.js?v=6');
       if(isCurrent())await module.mountMuse(content,{base,token,isCurrent,prepareImage,adminShop,onBack:()=>run(()=>adminShop?adminStores():manage())});
     }
     async function adminStores() {
@@ -491,6 +492,7 @@
       content.insertAdjacentHTML('beforeend',moreButton(result.product_next,false));
       content.querySelector('.shop-grid')?.classList.add('shop-browse-products');
       showPublicStoreCover(s);
+      window.observeMuseView?.(content.querySelector('.shop-store-intro'),'shop',s.id);
       return s;
     }
     function input(key,label,value='',max=200,multiline=false,type='text') {
