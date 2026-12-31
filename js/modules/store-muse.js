@@ -17,6 +17,7 @@ const icons={
   failed:'M12 3 2 21h20L12 3ZM12 10v4m0 3v.3',
   copy:'M9 9h12v12H9zM5 15H3V3h12v2',
   refresh:'M4 11a8 8 0 1 1 1 5M4 5v6h6',
+  play:'M8 5v14l11-7z',
   book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14'
 };
 const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[k]}"/></svg>`;
@@ -77,7 +78,7 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,prepar
   if(!document.getElementById('store-muse-css')){
     const style=document.createElement('link');
     style.id='store-muse-css';style.rel='stylesheet';
-    style.href=new URL('../../css/store-muse.css?v=2',import.meta.url).href;
+    style.href=new URL('../../css/store-muse.css?v=3',import.meta.url).href;
     document.head.append(style);
   }
   panel.className='mu-panel';
@@ -336,7 +337,9 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,prepar
     }
     shop=info.workspace_id;
     get('[data-shop]').innerHTML=`<div class="ss-identity"><span class="ss-mark">${icon('star')}</span>
-      <div><h3>${esc(info.name)}</h3><details><summary>店家編號</summary>${esc(shop)}</details></div>
+      <div><h3>${esc(info.name)}</h3>
+        <div class="mu-links"><button type="button" data-muse="tutorial" aria-haspopup="dialog">${icon('play')}觀看教學</button>
+          <details><summary>店家編號</summary>${esc(shop)}</details></div></div>
       <span data-state class="ss-state ${info.binding.state==='bound'?'is-live':''}">${esc(states[info.binding.state])}</span></div>`;
     get('[data-tabs]').innerHTML=[['binding','綁定'],['new','交辦任務'],['pending','待核准',info.waiting],['history','任務紀錄'],['failed','失敗',info.failed]]
       .map(([k,label,count])=>`<button type="button" data-muse="${k}" aria-pressed="${k===tab}"><span>${icon(k)}${count?'<b>'+esc(count)+'</b>':''}</span>${label}</button>`).join('');
@@ -373,9 +376,45 @@ export async function mountMuse(container,{base,token,isCurrent,adminShop,prepar
       area.focus();area.select();area.setSelectionRange(0,text.length);
     }
   }
+  function showTutorial(){
+    if(get('.mu-film'))return;
+    const modal=document.createElement('dialog');
+    modal.className='mu-film';
+    modal.setAttribute('aria-label','Muse 手機綁定教學');
+    modal.innerHTML=`<header><strong>Muse 手機綁定教學</strong>
+      <button type="button" aria-label="關閉教學影片" autofocus>關閉 <span aria-hidden="true">×</span></button></header>
+      <video controls playsinline webkit-playsinline aria-label="Muse 綁定與交辦教學"></video>
+      <p hidden role="alert">影片載入失敗，請確認網路或<a target="_blank" rel="noopener noreferrer">另開影片</a>。</p>`;
+    const video=modal.querySelector('video');
+    const close=()=>{
+      video.pause();
+      video.onerror=null;
+      video.removeAttribute('src');
+      video.load();
+      if(modal.open)modal.close();
+      modal.remove();
+    };
+    modal.querySelector('button').onclick=close;
+    modal.oncancel=event=>{event.preventDefault();close();};
+    modal.onclick=event=>{
+      if(event.target!==modal)return;
+      const rect=modal.getBoundingClientRect();
+      if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)close();
+    };
+    const url=new URL('../../assets/muse-tutorial-mile-v7.mp4',import.meta.url).href;
+    modal.querySelector('a').href=url;
+    video.onerror=()=>{modal.querySelector('p').hidden=false;};
+    panel.append(modal);
+    if(modal.showModal)modal.showModal();
+    else modal.setAttribute('open','');
+    video.poster=new URL('../../assets/muse-tutorial-mile-v7.jpg',import.meta.url).href;
+    video.src=url;
+    video.play().catch(()=>{}); // Keep native play controls if the webview blocks playback.
+  }
   panel.onclick=e=>{
     const button=e.target.closest('[data-muse]'),key=button?.dataset.muse;
     if(!key||!current())return;
+    if(key==='tutorial'){showTutorial();return;}
     if(key==='back'){stopWatch();active=false;panel.remove();onBack();return;}
     void run(async()=>{
       const [op,index]=key.split(':');
