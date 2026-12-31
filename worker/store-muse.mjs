@@ -2,6 +2,7 @@
 import {authenticatedUid,resolveStoreAdminActor,DirectoryError} from './store-admin.mjs';
 import {retailRoleSql,ADMIN_ROLES} from '../js/modules/store-cooperation-plans.mjs';
 import {readJson} from './store-shop.mjs';
+import {serveMobile,confirmMobile} from './muse-mobile.mjs';
 
 const base = '/api/muse';
 const types = ['echo_test','daily_briefing','low_stock_alert','product_copy','promo_copy','cs_reply_draft'];
@@ -29,7 +30,7 @@ function fields(obj,keys) {
   if(!obj || Array.isArray(obj) || typeof obj!=='object' || Object.keys(obj).some(k=>!keys.includes(k))) fail('MUSE_INVALID_FIELDS');
 }
 function plain(text,max=4000) {
-  if(typeof text!=='string'||!text.trim()||text.length>max||text.includes('\0')||/(?:muse_|mc_|mb_)[a-f0-9]{32,}/i.test(text)) fail('MUSE_TEXT_INVALID');
+  if(typeof text!=='string'||!text.trim()||text.length>max||text.includes('\0')||/(?:muse_|mc_|mb_|oa_)[a-f0-9]{32,}/i.test(text)) fail('MUSE_TEXT_INVALID');
   return text.trim();
 }
 
@@ -165,12 +166,12 @@ async function bind({request,db,input,selected}) {
   return {...changed,token};
 }
 
-async function claim({db,input,ws,hash,binding}){
+async function claim({db,input,ws,hash,binding,mobileLease,echoOnly=false}){
   fields(input,['task_id']);
   const id=input.task_id===undefined?null:plain(input.task_id,80);
   if(id && !await one(db,'SELECT 1 FROM muse_tasks WHERE id=? AND workspace_id=?',id,ws)) forbidden();
   await sweepMuse(db,ws);
-  const secret='mc_'+random(32);
+  const secret=mobileLease||'mc_'+random(32);
   // Pick and claim in one SQL statement, including a second credential check.
   const task=await one(db,`UPDATE muse_tasks SET status='claimed',attempts=attempts+1,
     claim_token=?,claimed_by=?,lease_expires_at=min(expires_at,unixepoch()+900),updated_at=unixepoch(),
@@ -179,7 +180,7 @@ async function claim({db,input,ws,hash,binding}){
     WHERE workspace_id=? AND status='pending' AND ${liveToken} AND id=(
       SELECT id FROM muse_tasks WHERE workspace_id=? AND status='pending' AND expires_at>unixepoch()
         AND created_by=(SELECT owner_uid FROM store_shop_stores WHERE id=muse_tasks.workspace_id)
-        AND attempts<? AND (? IS NULL OR id=?) ORDER BY priority DESC,created_at,id LIMIT 1)
+        AND attempts<? ${echoOnly?"AND type='echo_test'":''} AND (? IS NULL OR id=?) ORDER BY priority DESC,created_at,id LIMIT 1)
     RETURNING id,workspace_id,type,payload_json,attempts,lease_expires_at,expires_at`,
     await digest(secret),binding,binding,ws,ws,hash,ws,maxClaims,id,id);
   if(!task) return {task:null};
@@ -212,17 +213,18 @@ async function complete({db,input,ws,hash,binding,id}){
   return {task:prior,replayed:true};
 }
 
-async function issue({db,ws,user,input}){
+async function issue({db,ws,user,input},mobile=false){
   fields(input,[]);
-  const code='mb_'+random(16);
+  const binding=mobile?'pp_'+random(16):crypto.randomUUID();
+  const code=mobile?random(32):'mb_'+random(16);
   const row=await one(db,`UPDATE muse_tokens SET binding_id=?,token_hash=?,scopes='bind',
     issued_by=?,issued_at=unixepoch(),changed_by=?,expires_at=unixepoch()+300,
     bound_at=NULL,revoked_at=NULL,revoked_by=NULL
     WHERE workspace_id=? AND owner_uid=? AND enabled=1 AND ${ownerGuard}
       AND (token_hash IS NULL OR scopes='bind' OR revoked_at IS NOT NULL OR expires_at<=unixepoch())
-    RETURNING binding_id,expires_at`,crypto.randomUUID(),await digest(code),user,user,ws,user,ws,user);
+    RETURNING binding_id,expires_at`,binding,await digest(code),user,user,ws,user,ws,user);
   if(!row) fail('MUSE_ALREADY_BOUND',409);
-  return {...row,code};
+  return mobile?row:{...row,code};
 }
 
 async function revoke({db,ws,user,input}){
@@ -299,6 +301,8 @@ const decide=approve=>async({id,db,ws,user,input})=>{
 
 const actions=new Map([
   ['GET /binding',status],['POST /binding/code',issue],['POST /binding/revoke',revoke],
+  ['POST /binding/mobile',ctx=>issue(ctx,true)],
+  ['POST /binding/confirm',ctx=>confirmMobile(ctx,{one,ownerGuard,fields,fail,active})],
   ['POST /tasks',create],['GET /tasks',list(false)],['GET /tasks/pending-approval',list(true)],
   ['GET /tasks/:id',detail],['POST /tasks/:id/approve',decide(true)],['POST /tasks/:id/reject',decide(false)],
   ['GET /admin/access',platform],['POST /admin/access',platform],
@@ -307,10 +311,24 @@ const actions=new Map([
 
 export async function handleMuse(request,env,profileMapper,fetcher=fetch){
   const url=new URL(request.url);
-  if(!url.pathname.startsWith(base+'/'))return null;
+  const discovery=url.pathname.startsWith('/.well-known/oauth-');
+  if(!discovery&&!url.pathname.startsWith(base+'/'))return null;
   if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
   try{
-    const path=url.pathname.slice(base.length);
+    const path=discovery?url.pathname:url.pathname.slice(base.length);
+    if(discovery||path.startsWith('/oauth/')||path==='/mcp'||path.startsWith('/mcp/')){
+      const db=env.ACTMASTER_DB?.withSession?.('first-primary')||env.ACTMASTER_DB;
+      if(path!=='/oauth/authorize'&&url.search)fail('MUSE_INVALID_FIELDS');
+      let input={};
+      const needsAuth=path.startsWith('/mcp')&&!request.headers.has('Authorization');
+      if(!needsAuth&&request.method==='POST'&&path!=='/oauth/token'&&request.body){
+        if(!/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))fail('MUSE_JSON_INVALID');
+        try{input=await readJson(request,32768);}catch{fail('MUSE_JSON_INVALID');}
+      }
+      const selected=selection(request,new URLSearchParams(),{});
+      return await serveMobile({request,db,origin:url.origin,path,query:url.searchParams,input,selected},
+        {one,digest,active,enabled,permissions,random,machine,claim,complete,fields});
+    }
     const id=path.match(/^\/tasks\/(mt_[0-9a-f]{32})(?:\/(?:complete|approve|reject))?$/)?.[1];
     const action=actions.get(request.method+' '+(id?path.replace(id,':id'):path));
     if(!action||(!id&&path.includes(':id')))fail('MUSE_NOT_FOUND',404);

@@ -605,7 +605,8 @@ export default {
     }
     const homePicks = await handleHomeShopPicks(request, env, storeInviteProfileView);
     if (homePicks) return homePicks;
-    if (new URL(request.url).pathname.startsWith('/api/muse/')) {
+    if (requestUrl.pathname.startsWith('/api/muse/') ||
+        /^\/\.well-known\/oauth-(?:authorization-server|protected-resource(?:\/api\/muse\/mcp(?:\/pp_[0-9a-f]{32})?)?)$/.test(requestUrl.pathname)) {
       return handleMuse(request, env, storeInviteProfileView);
     }
     const adminCatalogResponse = await handleStoreAdminCatalog(request, env, storeInviteProfileView);
