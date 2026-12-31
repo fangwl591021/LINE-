@@ -7,8 +7,48 @@ import {exchange,runReceiver,localResult,museAdapter} from '../tools/muse-receiv
 import {fileURLToPath} from 'node:url';
 import {uid,fixture,storeInviteProfileView} from './fixtures/store-muse.mjs';
 
-test('disabled by default, no inferred administrator, ordinary storefront remains reachable',async t=>{
+test('full stores and admin-owned stores can start mobile pairing without a manual grant',async t=>{
+  const {call,sql}=fixture(t);
+  sql.prepare("INSERT INTO store_shop_stores VALUES('C',?,'總管自營','active')").run(uid('c'));
+  for(const owner of ['a','b','c']){
+    const id=owner.toUpperCase();
+    assert.equal((await call('admin/access','c',undefined,id)).shop.enabled,1);
+    assert.equal((await call('binding',owner)).binding.state,'unbound');
+    assert.equal(sql.prepare('SELECT count(*) n FROM muse_tokens WHERE workspace_id=?').get(id).n,0);
+    assert.match((await call('binding/mobile',owner,{},id)).binding_id,/^pp_/);
+    const row=sql.prepare('SELECT * FROM muse_tokens WHERE workspace_id=?').get(id);
+    assert.equal(row.owner_uid,uid(owner));
+    assert.equal(row.requires_vendor,1);
+    assert.deepEqual(JSON.parse(row.audit_json).map(e=>e.event),['auto_enabled','issued']);
+  }
+  await call('binding/mobile','c',{},'A',403);
+  await call('binding/mobile','a',{},'B',403);
+});
+test('automatic grants follow owner role, manual blocks survive re-entry and shop selection',async t=>{
+  const {call,enable,sql}=fixture(t);
+  const {code}=await call('binding/code','a',{});
+  const {token}=await call('bind',null,{code});
+  sql.exec("UPDATE users SET role='redeem' WHERE role='store'");
+  await call('tasks/claim',token,{},null,401);
+  await call('binding','a',undefined,null,403);
+  assert.equal((await call('admin/access','c',undefined,'A')).shop.enabled,0);
+  await enable('A');
+  await call('tasks/claim',token,{},null,401);
+  assert.equal((await call('binding','a')).binding.state,'unbound');
+  await enable('A',false);
+  sql.exec("UPDATE users SET role='store' WHERE role='redeem'");
+  await enable('B',false);
+  await call('binding/mobile','b',{},'B',403);
+  sql.prepare("INSERT INTO store_shop_stores VALUES('A2',?,'第二店','active')").run(uid('a'));
+  const list=await call('binding','a',undefined,null,409);
+  assert.deepEqual(list.shops.map(s=>s.enabled),[0,1]);
+  await call('binding/mobile','a',{},null,409);
+  await call('binding/mobile','a',{},'A',403);
+  await call('binding/mobile','a',{},'A2');
+});
+test('redemption-only store stays off by default, no inferred administrator, ordinary storefront remains reachable',async t=>{
   const {call,db,sql,fetcher}=fixture(t);
+  sql.exec("UPDATE users SET role='redeem' WHERE role='store'");
   await call('binding','a',undefined,null,403);
   await call('admin/access','a',{enabled:true,owner_uid:uid('a')},'A',403);
   await call('binding','c',undefined,'A',403);

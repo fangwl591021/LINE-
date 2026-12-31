@@ -107,7 +107,7 @@ test('mobile cancellation, supersession and 5 minute expiry invalidate handoff',
 
 test('two store MCP echo and draft lifecycle hides credentials and preserves approval',async t=>{
   const f=fixture(t);
-  const a=await mobile(t,'A',f),b=await mobile(t,'B',f);
+  const a=await mobile(t,'A',f,false),b=await mobile(t,'B',f,false);
   const ta=await a.connect(),tb=await b.connect();
   assert.equal((await a.rpc(tb,'tools/list')).status,403);
   const init=await (await a.rpc(ta,'initialize',{protocolVersion:'2025-06-18'})).json();
