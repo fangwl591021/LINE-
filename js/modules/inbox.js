@@ -393,13 +393,14 @@
 
   let inboxBadgeOwner = '';
   let privateUnread = 0;
+  let contactUnread = 0;
   let inboxBadgeEpoch = 0;
 
   function paintInboxBadge() {
     const button = $("inbox-nav-button");
     const badge = $("inbox-unread-badge");
     if (!button || !badge) return;
-    const total = (window.inboxUnreadCount || 0) + privateUnread;
+    const total = (window.inboxUnreadCount || 0) + privateUnread + contactUnread;
     badge.textContent = total ? (total > 99 ? "99+" : String(total)) : "";
     button.setAttribute("aria-label", total ? `收件夾，未讀 ${total} 則` : "收件夾");
     if (total > 0) {
@@ -420,6 +421,8 @@
   function syncInboxBadgeOwner() {
     const owner = canUseInbox() ? window.currentUserProfile.userId : '';
     if (owner !== inboxBadgeOwner) {
+      contactUnread = 0;
+      window.MuseContacts?.clear();
       inboxBadgeOwner = owner;
       inboxBadgeEpoch++;
       window.inboxUnreadCount = 0;
@@ -452,6 +455,11 @@
     if (!options.force && window.__inboxBadgeRequestedAt && now - window.__inboxBadgeRequestedAt < 15000) return;
     window.__inboxBadgeRequestedAt = now;
     const ticket = ++inboxBadgeEpoch;
+    window.MuseContacts?.unread().then(count=>{
+      if(owner!==syncInboxBadgeOwner()||ticket!==inboxBadgeEpoch||!Number.isSafeInteger(count)||count<0)return;
+      contactUnread=count;
+      paintInboxBadge();
+    }).catch(()=>{});
     try {
       const data = await window.fetchAPI("getInboxCount", {}, true);
       if (owner !== syncInboxBadgeOwner() || ticket !== inboxBadgeEpoch) return;
@@ -540,6 +548,8 @@
     if (!list) return;
     const mode = window.inboxMode === "sent" ? "sent" : "received";
     setTabs(mode);
+    syncInboxBadgeOwner();
+    if(canUseInbox())void window.MuseContacts?.inbox(mode==='sent');
     if (!canUseInbox()) {
       renderEmpty(mode);
       return;

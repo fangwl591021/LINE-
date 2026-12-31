@@ -1,0 +1,88 @@
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
+const root=new URL('../../',import.meta.url);
+const browser=await chromium.launch({channel:'chrome',headless:true});
+const id='22222222-2222-4222-8222-222222222222';
+try{
+ for(const width of [375,1280]){
+  const page=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
+  const views=[],errors=[],requests=[];page.setDefaultTimeout(5000);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',async route=>{
+    const req=route.request(),u=new URL(req.url()),path=u.pathname;
+    if(u.origin==='https://line-engine.fangwl591021.workers.dev'&&path==='/api/muse/radar/views'){
+      if(req.method()==='POST'){
+        assert.equal(req.headers().authorization,'Bearer fake');
+        views.push(...req.postDataJSON().views);
+      }
+      return route.fulfill({json:{success:true},headers:{'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type'}});
+    }
+    if(path==='/api/muse/radar/contact'){
+      const headers={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type'};
+      if(req.method()==='OPTIONS')return route.fulfill({headers,status:204});
+      assert.equal(req.headers().authorization,'Bearer fake');
+      const data=req.postDataJSON();requests.push(data);
+      const item={name:'測試會員',kind:'product',subject:'試用商品',purpose:'interest',id:7,created:1800123456};
+      return route.fulfill({headers,json:{success:true,items:[item],threadId:id,preview:{recipientName:'收件店家',displayName:item.name,muse:true,museShop:'合成店',subject:item.subject,card:'test-only'},confirmation:'mock'}});
+    }
+    if(u.origin!=='https://test.invalid')return route.abort();
+    if(path==='/')return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/store-shop.css"><main id="shopRoot" class="store-shop shop-lifestyle shop-points-theme"></main><link rel="stylesheet" href="/css/muse-contact.css"><script src="/js/modules/muse-contact.js"></script><script src="/js/modules/muse-radar.js"></script><script src="/js/modules/store-shop.js"></script>'});
+    if(path==='/v1/store-shop')return route.fulfill({json:{success:true,shop:{id,name:'測試商店',status:'active'},products:[{id:'p1',title:'測試紅茶',price_cents:6000,status:'active',purchase_mode:'in_store',redeem_type:'none'}]}});
+    if(/^\/(js|css)\//.test(path))return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:readFileSync(new URL(path.slice(1),root))});
+    return route.abort();
+  });
+  await page.goto('https://test.invalid');
+  await page.evaluate(id=>{
+    window.currentPage='store-shop';window.userRole='member';
+    window.liff={isLoggedIn:()=>true,getAccessToken:()=>'fake'};
+    window.currentUser=window.currentUserProfile={userId:'fake'};
+    const root=document.getElementById('shopRoot');root.dataset.worker='https://test.invalid';
+    window.StoreShop.mount(root,false,'','','','store',id);
+  },id);
+  await page.locator('.shop-store-intro').waitFor({timeout:4500});
+
+  const click=label=>page.getByRole('button',{name:label,exact:true}).first().click();
+  await click('留下名片');
+  await page.getByText('查看公開名片').waitFor();
+  assert((await page.locator('dialog').innerText()).includes('合成店'));
+  assert(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=innerWidth));
+  await click('關閉');
+  assert.deepEqual(requests.map(r=>r.op),['preview']);
+  await page.locator('button.shop-product-title').click();
+  await click('我有興趣');
+  await page.getByText('同意並送出').waitFor();
+  assert.equal(await page.getByText('查看公開名片').count(),0);
+  await click('同意並送出');
+  await page.getByText('已送給 收件店家').waitFor();
+  assert.deepEqual(requests.at(-1),{op:'submit',kind:'product',id:'p1',purpose:'interest',consent:'contact-v1',confirmation:'mock'});
+  await click('關閉');
+  await page.evaluate(async()=>{
+    document.body.innerHTML='<section id="mct-inbox"></section>';
+    window.openMemberChatNotification=p=>window.opened=p.get('memberChat');
+    await window.MuseContacts.inbox();
+  });
+  await page.getByText('測試會員').waitFor();
+  await click('私訊聯繫');
+  await page.waitForFunction(()=>window.opened);
+  assert.equal(await page.evaluate(()=>window.opened),id);
+  await page.evaluate(async()=>{await window.MuseContacts.inbox(true);});
+  await click('我的商機寄件紀錄  ▾'.replace('  ',' '));
+  page.once('dialog',d=>d.accept());
+  await click('撤回');
+  await page.waitForFunction(()=>!document.querySelector('#mct-inbox article'));
+  assert.deepEqual(requests.at(-1),{op:'withdraw',id:7});
+  await page.evaluate(()=>{
+    document.body.innerHTML='<div class="carriage-store-body"></div><article></article><div id="ro-card-container"></div>';
+    for(const [sel,kind] of [['.carriage-store-body','shop'],['article','post'],['#ro-card-container','card']])
+      window.observeMuseView(document.querySelector(sel),kind,'abc');
+  });
+  assert.equal(await page.getByRole('button',{name:'留下名片'}).count(),3);
+  await click('請店家聯繫我');await page.getByText('同意並送出').waitFor();await click('關閉');
+  assert.equal(requests.at(-1).op,'preview');
+  assert.deepEqual(errors,[]);
+  console.log('Confirmed consent, cancel, inbox, private chat navigation and withdrawal',width);
+  await page.close();
+ }
+}finally{await browser.close();}

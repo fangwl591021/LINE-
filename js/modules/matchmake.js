@@ -318,7 +318,7 @@ function renderAiMatchInterestButton_(button, interested) {
   button.classList.toggle('bg-white', !interested);
   button.classList.toggle('border-slate-200', !interested);
   button.classList.toggle('text-slate-600', !interested);
-  button.innerHTML = '<span class="material-symbols-outlined text-[18px]">' + (interested ? 'favorite' : 'favorite_border') + '</span>' + (interested ? '已感興趣' : '感興趣');
+  button.innerHTML = '<span class="material-symbols-outlined text-[18px]">' + (interested ? 'favorite' : 'favorite_border') + '</span>' + (interested ? '已匿名關注' : '匿名關注');
 }
 
 window.loadAiMatchInterestStates = async function(cardRowIds) {
@@ -439,7 +439,7 @@ window.startMatchmaking = async function() {
           }
           const safeRowId = window.escapeJS(match.rowId);
           const interestButton = poolScope === 'public'
-            ? '<button type="button" data-ai-match-interest-card="' + safeRowId + '" onclick="window.toggleAiMatchInterest(this, \'' + safeRowId + '\')" class="flex min-h-10 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-bold text-slate-600 active:scale-95 transition-transform"><span class="material-symbols-outlined text-[18px]">favorite_border</span>感興趣</button>'
+            ? '<button type="button" data-ai-match-interest-card="' + safeRowId + '" onclick="window.toggleAiMatchInterest(this, \'' + safeRowId + '\')" class="flex min-h-10 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-bold text-slate-600 active:scale-95 transition-transform"><span class="material-symbols-outlined text-[18px]">favorite_border</span>匿名關注</button>'
             : '';
           const inboxButton = poolScope === 'public'
             ? '<button type="button" onclick="window.openAiMatchInbox(\'' + safeRowId + '\')" class="col-span-2 flex min-h-10 items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 text-[13px] font-black text-white active:scale-95 transition-transform"><span class="material-symbols-outlined text-[18px]">mail</span>寫站內信</button>'
@@ -453,7 +453,13 @@ window.startMatchmaking = async function() {
             '<div class="mt-2 grid ' + (poolScope === 'public' ? 'grid-cols-2' : 'grid-cols-1') + ' gap-2"><button type="button" onclick="window.openCardDetailById(\'' + safeRowId + '\')" class="min-h-10 rounded-lg border border-blue-100 bg-white px-3 text-[13px] font-bold text-blue-600 active:scale-95 transition-transform">查看名片</button>' + interestButton + inboxButton + '</div>' +
           '</div>';
         }).join('');
-        if (poolScope === 'public') window.loadAiMatchInterestStates(matches.map(match => match.rowId));
+        if (poolScope === 'public') {
+          window.loadAiMatchInterestStates(matches.map(match => match.rowId));
+          matches.forEach((match,i)=>{
+            const host=resultsList.children[i];
+            window.MuseContacts?.mount(host,'card',match.rowId);
+          });
+        }
       }
 
       const remaining = Math.max(0, limit - nextUsage);

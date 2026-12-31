@@ -63,6 +63,9 @@
   window.observeMuseView=(el,kind,id)=>{
     const token=session();
     if(!token||!(el instanceof Element)||typeof id!=='string'||!id||id.length>180)return;
+    const host=kind==='post'&&el.parentElement?.id==='exchange-zone-drawer-content'?el.parentElement:el;
+    window.MuseContacts?.mount(host,kind,id);
+    if(watching.has(el))observer.unobserve(el);
     watching.set(el,{kind,id,token,visible:false,since:null});
     observer.observe(el);
     timer??=setInterval(sample,300);

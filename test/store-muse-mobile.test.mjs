@@ -308,3 +308,69 @@ test('radar: forbidden fake signals, non-public resources, disabled stores, ambi
   const before=n();await send(views,'b');assert.equal(n(),before);
   a.sql.exec('UPDATE muse_radar_events SET created_at=created_at-604801');await sweepMuse(a.db);assert.equal(n(),0);
 });
+async function contactFixture(t){
+  const a=await operations(t,'muse');
+  radarSeed(a);
+  a.sql.exec(`UPDATE users SET row_id='row'||line_id,name='會員'||substr(line_id,2,1);
+    UPDATE exchange_zone_posts SET title='測試貼文';
+    UPDATE card_contacts SET name='測試名片',ai_review_status='passed',pool_eligible=1;`);
+  a.sql.prepare("INSERT INTO card_contacts(row_id,line_id,visibility) VALUES('privateD',?,'private')").run(uid('d'));
+  await a.invoke('check_reminders');
+  const call=(who,data,status=200)=>a.call('radar/contact',who,data,null,status);
+  const list=async who=>(await call(who,{op:'list',sent:false,before:0})).items;
+  const confirm=async target=>{
+    const {confirmation}=await call('d',{op:'preview',...target});
+    return {...target,op:'submit',consent:'contact-v1',confirmation};
+  };
+  return {...a,call,list,confirm};
+}
+test('explicit contact requires confirmed recipient, splits inbox and Muse fields, never reveals a private card',async t=>{
+  const a=await contactFixture(t),{call,list,confirm}=a;
+  await call(null,{op:'list',sent:false,before:0},401);
+  await call('d',{op:'preview',kind:'shop',id:'A',purpose:'card'},403);
+  const x=await confirm({kind:'shop',id:'A',purpose:'interest'});
+  await call('d',{...x,consent:''},409);
+  await call('d',{...x,id:'B'},409);
+  await call('d',{...x,recipient:'B'},400);
+  assert.equal((await list('a')).length,0);
+  await call('d',x);await call('d',x,429);
+  const [item]=await list('a');
+  assert.equal(item.card,'');assert.equal(item.name,'會員d');assert.deepEqual(await list('b'),[]);
+  assert.equal((await call('a',{op:'unread'})).unread,1);
+  for(const op of ['seen','withdraw','reply'])await call('b',{op,id:item.id},403);
+  await call('a',{op:'seen',id:item.id});
+  a.sql.exec(`CREATE TABLE member_chat_threads(id TEXT PRIMARY KEY,member_a TEXT,member_b TEXT,UNIQUE(member_a,member_b));
+    ALTER TABLE card_contacts ADD COLUMN english_name TEXT;`);
+  const reply=await call('a',{op:'reply',id:item.id});
+  assert.match(reply.threadId,/^[0-9a-f-]{36}$/);
+  assert.deepEqual(Object.keys(reply).sort(),['http','success','threadId']);
+  assert.equal((await call('a',{op:'unread'})).unread,0);
+  const checks=await Promise.all([a.invoke('check_reminders'),a.invoke('check_reminders')]);
+  assert.equal(checks.filter(c=>c.notify).length,1);
+  assert.deepEqual(checks.find(c=>c.notify).contacts,[{name:'會員d',kind:'shop',purpose:'interest'}]);
+  assert.doesNotMatch(JSON.stringify([item,checks]),/privateD|U[a-f]{32}|rowU/);
+  await call('d',{op:'withdraw',id:item.id});assert.deepEqual(await list('a'),[]);
+});
+test('public card consent, blocked pairs, withdrawal, unbinding and expiration filter named requests',async t=>{
+  const a=await contactFixture(t),{call,list,confirm,sql}=a;
+  sql.exec("UPDATE card_contacts SET visibility='public',pool_eligible=1,ai_review_status='passed' WHERE row_id='privateD'");
+  for(const [kind,id] of [['post','posta'],['card','carda'],['product','p']]){
+    const x=await confirm({kind,id,purpose:'card'});
+    await call('d',x);
+  }
+  const items=await list('a');assert.equal(items.length,3);assert(items.every(x=>x.card==='privateD'));
+  await call('d',{op:'withdraw',id:items[0].id});
+  sql.exec("UPDATE card_contacts SET visibility='private' WHERE row_id='privateD'");
+  assert.deepEqual(await list('a'),[]);assert.equal((await a.invoke('check_reminders')).notify,false);
+  sql.exec("UPDATE card_contacts SET visibility='public' WHERE row_id='privateD'");
+  sql.prepare("INSERT INTO member_chat_blocks VALUES(?,?)").run('row'+uid('a'),'row'+uid('d'));
+  assert.deepEqual(await list('a'),[]);await call('a',{op:'reply',id:items[1].id},403);
+  const sent=await call('d',{op:'list',sent:true,before:0});
+  assert.equal(sent.items.length,2);assert(!('seen' in sent.items[0]));
+  await call('d',{op:'withdraw',id:items[1].id});
+  sql.exec("DELETE FROM member_chat_blocks;UPDATE store_commerce_orders SET fulfillment_status='shipped'");
+  await a.grant('off');await a.grant('muse');
+  assert.equal((await a.invoke('check_reminders')).notify,false);
+  sql.exec('UPDATE muse_contact_requests SET created_at=created_at-2592001');
+  await sweepMuse(a.db);assert.equal(sql.prepare('SELECT count(*) n FROM muse_contact_requests').get().n,0);
+});
