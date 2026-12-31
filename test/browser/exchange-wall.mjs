@@ -5,18 +5,16 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'pl
 const read=p=>readFileSync(new URL('../../'+p,import.meta.url),'utf8');
 const root=new URL('../../',import.meta.url), index=read('index.html');
 const section=index.slice(index.indexOf('<div id="page-exchange-zone"'),index.indexOf('<!-- ==================== 合作店家目錄'));
-const configStart=index.indexOf('tailwind.config');
-const config=index.slice(index.lastIndexOf('<script>',configStart),index.indexOf('</script>',configStart)+9);
+const utilities=index.match(/href="(css\/home-utilities\.css[^"]*)"/)[1];
 const fonts=(index.match(/<link[^>]+href="https:\/\/fonts.googleapis.com[^>]+>/g)||[]).join('');
-const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>${config}${fonts}${(index.match(/<style[\s\S]*?<\/style>/g)||[]).join('')}<link rel="stylesheet" href="/css/styles.css"><link rel="stylesheet" href="/css/exchange-zone.css"><body>${section}<script src="/js/modules/exchange-zone.js"></script></body></html>`;
-const tailwind=await (await fetch('https://cdn.tailwindcss.com?plugins=forms,container-queries')).text();
+const html=`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/${utilities}">${fonts}${(index.match(/<style[\s\S]*?<\/style>/g)||[]).join('')}<link rel="stylesheet" href="/css/styles.css"><link rel="stylesheet" href="/css/exchange-zone.css"><body>${section}<script src="/js/modules/exchange-zone.js"></script></body></html>`;
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
  for(const width of [390,1000]){
   const page=await browser.newPage({viewport:{width,height:950},hasTouch:width===390});
   const errors=[];let uploads=0,failUpload=false,posterBytes,posterTries=0;
   page.on('pageerror',e=>errors.push(e.message));
-  await page.route('https://cdn.tailwindcss.com**',route=>route.fulfill({contentType:'application/javascript',body:tailwind}));
+  await page.route('https://fonts.googleapis.com/**',route=>route.fulfill({contentType:'text/css',body:''}));
   await page.route('https://exchange.test/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    if(path==='/v1/exchange-zone/media'){
