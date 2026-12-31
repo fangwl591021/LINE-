@@ -115,43 +115,72 @@ function consentPage(p,nonce){
   <p>允許 Muse 領取本店交辦的任務、讀取任務資料並交回結果。授權有效 90 天，可隨時撤銷。無法發布、傳訊、收款或代為核准。</p>
   <label ${p.ref?'hidden':''}>請貼上點數通顯示的公開配對編號<input id="ref" autocomplete="off" maxlength="35" value="${p.ref}"></label>
   <strong id="num"></strong><p id="msg" role="status">只確認您本人剛在 Muse 發起的連線。</p>
-  <button id="go">向點數通提出配對</button><button id="cancel">取消並返回 Muse</button></main>
+  <button id="go">向點數通提出配對</button><button id="resume" hidden>我已確認，繼續連線</button><button id="cancel">取消並返回 Muse</button></main>
   <script nonce="${nonce}">
   const el=id=>document.getElementById(id),msg=el('msg'),go=el('go'),params=new URLSearchParams(location.search);
   const query=location.search, destination=new URL(params.get('redirect_uri'));
-  let code,stopped=false,until=0;
+  let code,stopped=false,until=0,timer,busy=false;
+  const resume=el('resume');
   function finish(ok){
-    stopped=true;
+    stopped=true;clearTimeout(timer);
     destination.searchParams.set('state',params.get('state'));
     destination.searchParams.set(ok?'code':'error',ok?code:'access_denied');
+    if(ok){
+      el('num').textContent='';
+      msg.textContent='已確認，正在返回 Muse。若未自動跳轉，請按下方按鈕。';
+      resume.hidden=false;resume.disabled=false;resume.textContent='返回 Muse 完成授權';
+      resume.onclick=()=>location.replace(destination.href);
+    }
     location.replace(destination.href);
   }
   el('cancel').onclick=async()=>{
-    stopped=true;
+    stopped=true;clearTimeout(timer);resume.hidden=true;go.hidden=true;
     if(code)try{
       await fetch('/api/muse/oauth/cancel',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({query,ref:el('ref').value.trim(),code}),signal:AbortSignal.timeout(5000)});
     }catch{}
     finish(false);
   };
+  function expired(){
+    stopped=true;clearTimeout(timer);el('num').textContent='';resume.hidden=true;
+    msg.textContent='配對已失效或逾時。請回到點數通查看綁定狀態，尚未連線請重新配對。';
+  }
+  function schedule(){clearTimeout(timer);timer=setTimeout(()=>send(true),3000);}
+  function awaken(){
+    if(code&&!document.hidden&&!stopped)send(true);
+  }
+  document.addEventListener('visibilitychange',awaken);
+  for(const event of ['pageshow','online','focus'])window.addEventListener(event,awaken);
+  resume.onclick=awaken;
   async function send(check){
-    if(stopped)return;
+    if(stopped||busy)return;
+    if(check&&Date.now()>=until){expired();return;}
+    if(check&&document.hidden)return;
+    clearTimeout(timer);busy=true;resume.disabled=true;
     try{
       const r=await fetch('/api/muse/oauth/'+(check?'check':'request'),{method:'POST',redirect:'error',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({query,ref:el('ref').value.trim(),code}),signal:AbortSignal.timeout(12000)});
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({query,ref:el('ref').value.trim(),code}),signal:AbortSignal.timeout(10000)});
+      if(stopped)return;
+      if(r.status===403){expired();return;}
       if(!r.ok)throw Error();
       const result=await r.json();
       if(stopped)return;
       if(!check){
         code=result.code;until=result.expires_at*1000;
-        el('num').textContent=result.number;
-        msg.textContent='切回 LINE 的點數通「Muse 助理」，確認兩邊的數字相同，按「確認綁定」，再回到這個畫面。';
+        el('num').textContent=result.number;resume.hidden=false;
       }else if(result.approved){finish(true);return;}
-      if(Date.now()>=until)throw Error();
-      setTimeout(()=>send(true),3000);
+      msg.textContent='保留此頁，切回 LINE 的「Muse 助理」核對六位數。確認後請回到此頁完成授權。';
+      schedule();
     }catch{
-      msg.textContent='配對已失效或連線中斷。請回點數通查看綁定狀態，若尚未綁定，請重新產生指令。';
-    }
+      if(stopped)return;
+      if(check){
+        msg.textContent='連線中斷，正在重試。請保持此頁開啟。';
+        schedule();
+      }else{
+        msg.textContent='未能取得配對數字，請檢查網路後重試。';
+        go.hidden=false;el('ref').disabled=false;
+      }
+    }finally{busy=false;resume.disabled=false;}
   }
   go.onclick=()=>{
     if(!/^pp_[0-9a-f]{32}$/.test(el('ref').value.trim())){msg.textContent='請核對公開配對編號。';return;}

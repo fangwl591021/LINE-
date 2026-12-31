@@ -74,13 +74,15 @@ try{
   const ref=instruction.match(/pp_[0-9a-f]{32}/)[0];
   const oauth=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
   oauth.setDefaultTimeout(8000);
-  let returned;
+  let returned,checks=0;
   await oauth.route('**/*',async r=>{
     const req=r.request(),url=new URL(req.url());
     if(url.origin==='https://agent.meta.ai'){
       returned=url.searchParams;return r.fulfill({contentType:'text/html',body:'<p>done</p>'});
     }
     if(url.origin!=='https://test.invalid'||!url.pathname.startsWith('/api/muse/oauth/'))return r.abort();
+    // Interrupt one check while switching apps. The owner must never have to approve twice.
+    if(url.pathname==='/api/muse/oauth/check'&&++checks===1)return r.abort('internetdisconnected');
     const res=await handleMuse(new Request(url,{method:req.method(),headers:req.headers(),body:req.postData()??undefined}),{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
     await r.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()});
   });
@@ -91,18 +93,28 @@ try{
   await oauth.goto('https://test.invalid/api/muse/oauth/authorize?'+params);
   await oauth.locator('#go').click();
   await oauth.locator('#num').filter({hasText:/^\d{6}$/}).waitFor();
-  await press('查看配對要求');
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
   await visible(await oauth.locator('#num').textContent());
-  await click('confirm-phone');await visible('已確認');
+  await click('confirm-phone');await visible('等待 Muse 完成授權');
+  await oauth.locator('#msg').filter({hasText:'正在重試'}).waitFor();
+  if(width===375)await oauth.locator('#resume').click();
+  else await oauth.evaluate(()=>window.dispatchEvent(new Event('online')));
   await oauth.locator('p').filter({hasText:'done'}).waitFor();
   assert.equal(returned.get('state'),'synthetic-state');
   const tokenReply=await handleMuse(new Request('https://test.invalid/api/muse/oauth/token',{
     method:'POST',body:new URLSearchParams({client_id:ref,redirect_uri:redirect,code_verifier:verifier,
       grant_type:'authorization_code',code:returned.get('code')})}),{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
   assert.equal(tokenReply.status,200);
-  await click('refresh');await visible('已綁定');
+  assert.ok(checks>=2);
+  await visible('已綁定');
   await click('revoke');await visible('已撤銷');
   await oauth.close();
+  await click('mobile');await visible('等待 Muse 提出配對');
+  sql.prepare("UPDATE muse_tokens SET expires_at=unixepoch()-1 WHERE workspace_id=?").run(id);
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await visible('這次配對已逾時');
+  await press('重新配對 Muse');await visible('等待 Muse 提出配對');
+  assert.ok(!(await page.locator('[data-prompt]').inputValue()).includes(ref));
   await click('back');await visible('Muse 助理');
   assert.deepEqual(unexpected,[]);
   console.log('Synthetic Muse admin, owner and receiver approved on viewport',width);
