@@ -16,11 +16,19 @@ try{
   sql.prepare("UPDATE store_shop_stores SET id=? WHERE id='A'").run(id);
   const shop={id,name:'合成商店',owner_role:'store',owner_uid:uid('a'),status:'active'};
   const unexpected=[];
+  let films=0;
   page.on('pageerror',()=>unexpected.push('JS'));
   page.on('dialog',d=>d.accept());
   await page.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname;
     if(u.origin!=='https://test.invalid')return route.abort();
+    if(path==='/assets/muse-tutorial-mile-v7.jpg')return route.fulfill({contentType:'image/jpeg',body:readFileSync(new URL(path.slice(1),root))});
+    if(path==='/assets/muse-tutorial-mile-v7.mp4'){
+      films++;
+      const file=readFileSync(new URL(path.slice(1),root));
+      const start=Number(/^bytes=(\d+)-/.exec(req.headers().range||'')?.[1]||0);
+      return route.fulfill({status:206,contentType:'video/mp4',headers:{'Accept-Ranges':'bytes','Content-Range':'bytes '+start+'-'+(file.length-1)+'/'+file.length},body:file.subarray(start)});
+    }
     if(path.startsWith('/api/muse/')){
       const r=await handleMuse(new Request(u,{method:req.method(),headers:req.headers(),body:req.postData()??undefined}),{ACTMASTER_DB:db},storeInviteProfileView,fetcher);
       return route.fulfill({status:r.status,contentType:'application/json',body:await r.text()});
@@ -54,6 +62,23 @@ try{
   await visit(false);await press('Muse 助理');await visible('手機綁定教學');
   const fits=async()=>assert.ok(await page.locator('.mu-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await fits();
+  assert.equal(films,0);
+  const watch=async()=>{
+    await click('tutorial');
+    const modal=page.getByRole('dialog',{name:'Muse 手機綁定教學'});
+    await modal.waitFor();
+    await page.waitForFunction(()=>document.querySelector('.mu-film video')?.currentTime>0);
+    const box=await modal.boundingBox();
+    assert.ok(box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=841);
+    assert.equal(await modal.locator('video').evaluate(v=>v.videoWidth===1080&&v.videoHeight===1920&&v.playsInline&&v.controls),true);
+    return modal;
+  };
+  const popup=await watch();
+  const player=await popup.locator('video').elementHandle();
+  await press('關閉教學影片');
+  assert.equal(await player.evaluate(v=>v.paused&&!v.isConnected&&!v.hasAttribute('src')),true);
+  assert.equal(await page.locator('.mu-film').count(),0);
+  await watch();await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});
   await page.locator('summary').filter({hasText:'電腦接收程式綁定'}).click();
   await click('issue');
   const code=await page.locator('[data-code]').inputValue();

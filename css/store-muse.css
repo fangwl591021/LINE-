@@ -96,3 +96,20 @@
   .mu-panel [data-body]:has([data-daily]) .mu-card:has(.mu-command){grid-row:auto}
   .mu-panel .mu-ops{grid-column:1/-1}
 }
+.mu-panel .mu-links{display:flex;align-items:center;gap:0 12px;flex-wrap:wrap;margin-top:3px}
+.store-shop .mu-panel [data-muse=tutorial]{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:5px 10px;background:white;color:var(--mu-green);border:1px solid #a0d7c9;border-radius:20px;font-size:14px}
+.mu-panel [data-muse=tutorial] svg{width:18px;height:18px;fill:currentColor}
+.mu-panel .mu-links summary{padding:7px 0}
+.mu-panel .mu-film{
+  position:fixed;inset:0;margin:auto;padding:0;border:0;border-radius:18px;overflow:auto;overscroll-behavior:contain;
+  width:min(420px,calc(100vw - 24px));max-height:92vh;max-height:92dvh;
+  background:#07382f;color:white;box-shadow:0 16px 60px #0005;z-index:10000
+}
+.mu-panel .mu-film::backdrop{background:rgba(4,25,24,.75)}
+.mu-panel .mu-film header{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 5px 16px;gap:6px}
+.store-shop .mu-panel .mu-film button{display:inline-flex;align-items:center;background:#ffffff16;border:1px solid #ffffff70;border-radius:12px;min-height:44px;color:white;font-size:14px;padding:5px 10px}
+.mu-panel .mu-film button span{font-size:22px;line-height:1}
+.mu-panel .mu-film video{display:block;object-fit:contain;aspect-ratio:9/16;width:100%;height:auto;max-height:calc(92vh - 56px);max-height:calc(92dvh - 56px);background:#041915}
+.mu-panel .mu-film p,.mu-panel .mu-film a{color:white;padding:8px}
+.mu-panel .mu-film:has(p:not([hidden])) video{display:none}
+html:has(.mu-film[open]),body:has(.mu-film[open]){overflow:hidden}
