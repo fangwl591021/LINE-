@@ -2749,13 +2749,33 @@ const LineOAChatModule = {
     };
   },
 
-  queueCheckinMallCards(events, env, ctx, forwardJob) {
-    if (env.CHECKIN_MALL_CARD_ENABLED !== 'true' || !events.some(isCheckinMallEvent)) return;
-    const snapshot = events.slice();
-    const job = forwardJob.then(result => supplementCheckinMallCards(snapshot, env, result, { read: (uid, config) => storeCommercePointService.read(uid, config) }))
-      .catch(() => console.error(JSON.stringify({ event: 'checkin_mall_background_failed' })));
-    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
-    else return job;
+  async handleMemberCheckin(event, env) {
+    const now = Date.now(), time = event.timestamp;
+    if (!isCheckinMallEvent(event) || !event.replyToken || !env.LINE_CHANNEL_ACCESS_TOKEN ||
+        !(event.webhookEventId || event.message.id) || event.deliveryContext?.isRedelivery ||
+        !Number.isSafeInteger(time) || time < now - 300000 || time > now + 60000) return;
+    const day = new Date(time + 28800000).toISOString().slice(0, 10);
+    if (day !== PointModule.taipeiDate()) return;
+    let text = '尚無法確認打卡入帳，請至「我的點數」查詢，請勿重複操作。';
+    let showCard = false;
+    try {
+      const result = await PointModule.dailyCheckin({ authenticatedUserId: event.source.userId }, env, day);
+      const data = result?.data;
+      if (result?.success && data?.awarded && data.points === 10) {
+        text = '簽到成功，已獲得 10 點購物金！每天可領一次。';
+        showCard = true;
+      } else if (result?.success && data?.alreadyChecked) {
+        text = data.message === '今日簽到已受理' ? '今日簽到已受理，請稍後查看「我的點數」。' : '今天已簽到，首頁和會員打卡每天合計可領 10 點，明天再來！';
+        showCard = true;
+      } else if (result?.reason === 'registration_required') {
+        text = '請先到點數通首頁完成會員註冊，再輸入「會員打卡」。';
+      }
+    } catch { console.error('member_checkin_unconfirmed'); }
+    const reply = await this.replyLine({ replyToken: event.replyToken, messages: [{ type: 'text', text }] }, env, { timeoutMs: 5000 });
+    if (!reply?.success) { console.error('member_checkin_reply_failed'); return; }
+    if (showCard) await supplementCheckinMallCards([event], env, reply, {
+      read: (uid, config) => storeCommercePointService.read(uid, config)
+    });
   },
 
   async handleWebhook(request, env, ctx) {
@@ -2829,9 +2849,29 @@ const LineOAChatModule = {
       rawBody = JSON.stringify({ ...body, events });
       signature = await signRemainingShopEvents(rawBody, this.text(env.LINE_CHANNEL_SECRET));
     }
+    // Reserve the exact keyword even on failure. Only a verified direct chat may earn points.
+    const checkins = events.filter(event => event?.type === 'message' && event.message?.type === 'text' &&
+      String(event.message.text || '').normalize('NFKC').trim() === '會員打卡');
+    if (checkins.length) {
+      const seen = new Set();
+      const job = Promise.all(checkins.map(event => {
+        const id = event.webhookEventId || event.message.id;
+        if (seen.has(id)) return;
+        seen.add(id);
+        return this.handleMemberCheckin(event, env).catch(() => console.error('member_checkin_failed'));
+      }));
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
+      else await job;
+      events = events.filter(event => !checkins.includes(event));
+      if (!events.length) {
+        if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(saveJob); ctx.waitUntil(followPointJob); }
+        else { await saveJob; await followPointJob; }
+        return new Response('OK', { status: 200 });
+      }
+      rawBody = JSON.stringify({ ...body, events });
+      signature = await signRemainingShopEvents(rawBody, this.text(env.LINE_CHANNEL_SECRET));
+    }
     const forwardJob = this.forwardToSecondSystem(rawBody, signature, env);
-    // Does not consume this event/replyToken or retry the mother webhook.
-    await this.queueCheckinMallCards?.(events, env, ctx, forwardJob);
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(saveJob);
       ctx.waitUntil(followPointJob);
@@ -5348,11 +5388,13 @@ const PointModule = {
   }
 ,
 
-  async resolvePointUserId(env, userId) {
+  async resolvePointUserId(env, userId, registeredOnly = false) {
     const id = String(userId || '').trim();
     if (!id || !env || !env.ACTMASTER_DB) return id;
-    const identity = await D1ReadModule.findUserByIdentity(env, id).catch(() => null);
+    const lookup = D1ReadModule.findUserByIdentity(env, id);
+    const identity = registeredOnly ? await lookup : await lookup.catch(() => null);
     const row = identity && identity.user;
+    if (registeredOnly && !row) return '';
     return D1ReadModule.text(row && row.point_line_id)
       || D1ReadModule.text(identity && identity.canonicalId)
       || D1ReadModule.text(row && row.line_id)
@@ -5655,15 +5697,17 @@ const PointModule = {
       message: '加入好友的 600 購物金由加好友流程發放；首次註冊贈 288，分享者獎勵由好友加入流程記錄。'
     };
   },
-  async dailyCheckin(payload, env) {
+  async dailyCheckin(payload, env, webhookDay = '') {
     if (!env.ACTMASTER_DB) return { success: false, error: 'Missing ACTMASTER_DB binding' };
     await this.ensureAwardTable(env);
 
     const rawUserId = String(payload.authenticatedUserId || payload.userId || '').trim();
-    const pointUserId = await this.resolvePointUserId(env, rawUserId);
+    const pointUserId = await this.resolvePointUserId(env, rawUserId, !!webhookDay);
+    if (webhookDay && !/^U[0-9a-f]{32}$/i.test(pointUserId)) return { success: false, reason: 'registration_required' };
     if (!pointUserId) return { success: false, error: 'Missing userId' };
 
     const today = this.taipeiDate();
+    if (webhookDay && webhookDay !== today) return { success: false, error: 'Expired check-in' };
     const awardId = `AWD_DAILY_${pointUserId}_${today}`;
     const existingAward = await D1ReadModule.first(env, `
       SELECT *

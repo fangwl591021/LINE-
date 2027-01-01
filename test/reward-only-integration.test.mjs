@@ -477,7 +477,7 @@ test('actual reward mobile lookup rejects an unmatched phone before wallet queri
     return source.slice(first, last);
   };
   vm.runInContext('globalThis.actualPhonePointModule={' + [
-    method('  async resolvePointUserId(env, userId) {', '  async resolvePointUserIds(env, userId) {'),
+    method('  async resolvePointUserId(env, userId', '  async resolvePointUserIds(env, userId) {'),
     method('  async findCustomerByPhone(env, phoneRaw) {', '  async findStorePointCustomerCandidates(env, queryRaw) {'),
     method('  async resolveStorePointCustomer(env, rawCustomerId) {', '  cashierSessionKey(sessionId) {'),
     method('  async getStorePointCustomer(payload, env) {', '  async prepareStorePointCashierSession(payload, env) {')

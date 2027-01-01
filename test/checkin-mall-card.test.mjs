@@ -95,15 +95,72 @@ test('report rejects excessive/impossible ranges, duplicate keys, injection, and
   const f=fixture(t);for(const query of ['from=2026-01-01&to=2026-10-19','from=2026-02-30&to=2026-03-01','after=0','after=1%27+OR+1=1','from=2026-10-19&from=2026-10-18','role=admin'])assert.equal((await f.call('/report?'+query,undefined,ADMIN)).status,400,query);
   assert.equal(f.writes.length,0);
 });
-test('real webhook integration preserves mother bytes/signature, waits for forward once, and invalid signature cannot push',async t=>{
+function checkinWebhook(t) {
   const f=fixture(t),source=readFileSync(new URL('../workerbackup.js',import.meta.url),'utf8');
-  const start=source.indexOf('  queueCheckinMallCards(events, env, ctx, forwardJob) {'),end=source.indexOf('  async isAiPaused(env, threadId) {',start);
-  const noop={reply:async()=>false},scope={Response,JSON,console,isCheckinMallEvent,supplementCheckinMallCards:(events,env,result,points)=>supplementCheckinMallCards(events,env,result,points,f.fetcher,NOW),storeCommercePointService:f.points,
-    consumeShopKeywords:async e=>e,consumeLineReconciliation:async e=>e,consumeIslandVideoKeywords,personalShareLink,signRemainingShopEvents:async()=>{throw Error('must preserve signature');},LineOAMyVideoKeywordModule:noop,LineOACardCoolKeywordModule:noop,ReferralFriendKeywordModule:noop,LineOAStoreSearchKeywordModule:noop,LineOAKeywordRuleModule:{replyPayload:async()=>null}};
-  const handler=vm.runInNewContext('({'+source.slice(start,end)+'})',scope),forward=[],jobs=[];let release;
-  Object.assign(handler,{text:v=>String(v||''),verifySignature:async(_,s)=>s==='valid',consumeMyCardEvents:async e=>e,ensure:async()=>{},saveEvent:async()=>{},followPointOnboardingJob:async()=>{},forwardToSecondSystem:async(raw,sig)=>{forward.push({raw,sig});return new Promise(r=>release=r);},replySimpleMyCard:async()=>false,filterAutoReplyPayload:async r=>r,forwardToGas:async()=>({skipped:true}),replyLine:async()=>{throw Error('child cannot reply');}});
-  const raw=JSON.stringify({destination:'channel',events:[event()]},null,2),request=sig=>new Request('https://worker.test/line-webhook',{method:'POST',headers:{'x-line-signature':sig},body:raw});
-  assert.equal((await handler.handleWebhook(request('invalid'),f.env,{waitUntil:p=>jobs.push(p)})).status,401);assert.equal(forward.length,0);
-  assert.equal((await handler.handleWebhook(request('valid'),f.env,{waitUntil:p=>jobs.push(p)})).status,200);assert.equal(f.pushes.length,0);assert.equal(forward.length,1);assert.equal(forward[0].raw,raw);assert.equal(forward[0].sig,'valid');const motherReply={success:true,already:true,message:'今日已完成打卡，贈點不重複'};release(motherReply);await Promise.all(jobs);assert.equal(f.pushes.length,1);assert.equal(f.pushes[0].payload.messages.length,1);assert.equal(f.pushes[0].payload.messages[0].contents.type,'carousel');assert.deepEqual(motherReply,{success:true,already:true,message:'今日已完成打卡，贈點不重複'});
-  const secondRaw=JSON.stringify({destination:'channel',events:[event({webhookEventId:'same-day-second-checkin',message:{type:'text',text:'會員打卡',id:'msg-2'}})]});const second=new Request('https://worker.test/line-webhook',{method:'POST',headers:{'x-line-signature':'valid'},body:secondRaw});assert.equal((await handler.handleWebhook(second,f.env,{waitUntil:p=>jobs.push(p)})).status,200);assert.equal(forward.length,2);assert.equal(forward[1].raw,secondRaw);release({success:true,already:true,data:{message:'已打卡'}});await Promise.all(jobs);assert.equal(f.pushes.length,2);assert.equal(f.pushes[1].payload.messages.length,1);assert.equal(f.pushes[1].payload.messages[0].contents.type,'carousel');assert.equal(f.reads.length,2);
+  const segment=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert(i>0&&j>i);return source.slice(i,j);};
+  const noop={reply:async()=>false},forward=[],replies=[],credits=[];
+  const scope={Response,JSON,console,isCheckinMallEvent,AdminPointModule:{localBalance:async()=>credits.length*10},Date:class extends Date{static now(){return NOW;}},
+    setTimeout:cb=>cb(),supplementCheckinMallCards:(events,env,result,points)=>supplementCheckinMallCards(events,env,result,points,f.fetcher,NOW),storeCommercePointService:f.points,
+    consumeShopKeywords:async e=>e,consumeLineReconciliation:async e=>e,consumeIslandVideoKeywords,personalShareLink,
+    signRemainingShopEvents:async raw=>'resigned:'+raw,LineOAMyVideoKeywordModule:noop,LineOACardCoolKeywordModule:noop,ReferralFriendKeywordModule:noop,LineOAStoreSearchKeywordModule:noop,LineOAKeywordRuleModule:{replyPayload:async()=>null}};
+  const sql=f.sql;
+  sql.exec('CREATE TABLE point_awards(award_id TEXT PRIMARY KEY,user_id,card_id,award_type,points,point_type,status,response_json,updated_at)');
+  const prepare=(q,p=[])=>({bind(...args){return prepare(q,args);},async run(){return {meta:sql.prepare(q).run(...p)};}});
+  const db={prepare:q=>/point_awards/.test(q)?prepare(q):f.db.prepare(q)};
+  const env={...f.env,ACTMASTER_DB:db};
+  scope.D1ReadModule={text:x=>String(x||''),first:async(_,q,p)=>sql.prepare(q).get(...p),
+    findUserByIdentity:async(_,uid)=>uid===A?{user:{line_id:A,point_line_id:B}}:{user:null}};
+  const point=scope.PointModule=vm.runInNewContext('({'+
+    segment('  async resolvePointUserId(env,','  async resolvePointUserIds(')+
+    segment('  taipeiDate() {','  async ensureSubsitePointWalletOnJoin(')+
+    segment('  async dailyCheckin(payload,','  async findCustomerByPhone(')+'})',scope);
+  Object.assign(point,{ensureAwardTable:async()=>{},queryUserPoints:async()=>({success:true,data:{balance:credits.length*10}}),
+    insertUserPoint:async p=>{credits.push(p);return {success:true};}});
+  const handler=vm.runInNewContext('({'+segment('  async handleMemberCheckin(','  async isAiPaused(env, threadId) {')+'})',scope);
+  Object.assign(handler,{text:v=>String(v||''),verifySignature:async(_,s)=>s==='valid',consumeMyCardEvents:async e=>e,ensure:async()=>{},saveEvent:async()=>{},followPointOnboardingJob:async()=>{},
+    forwardToSecondSystem:async(raw,sig)=>{forward.push({raw,sig});return {success:true};},replySimpleMyCard:async()=>false,filterAutoReplyPayload:async()=>null,forwardToGas:async()=>({skipped:true}),
+    replyLine:async payload=>{replies.push(payload.messages[0].text);return {success:true};}});
+  const post=async(events=[event()],sig='valid')=>{
+    const jobs=[],request=new Request('https://worker.test/line-webhook',{method:'POST',headers:{'x-line-signature':sig},body:JSON.stringify({destination:'channel',events},null,2)});
+    const r=await handler.handleWebhook(request,env,{waitUntil:p=>jobs.push(p)});
+    await Promise.all(jobs);return r.status;
+  };
+  return {...f,env,point,credits,forward,replies,post,home:()=>point.dailyCheckin({authenticatedUserId:A},env)};
+}
+test('member check-in is child-owned and uses the homepage point identity and daily key',async t=>{
+  const f=checkinWebhook(t);
+  assert.equal(await f.post([event()],'invalid'),401);assert.equal(f.credits.length,0);
+  assert.equal(await f.post([event(),event()]),200);
+  assert.equal(f.replies.length,1);assert.match(f.replies[0],/簽到成功.*10 點/);
+  assert.equal((await f.home()).data.alreadyChecked,true);
+  await f.post([event({webhookEventId:'second'})]);
+  assert.match(f.replies[1],/今天已簽到/);assert.equal(f.forward.length,0);
+  assert.equal(f.credits.length,1);assert.equal(f.credits[0].userId,B);assert.equal(f.credits[0].points,10);
+  assert.equal(f.count('point_awards'),1);assert.equal(f.pushes.length,2);assert.equal(f.pushes[0].payload.messages[0].contents.type,'carousel');
+});
+test('home first and concurrent home/chat requests reserve only one daily award, independent of carousel',async t=>{
+  for(const parallel of [false,true]){
+    const f=checkinWebhook(t);f.env.CHECKIN_MALL_CARD_ENABLED='false';
+    if(parallel)await Promise.all([f.home(),f.post(),f.post()]);
+    else {await f.home();await f.post();assert.match(f.replies[0],/今天已簽到/);}
+    assert.equal(f.credits.length,1);assert.equal(f.count('point_awards'),1);assert.equal(f.pushes.length,0);assert.equal(f.forward.length,0);
+  }
+});
+test('uncertain write is never reported as a success or retried by chat',async t=>{
+  const f=checkinWebhook(t);let calls=0;
+  f.point.insertUserPoint=async()=>{calls++;throw Error('uncertain');};
+  await f.post();await f.post([event({webhookEventId:'retry'})]);
+  assert.equal(calls,1);assert.equal(f.replies.length,2);assert(f.replies.every(s=>s.includes('無法確認')));
+  assert.equal(f.pushes.length+f.forward.length,0);
+});
+test('reject stale, group, invalid and replayed check-ins, require membership, re-sign only untouched events',async t=>{
+  const f=checkinWebhook(t),other=event({webhookEventId:'other',message:{id:'other',type:'text',text:'會員打卡說明'}});
+  for(const extra of [{source:{type:'group',userId:A}},{mode:'standby'},{timestamp:NOW-86400000},{source:{type:'user',userId:'bad'}},{deliveryContext:{isRedelivery:true}},{replyToken:''}]){
+    await f.post([event(extra)]);
+  }
+  assert.equal(f.replies.length,0);assert.equal(f.forward.length,0);
+  await f.post([event({source:{type:'user',userId:B}})]);assert.match(f.replies[0],/註冊/);assert.equal(f.credits.length,0);
+  await f.post([event(),other]);assert.equal(f.forward.length,1);assert.equal(f.credits.length,1);
+  assert.deepEqual(JSON.parse(f.forward[0].raw).events,[other]);assert.equal(f.forward[0].sig,'resigned:'+f.forward[0].raw);
+  await f.post([other]);assert.equal(f.forward[1].sig,'valid');
 });

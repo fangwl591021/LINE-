@@ -1,4 +1,4 @@
-// Display/analytics sidecar only. The mother remains the only check-in/reply owner.
+// Display/analytics only. The verified child webhook handles the daily award and text reply.
 import { authorizeStoreAdmin } from './store-admin.mjs';
 import { recordCheckinProductEntry, parseCheckinReportCursor, readCheckinMallCombinedReport } from './checkin-product-entry.mjs';
 import { defaultCheckinDashboardConfig, buildCheckinDashboardMessage } from './checkin-chat-dashboard-render.mjs';
@@ -41,8 +41,8 @@ async function snapshotMessage(db,id,published,balance,env,now) {
   return null;
 }
 
-export async function supplementCheckinMallCards(events,env,forwardResult,points,fetcher=fetch,now=Date.now()) {
-  if(env.CHECKIN_MALL_CARD_ENABLED!=='true'||!env.ACTMASTER_DB||!env.LINE_CHANNEL_ACCESS_TOKEN||!forwardResult?.success||forwardResult.skipped)return;
+export async function supplementCheckinMallCards(events,env,replyResult,points,fetcher=fetch,now=Date.now()) {
+  if(env.CHECKIN_MALL_CARD_ENABLED!=='true'||!env.ACTMASTER_DB||!env.LINE_CHANNEL_ACCESS_TOKEN||!replyResult?.success||replyResult.skipped)return;
   const db=env.ACTMASTER_DB;
   await Promise.all(events.filter(isCheckinMallEvent).slice(0,20).map(async event => {
     const time=Number(event.timestamp),eventId=String(event.webhookEventId||event.message.id||'');
