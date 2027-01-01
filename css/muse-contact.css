@@ -19,3 +19,5 @@ dialog.mct-box{padding:0;border:0;border-radius:20px;background:#fff;width:min(9
 #mct-inbox .mct-actions{margin:4px 0 0;padding:0}
 #mct-inbox section>p{padding:14px}
 #mct-inbox section[hidden]{display:none}
+#mct-inbox .mct-draft{display:grid;gap:6px;background:#eff9f5;border-radius:14px;padding:12px;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+#mct-inbox .mct-draft strong{color:#00674f}

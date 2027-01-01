@@ -73,7 +73,8 @@
       body.append(el('small',kinds[kind]+' · '+p.subject),el('h3','傳給 '+p.recipientName),
         el('p','對方會看到你的會員名稱「'+p.displayName+'」'+(share?'和下方公開名片所含的資料':'')+'，並可透過點數通私訊聯絡你。'));
       if(share)body.append(cardLink(p.card));
-      if(p.muse)body.append(el('p','「'+p.museShop+'」的 Muse 助理也會收到你的會員名稱、意向與內容類別。','mct-consent'));
+      if(p.muse)body.append(el('p','「'+p.museShop+'」的 Muse 助理也會收到你的會員名稱、意向與內容類別。'+
+        (kind==='post'?'提醒會附上貼文標題和回覆草稿。AI 依公開標題與意向擬稿，由店家確認後才能傳送。':''),'mct-consent'));
       body.append(el('small','請求保留 30 天，可從收件夾的寄件紀錄撤回。已送達的提醒或已查看的內容無法收回。'));
       body.append(button('同意並送出',async b=>{
         b.disabled=true;msg.textContent='送出中…';
@@ -117,7 +118,7 @@
       card.append(el('small',date+' · '+kinds[row.kind]+' · '+label),
         el('h3',sent?'傳給 '+row.recipientName:row.name),el('p',row.subject));
       const msg=el('p','','mct-note');
-      async function act(b,op){
+      async function act(b,op,draft=''){
         if(!current())return;
         if(op==='withdraw'&&!confirm('撤回這筆聯繫？已送達的提醒或私訊無法收回。'))return;
         b.disabled=true;msg.textContent='處理中…';
@@ -126,7 +127,7 @@
           if(!current())return;
           if(op==='reply'){
             if(!window.openMemberChatNotification)throw Error('請重新開啟交流專區。');
-            await window.openMemberChatNotification(new URLSearchParams({memberChat:result.threadId}));
+            await window.openMemberChatNotification(new URLSearchParams({memberChat:result.threadId}),draft);
           }
           if(op==='withdraw')card.remove();
           else card.querySelector('[data-seen]')?.remove();
@@ -140,7 +141,14 @@
         if(!row.seen){
           const seen=button('標為已讀',b=>act(b,'seen'));seen.dataset.seen='';actions.append(seen);
         }
-        actions.append(button('私訊聯繫',b=>act(b,'reply'),true));
+        if(row.kind==='post'&&row.reply_draft){
+          const panel=el('div','','mct-draft');
+          panel.append(el('strong',row.draft_source==='ai'?'AI 回覆草稿':'參考回覆'),el('p',row.reply_draft),
+            el('small','尚未傳送。帶入私訊後可修改，核對收件人與內容再傳送。'));
+          card.append(panel);
+          actions.append(button('帶入草稿並編輯',b=>act(b,'reply',row.reply_draft),true),
+            button('自行撰寫',b=>act(b,'reply')));
+        }else actions.append(button('私訊聯繫',b=>act(b,'reply'),true));
       }
       card.append(actions,msg);items.append(card);
     }

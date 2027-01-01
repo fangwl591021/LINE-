@@ -8,7 +8,9 @@ const id='22222222-2222-4222-8222-222222222222';
 try{
  for(const width of [375,1280]){
   const page=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
-  const views=[],errors=[],requests=[];
+  const views=[],errors=[],requests=[],messages=[];
+  let draftView=false;
+  const draft='您好，想了解哪種客製包裝？';
   let paused=false;page.setDefaultTimeout(5000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
@@ -27,9 +29,18 @@ try{
       const data=req.postDataJSON();requests.push(data);
       if(paused)return route.fulfill({status:403,headers,json:{success:false,code:'CONTACT_INCOMING_DISABLED'}});
       const item={name:'測試會員',kind:'product',subject:'試用商品',purpose:'interest',id:7,created:1800123456};
+      if(draftView)Object.assign(item,{kind:'post',subject:'客製包裝',reply_draft:draft,draft_source:'ai'});
       return route.fulfill({headers,json:{success:true,items:[item],threadId:id,preview:{recipientName:'收件店家',displayName:item.name,muse:true,museShop:'合成店',subject:item.subject,card:'test-only'},confirmation:'mock'}});
     }
     if(u.origin!=='https://test.invalid')return route.abort();
+    if(path.startsWith('/v1/member-chat/')){
+      if(req.method()==='POST'&&path.endsWith('/messages')){
+        assert.equal(path,'/v1/member-chat/threads/'+id+'/messages');
+        messages.push(req.postDataJSON());
+        return route.fulfill({json:{success:true,item:{seq:1,mine:true,body:messages[0].body}}});
+      }
+      return route.fulfill({json:{success:true,items:[],peer:{name:'測試會員'},accepting:true,blocked:false}});
+    }
     if(path==='/')return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/store-shop.css"><main id="shopRoot" class="store-shop shop-lifestyle shop-points-theme"></main><link rel="stylesheet" href="/css/muse-contact.css"><script src="/js/modules/muse-contact.js"></script><script src="/js/modules/muse-radar.js"></script><script src="/js/modules/store-shop.js"></script>'});
     if(path==='/v1/store-shop')return route.fulfill({json:{success:true,shop:{id,name:'測試商店',status:'active'},products:[{id:'p1',title:'測試紅茶',price_cents:6000,status:'active',purchase_mode:'in_store',redeem_type:'none'}]}});
     if(/^\/(js|css)\//.test(path))return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:readFileSync(new URL(path.slice(1),root))});
@@ -81,6 +92,33 @@ try{
   await click('撤回');
   await page.waitForFunction(()=>!document.querySelector('#mct-inbox article'));
   assert.deepEqual(requests.at(-1),{op:'withdraw',id:7});
+  draftView=true;
+  await page.addScriptTag({url:'/js/modules/exchange-zone.js'});
+  await page.evaluate(async()=>{
+    document.body.innerHTML='<section id="mct-inbox"></section><section id="page-exchange-zone"><div id="exchange-zone-panel"></div><div id="exchange-zone-chat"></div><div id="exchange-zone-feed"></div></section>';
+    window.fetchAPI=async()=>({success:true,access:{allowed:true,mode:'open'}});
+    await window.MuseContacts.inbox();
+  });
+  await page.getByText('AI 回覆草稿').waitFor();
+  assert(await page.locator('#mct-inbox').evaluate(d=>d.scrollWidth<=d.clientWidth));
+  await click('帶入草稿並編輯');
+  await page.waitForFunction(()=>document.querySelector('.mc-compose:not([hidden]) button')?.disabled===false);
+  assert.equal(await page.locator('#mc-body').inputValue(),draft);
+  assert.equal(messages.length,0);
+  await page.locator('#mc-body').fill('店主修改後的回覆');
+  page.once('dialog',d=>{assert.match(d.message(),/測試會員.*店主修改後的回覆/s);return d.dismiss();});
+  await click('確認傳送');
+  assert.equal(messages.length,0);
+  page.once('dialog',d=>d.accept());
+  await click('確認傳送');
+  await page.waitForFunction(()=>document.querySelector('#mc-body').value==='');
+  assert.deepEqual(messages.map(x=>x.body),['店主修改後的回覆']);
+  await page.evaluate(()=>window.closeExchangeMemberChat());
+  await click('自行撰寫');
+  await page.waitForFunction(()=>document.querySelector('.mc-compose:not([hidden]) button')?.disabled===false);
+  assert.equal(await page.locator('#mc-body').inputValue(),'');
+  await page.evaluate(()=>window.closeExchangeMemberChat());
+  assert.equal(messages.length,1);
   await page.evaluate(()=>{
     document.body.innerHTML='<div class="carriage-store-body"></div><article></article><div id="ro-card-container"></div>';
     for(const [sel,kind] of [['.carriage-store-body','shop'],['article','post'],['#ro-card-container','card']])
