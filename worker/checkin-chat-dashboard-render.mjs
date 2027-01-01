@@ -69,7 +69,8 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
     if (product && (product.shopId !== page.shopId || product.productId !== page.productId)) throw new CheckinDashboardError('INVALID_PRODUCT', '商品快照與頁面編號不符');
     const display = page.kind === 'product' ? productDisplay(product) : page;
     const buttons = page.kind === 'product' ? [{ id: 'view', label: product ? '查看商品' : '前往商城', target: product ? 'product' : 'mall' }] : page.buttons;
-    const header = [text('點數通 · 會員服務', 'sm', '#FFFFFF'), { ...text(display.title, 'xl', '#FFFFFF'), weight: 'bold' }];
+    const header = [text('點數通 · 會員服務', product ? 'xs' : 'sm', '#FFFFFF'),
+      { ...text(display.title, product ? 'lg' : 'xl', '#FFFFFF'), weight: 'bold', ...(product ? { maxLines: 2 } : {}) }];
     if (!index) header.push(text('打卡結果請以原文字回覆為準', 'xs', '#FFFFFF'));
     const body = [];
     if (!index) body.push({ type: 'box', layout: 'vertical', paddingAll: '17px', cornerRadius: '14px', backgroundColor: '#EEF8F1', spacing: 'sm', contents: [
@@ -77,15 +78,28 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
       text('查詢時間 ' + new Date(now).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }), 'xs'),
       ...(!valid ? [text('請點明細重新查詢；不代表餘額為零', 'xs')] : [])
     ] });
-    if (display.body) body.push(text(display.body));
+    if (product) {
+      // productDisplay emits five single-line fields (canonical names cannot contain line breaks).
+      const [shop, price, mode, policy, note] = display.body.split('\n');
+      body.push({ ...text(shop), maxLines: 1 },
+        { ...text(price, 'lg', '#133f36'), weight: 'bold' },
+        text(mode + ' · ' + policy, 'xs'), text(note, 'xxs'));
+    } else if (display.body) body.push(text(display.body));
     if (!body.length) body.push(text('請選擇下方功能，查看詳細內容。'));
-    const footer = buttons.map((button, position) => ({ type: 'button', style: position ? 'link' : 'primary', color: config.themeColor, action: { type: 'uri', label: button.label, uri: liffLink(env, cardId, button.target, page.id) } }));
+    const footer = buttons.map((button, position) => ({ type: 'button', height: 'sm', style: position ? 'link' : 'primary', color: config.themeColor, action: { type: 'uri', label: button.label, uri: liffLink(env, cardId, button.target, page.id) } }));
     footer.push(text(!index ? '實際折抵以商品與結帳確認為準' : `${index + 1} / ${config.pages.length} 頁`, 'xxs'));
     footer.push(text('點擊後將記錄登入身分與時間，供平台統計。', 'xxs'));
-    return { type: 'bubble', size: 'mega', header: { type: 'box', layout: 'vertical', paddingAll: '22px', backgroundColor: config.themeColor, spacing: 'md', contents: header },
+    // At 300px wide: 84 + 300 * 1000/1100 + 111 + 92 ≈ 560px (700 at 125%).
+    // Wallet and custom copy keep their natural height, so text and links stay accessible.
+    const compact = { paddingAll: '8px', paddingStart: '14px', paddingEnd: '14px', spacing: 'xs', justifyContent: 'center' };
+    return { type: 'bubble', size: 'mega',
+      header: { type: 'box', layout: 'vertical', backgroundColor: config.themeColor, contents: header,
+        ...(product ? { ...compact, height: '84px' } : { paddingAll: '16px', spacing: 'sm' }) },
       ...(display.heroImageUrl ? { hero: { type: 'image', url: display.heroImageUrl, size: 'full',
         aspectRatio: product ? '1100:1000' : '2:1', aspectMode: product ? 'fit' : 'cover' } } : {}),
-      body: { type: 'box', layout: 'vertical', paddingAll: '20px', spacing: 'lg', contents: body }, footer: { type: 'box', layout: 'vertical', paddingAll: '18px', spacing: 'sm', contents: footer } };
+      body: { type: 'box', layout: 'vertical', contents: body,
+        ...(product ? { ...compact, height: '111px', spacing: 'sm' } : { paddingAll: '20px', spacing: 'lg' }) },
+      footer: { type: 'box', layout: 'vertical', ...compact, ...(product ? { height: '92px' } : {}), contents: footer } };
   });
   const message = { type: 'flex', altText: config.altText, contents: { type: 'carousel', contents } };
   if (new TextEncoder().encode(JSON.stringify(message.contents)).length > 50000) throw new CheckinDashboardError('FLEX_TOO_LARGE', '卡片內容超過 50 KB，請減少文字或圖片網址');

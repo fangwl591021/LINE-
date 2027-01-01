@@ -140,6 +140,29 @@ test('one check-in carousel adds up to four distinct public stores with page-spe
  assert.equal(JSON.parse(f.sql.prepare('SELECT published_json FROM checkin_chat_dashboard_templates').get().published_json).pages.length,2);
  assert.equal(f.sql.prepare('SELECT balance FROM protected_points').get().balance,999);
 });
+test('compact product cards stay near 700 display pixels at 375px wide and use small buttons throughout',async t=>{
+ const f=fixture(t),longTitle='客製商品'.repeat(25),longShop='商店'.repeat(40);
+ f.sql.prepare("UPDATE store_shop_products SET title=? WHERE id='p1'").run(longTitle);
+ f.sql.prepare("UPDATE store_shop_stores SET name=? WHERE id=?").run(longShop,shopId(1));
+ await f.save();await f.publish();await f.send();
+ const cards=f.pushes[0].messages[0].contents.contents;
+ assert.equal(cards.length,3);
+ const buttons=cards.flatMap(c=>c.footer.contents.filter(n=>n.type==='button'));
+ assert.deepEqual(buttons.map(b=>b.action.label),['前往商城','查看購物金明細','查看商品','查看商品']);
+ assert(buttons.every(b=>b.height==='sm'));
+ assert.equal(cards[0].body.height,undefined);
+ assert.equal(cards[1].header.contents[1].text,longTitle);
+ assert.equal(cards[1].body.contents[0].text,longShop);
+ for(const {header,hero,body,footer} of cards.slice(1)){
+  const [w,h]=hero.aspectRatio.split(':').map(Number);
+  const height=[header,body,footer].reduce((sum,box)=>sum+parseFloat(box.height),300*h/w);
+  assert.equal(Math.round(height*1.25),700);
+  assert.equal(header.contents[1].maxLines,2);assert.equal(body.contents[0].maxLines,1);
+  assert.equal(hero.aspectMode,'fit');assert.equal(body.contents[1].text,'NT$ 11,800');
+  assert.match(body.contents[2].text,/網購商品.*最高折抵 50%/);
+  assert.match(body.contents[3].text,/結帳確認/);assert.match(footer.contents.at(-1).text,/記錄登入/);
+ }
+});
 test('recommendations respect reserved page ids and the twelve-page carousel cap',async t=>{
  const f=fixture(t),value=config();
  while(value.pages.length<11)value.pages.push({...defaultCheckinDashboardConfig().pages[1],id:'suggested-'+(value.pages.length-1)});
