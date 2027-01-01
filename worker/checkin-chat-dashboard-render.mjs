@@ -94,7 +94,14 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
       body.push({ type: 'box', layout: 'horizontal', spacing: 'md', contents: columns }, text(note, 'xxs'));
     } else if (display.body) body.push(text(display.body));
     if (!body.length) body.push(text('請選擇下方功能，查看詳細內容。'));
-    const footer = buttons.map((button, position) => ({ type: 'button', height: 'sm', style: position ? 'link' : 'primary', color: config.themeColor, action: { type: 'uri', label: button.label, uri: liffLink(env, cardId, button.target, page.id) } }));
+    const wallet = page.kind === 'wallet';
+    const actions = buttons.map((button, position) => ({
+      type: 'button', height: 'sm', color: config.themeColor,
+      style: page.kind === 'info' && position ? 'link' : 'primary',
+      ...(wallet ? { flex: 1, adjustMode: 'shrink-to-fit' } : {}),
+      action: { type: 'uri', label: button.label, uri: liffLink(env, cardId, button.target, page.id) }
+    }));
+    const footer = wallet ? [{ type: 'box', layout: 'horizontal', spacing: 'md', contents: actions }] : actions;
     footer.push(text(!index ? '實際折抵以商品與結帳確認為準' : `${index + 1} / ${config.pages.length} 頁`, 'xxs'));
     footer.push(text('點擊後將記錄登入身分與時間，供平台統計。', 'xxs'));
     // Keep the photo inside the product body so it never adds a full-width row.
@@ -107,7 +114,7 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
       body: { type: 'box', layout: 'vertical', contents: body,
         ...(product ? { ...compact, ...(display.heroImageUrl ? { height: '192px' } : {}), spacing: 'md' }
           : !index ? { ...compact, spacing: 'md' } : { paddingAll: '20px', spacing: 'lg' }) },
-      footer: { type: 'box', layout: 'vertical', ...compact, ...(product ? { height: '92px' } : {}), contents: footer } };
+      footer: { type: 'box', layout: 'vertical', ...compact, ...(page.kind !== 'info' ? { height: '92px' } : {}), contents: footer } };
   });
   const message = { type: 'flex', altText: config.altText, contents: { type: 'carousel', contents } };
   if (new TextEncoder().encode(JSON.stringify(message.contents)).length > 50000) throw new CheckinDashboardError('FLEX_TOO_LARGE', '卡片內容超過 50 KB，請減少文字或圖片網址');

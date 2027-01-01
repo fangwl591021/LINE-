@@ -149,7 +149,13 @@ test('side by side product cards fit 460 display pixels at 125% and keep small b
  await f.save();await f.publish();await f.send();
  const cards=f.pushes[0].messages[0].contents.contents;
  assert.equal(cards.length,3);
- const buttons=cards.flatMap(c=>c.footer.contents.filter(n=>n.type==='button'));
+ const row=cards[0].footer.contents[0];
+ assert.equal(row.type,'box');assert.equal(row.layout,'horizontal');assert.equal(row.contents.length,2);
+ assert(row.contents.every(b=>b.type==='button'&&b.flex===1&&b.adjustMode==='shrink-to-fit'));
+ const buttons=[...row.contents,...cards.slice(1).map(c=>c.footer.contents[0])];
+ assert(cards.every(c=>c.footer.height==='92px'&&c.footer.paddingAll==='8px'));
+ assert(buttons.every(b=>b.style==='primary'&&b.color===cards[0].header.backgroundColor));
+ assert.deepEqual(row.contents.map(b=>new URL(b.action.uri).searchParams.get('checkinAction')),['mall','details']);
  assert.deepEqual(buttons.map(b=>b.action.label),['前往商城','查看購物金明細','查看商品','查看商品']);
  assert(buttons.every(b=>b.height==='sm'));
  assert.equal(cards[0].body.height,undefined);
