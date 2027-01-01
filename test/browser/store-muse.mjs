@@ -146,7 +146,7 @@ try{
   await visible('已綁定');
   await page.locator('[data-reminder]').selectOption('muse');
   await click('ops-save');await visible('下一步，請 Muse 建立排程');
-  await click('ops-copy');assert.match(await copied(),/check_reminders/);await fits();
+  await click('ops-copy');assert.match(await copied(),/check_reminders.*check_event_details/);await fits();
   assert.match(await copied(),/card_views.*mall_views.*product_views.*post_views.*likes.*interests/);
   await visible('AI 商機雷達');
   sql.prepare("INSERT INTO muse_product_drafts VALUES('draft',?,?,?,'request_1',?,'pending_approval',unixepoch(),unixepoch()+600,NULL,NULL,NULL,NULL)")

@@ -35,6 +35,7 @@ export function fixture(t){
   sql.exec(readFileSync(new URL('../../migrations/0117_muse_contact_requests.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0118_muse_reminder_summary.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0119_muse_contact_reply.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../migrations/0120_muse_event_cursor.sql',import.meta.url),'utf8'));
   sql.exec(`CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
     CREATE TABLE member_chat_preferences(member_id TEXT,accepting INTEGER);
     ALTER TABLE card_contacts ADD COLUMN name TEXT;
