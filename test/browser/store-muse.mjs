@@ -148,6 +148,17 @@ try{
   await click('ops-save');await visible('下一步，請 Muse 建立排程');
   await click('ops-copy');assert.match(await copied(),/check_reminders.*check_event_details/);await fits();
   assert.match(await copied(),/card_views.*mall_views.*product_views.*post_views.*likes.*interests/);
+  const instructions=(await copied()).replaceAll('\r\n','\n');
+  const guide=readFileSync(new URL('docs/muse-assistant.md',root),'utf8').replaceAll('\r\n','\n');
+  const cardRules=guide.split('### AI 商機雷達通知卡')[1].split('```text\n')[1].split('\n```')[0];
+  assert.ok(instructions.endsWith(cardRules),'Copied radar instructions match the merchant guide');
+  assert.doesNotMatch(instructions,/只報 new 大於零/);
+  for(const phrase of ['唯一一個','每 15 分鐘','notify=true','notify=false','三頁互動卡','YYYY/MM/DD HH:mm','n / 3',
+    '第 1 頁｜📊 營運動態','六項都列出','new 和 total','第 2 頁｜🏆 熱門項目','本次無新增具名聯繫',
+    'product_name','post_title','reply_draft','AI 回覆草稿・待確認','參考回覆・待確認','收件夾 → 商機聯繫',
+    '不自行聯絡客戶','第 3 頁｜💡 營運建議','左右滑動','上一頁／下一頁','頁面指示點','整行紅字加粗']){
+    assert.ok(cardRules.includes(phrase),phrase);
+  }
   await visible('AI 商機雷達');
   sql.prepare("INSERT INTO muse_product_drafts VALUES('draft',?,?,?,'request_1',?,'pending_approval',unixepoch(),unixepoch()+600,NULL,NULL,NULL,NULL)")
     .run(id,uid('a'),ref+'.linked',JSON.stringify({title:'測試茶飲',description:'<b>商品文字</b>',price_twd:60}));
