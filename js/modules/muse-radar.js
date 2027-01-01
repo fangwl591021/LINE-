@@ -64,7 +64,8 @@
     const token=session();
     if(!token||!(el instanceof Element)||typeof id!=='string'||!id||id.length>180)return;
     const host=kind==='post'&&el.parentElement?.id==='exchange-zone-drawer-content'?el.parentElement:el;
-    window.MuseContacts?.mount(host,kind,id);
+    // The storefront renders product contact controls independently of view tracking.
+    if(kind!=='product')window.MuseContacts?.mount(host,kind,id);
     if(watching.has(el))observer.unobserve(el);
     watching.set(el,{kind,id,token,visible:false,since:null});
     observer.observe(el);
