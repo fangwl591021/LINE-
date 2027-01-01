@@ -6,11 +6,12 @@ const root=new URL('../../',import.meta.url);
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const id='22222222-2222-4222-8222-222222222222';
 try{
- for(const width of [375,1280]){
+ for(const width of [375,1280])for(const kind of ['product','post']){
   const page=await browser.newPage({viewport:{width,height:840},isMobile:width<600});
   const views=[],errors=[],requests=[],messages=[];
   let draftView=false;
-  const draft='您好，想了解哪種客製包裝？';
+  const draft=kind==='product'?'您好，茶禮盒是自用還是送禮呢？':'您好，想了解哪種客製包裝？';
+  const subject=kind==='product'?'茶禮盒':'客製包裝';
   let paused=false;page.setDefaultTimeout(5000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
@@ -29,7 +30,7 @@ try{
       const data=req.postDataJSON();requests.push(data);
       if(paused)return route.fulfill({status:403,headers,json:{success:false,code:'CONTACT_INCOMING_DISABLED'}});
       const item={name:'測試會員',kind:'product',subject:'試用商品',purpose:'interest',id:7,created:1800123456};
-      if(draftView)Object.assign(item,{kind:'post',subject:'客製包裝',reply_draft:draft,draft_source:'ai'});
+      if(draftView)Object.assign(item,{kind,subject,reply_draft:draft,draft_source:'ai'});
       return route.fulfill({headers,json:{success:true,items:[item],threadId:id,preview:{recipientName:'收件店家',displayName:item.name,muse:true,museShop:'合成店',subject:item.subject,card:'test-only'},confirmation:'mock'}});
     }
     if(u.origin!=='https://test.invalid')return route.abort();
@@ -73,6 +74,7 @@ try{
   await click('我有興趣');
   await page.getByText('同意並送出').waitFor();
   assert.equal(await page.getByText('查看公開名片').count(),0);
+  assert.match(await page.locator('dialog').innerText(),/商品名稱和回覆草稿/);
   await click('同意並送出');
   await page.getByText('已送給 收件店家').waitFor();
   assert.deepEqual(requests.at(-1),{op:'submit',kind:'product',id:'p1',purpose:'interest',consent:'contact-v1',confirmation:'mock'});
@@ -100,6 +102,7 @@ try{
     await window.MuseContacts.inbox();
   });
   await page.getByText('AI 回覆草稿').waitFor();
+  await page.getByText(subject,{exact:true}).waitFor();
   assert(await page.locator('#mct-inbox').evaluate(d=>d.scrollWidth<=d.clientWidth));
   await click('帶入草稿並編輯');
   await page.waitForFunction(()=>document.querySelector('.mc-compose:not([hidden]) button')?.disabled===false);
@@ -128,7 +131,7 @@ try{
   await click('請店家聯繫我');await page.getByText('同意並送出').waitFor();await click('關閉');
   assert.equal(requests.at(-1).op,'preview');
   assert.deepEqual(errors,[]);
-  console.log('Confirmed consent, cancel, inbox, private chat navigation and withdrawal',width);
+  console.log('Confirmed consent, cancel, inbox, private chat navigation and withdrawal',width,kind);
   await page.close();
  }
 }finally{await browser.close();}
