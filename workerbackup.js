@@ -2786,6 +2786,30 @@ const LineOAChatModule = {
     const ok = await this.verifySignature(rawBody, signature, env);
     if (!ok && events.length > 0) return new Response('Invalid LINE signature', { status: 401 });
     if (!ok && events.length === 0) return new Response('OK', { status: 200 });
+    // Reserve the exact keyword even on failure. Only a verified direct chat may earn points.
+    const checkins = events.filter(event => event?.type === 'message' && event.message?.type === 'text' &&
+      String(event.message.text || '').normalize('NFKC').trim() === '會員打卡');
+    if (checkins.length) {
+      const seen = new Set();
+      const job = Promise.all(checkins.map(event => {
+        const id = event.webhookEventId || event.message.id;
+        if (seen.has(id)) return;
+        seen.add(id);
+        return this.handleMemberCheckin(event, env).catch(() => console.error('member_checkin_failed'));
+      }));
+      // Start the award before CRM setup or other keyword handlers. Keep archiving independent.
+      const archive = this.ensure(env)
+        .then(() => Promise.all(checkins.map(event => this.saveEvent(env, event))))
+        .catch(() => console.error('member_checkin_archive_failed'));
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(job);
+        ctx.waitUntil(archive);
+      } else await Promise.all([job, archive]);
+      events = events.filter(event => !checkins.includes(event));
+      if (!events.length) return new Response('OK', { status: 200 });
+      rawBody = JSON.stringify({ ...body, events });
+      signature = await signRemainingShopEvents(rawBody, this.text(env.LINE_CHANNEL_SECRET));
+    }
     const afterReconciliation = await consumeLineReconciliation(events, env, ctx, (payload, config) => this.replyLine(payload, config));
     // 對帳認領的事件不會再往下傳、也不會進下面共用的 saveJob；但它們仍是進來的訊息，
     // 要寫進 line_oa_messages（saveEvent 會以 message_id 去重，同一事件不會重複寫入）。
@@ -2841,28 +2865,6 @@ const LineOAChatModule = {
     const islandRemaining = await consumeIslandVideoKeywords(events, env, (payload, config) => this.replyLine(payload, config), {personalShareLink});
     if (islandRemaining.length !== events.length) {
       events = islandRemaining;
-      if (!events.length) {
-        if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(saveJob); ctx.waitUntil(followPointJob); }
-        else { await saveJob; await followPointJob; }
-        return new Response('OK', { status: 200 });
-      }
-      rawBody = JSON.stringify({ ...body, events });
-      signature = await signRemainingShopEvents(rawBody, this.text(env.LINE_CHANNEL_SECRET));
-    }
-    // Reserve the exact keyword even on failure. Only a verified direct chat may earn points.
-    const checkins = events.filter(event => event?.type === 'message' && event.message?.type === 'text' &&
-      String(event.message.text || '').normalize('NFKC').trim() === '會員打卡');
-    if (checkins.length) {
-      const seen = new Set();
-      const job = Promise.all(checkins.map(event => {
-        const id = event.webhookEventId || event.message.id;
-        if (seen.has(id)) return;
-        seen.add(id);
-        return this.handleMemberCheckin(event, env).catch(() => console.error('member_checkin_failed'));
-      }));
-      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(job);
-      else await job;
-      events = events.filter(event => !checkins.includes(event));
       if (!events.length) {
         if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(saveJob); ctx.waitUntil(followPointJob); }
         else { await saveJob; await followPointJob; }
@@ -5208,7 +5210,7 @@ const PointModule = {
     });
   },
 
-  async queryUserPoints(payload, env) {
+  async queryUserPoints(payload, env, checkinOnly = false) {
     const apiKey = this.pointApiKey(env);
     if (!apiKey) return { success: false, error: 'Missing POINT_API_KEY' };
 
@@ -5218,7 +5220,7 @@ const PointModule = {
     const resolvedPointUserId = await this.resolvePointUserId(env, requestedLineUserId).catch(() => '');
     let lineUserId = resolvedPointUserId || explicitPointUserId || fallbackUserId;
     if (!lineUserId) return { success: false, error: 'Missing LINE user id' };
-    const legacyLineUserIds = await this.resolvePointUserIds(env, requestedLineUserId || lineUserId).catch(() => [lineUserId]);
+    const legacyLineUserIds = checkinOnly ? [] : await this.resolvePointUserIds(env, requestedLineUserId || lineUserId).catch(() => [lineUserId]);
     const queryLineUserIds = Array.from(new Set([lineUserId].map(id => String(id || '').trim()).filter(Boolean)));
 
     const makeBaseBody = (queryLineUserId) => ({
@@ -5284,6 +5286,8 @@ const PointModule = {
       const body = withFilters(makeBaseBody(queryId));
       const typedResult = await collectPages({ ...body, point_type: requestedType || 'gift_money' });
       if (!typedResult.error) typedResults.push(typedResult);
+      // The signed check-in only needs the complete gift_money history, never the all-type report.
+      if (checkinOnly) continue;
       const allTypeResult = await collectPages(body);
       if (!allTypeResult.error) allTypeResults.push(allTypeResult);
     }
@@ -5699,7 +5703,14 @@ const PointModule = {
   },
   async dailyCheckin(payload, env, webhookDay = '') {
     if (!env.ACTMASTER_DB) return { success: false, error: 'Missing ACTMASTER_DB binding' };
-    await this.ensureAwardTable(env);
+    // Existing installations can avoid a CREATE and nine failing ALTERs on every chat message.
+    const ready = webhookDay && await D1ReadModule.first(env, `
+      SELECT 1 AS ready FROM pragma_index_list('point_awards')
+      WHERE name='idx_point_awards_unique_card_scan' AND "unique"=1
+        AND (SELECT COUNT(*) FROM pragma_table_info('point_awards')
+             WHERE name IN ('award_id','user_id','card_id','award_type','points','point_type','status','response_json','created_at','updated_at'))=10
+    `, []).catch(() => null);
+    if (!ready?.ready) await this.ensureAwardTable(env);
 
     const rawUserId = String(payload.authenticatedUserId || payload.userId || '').trim();
     const pointUserId = await this.resolvePointUserId(env, rawUserId, !!webhookDay);
@@ -5718,6 +5729,7 @@ const PointModule = {
     `, [awardId, pointUserId, today]).catch(() => null);
     if (existingAward && ['review','pending','failed'].includes(existingAward.status)) return {success:false,error:'今日簽到已受理，入帳結果待確認'};
     if (existingAward) {
+      if (webhookDay) return { success: true, data: { awarded: false, alreadyChecked: true, points: 0, date: today } };
       const localBalance = await AdminPointModule.localBalance(env, pointUserId).catch(() => 0);
       return {
         success: true,
@@ -5744,7 +5756,7 @@ const PointModule = {
       point_type: 'gift_money',
       page: 1,
       per_page: 100
-    }, env);
+    }, env, !!webhookDay);
     if (!beforeWallet || !beforeWallet.success) {
       return await this.dailyCheckinLocalFallback({
         env,
@@ -5810,15 +5822,20 @@ const PointModule = {
     let afterWallet = null;
     let balanceAfter = balanceBefore;
     if (result && result.success) {
-      await new Promise(resolve => setTimeout(resolve, 1600));
-      afterWallet = await this.queryUserPoints({
-        pointUserId,
-        point_type: 'gift_money',
-        page: 1,
-        per_page: 100
-      }, env).catch(e => ({ success: false, error: e.message || String(e) }));
-      if (afterWallet && afterWallet.success) {
-        balanceAfter = Number(afterWallet.data?.balance || 0) || 0;
+      // Read immediately for chat. If the ledger is still settling, retry the read only.
+      const checkAt = Date.now() + 1600;
+      for (const wait of webhookDay ? [false, true] : [true]) {
+        if (wait) await new Promise(resolve => setTimeout(resolve, Math.max(0, checkAt - Date.now())));
+        afterWallet = await this.queryUserPoints({
+          pointUserId,
+          point_type: 'gift_money',
+          page: 1,
+          per_page: 100
+        }, env, !!webhookDay).catch(e => ({ success: false, error: e.message || String(e) }));
+        if (afterWallet && afterWallet.success) {
+          balanceAfter = Number(afterWallet.data?.balance || 0) || 0;
+          if (balanceAfter >= balanceBefore + 10 || dailyAwardExists(afterWallet)) break;
+        }
       }
     }
 
