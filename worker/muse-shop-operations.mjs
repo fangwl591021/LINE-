@@ -426,11 +426,20 @@ function mcSuggestion(kind,purpose,subject,draft){
 }
 // Only a public title and one fixed intent. No member fields, post body or chat history.
 async function mcDraft(env,fetcher,title,purpose,kind){
-  if(!env.OPENAI_API_KEY||!title||/https?:|www\.|@|(?:\d[\s()-]*){7}/i.test(title))return null;
+  // Keep member data, prompts, provider bodies and exception messages out of logs.
+  const fallback=(reason,status=0)=>{
+    console.warn(JSON.stringify({event:'muse_contact_draft_fallback',kind,reason,status}));
+    return null;
+  };
+  if(!env.OPENAI_API_KEY)return fallback('not_configured');
+  if(!title||/https?:|www\.|@|(?:\d[\s()-]*){7}/i.test(title))return fallback('title_filtered');
+  let stage='request';
   const topic=kind==='product'?'依商品名稱自然提到這項商品，問一個與用途或選購需求有關的具體問題，不要問是哪件商品，不假設規格或交期。':'依貼文主題問一個具體需求問題，不要問是哪篇貼文。';
   try{
     const res=await fetcher('https://api.openai.com/v1/chat/completions',{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
+      // This Worker's compatibility date rejects redirect: 'error' before dispatch.
+      // Never follow a redirect with the API key. Non-2xx responses fall back below.
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(4500),
       headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},
       body:JSON.stringify({model:env.OPENAI_TEXT_MODEL||'gpt-4o-mini',store:false,max_tokens:180,
         response_format:{type:'json_object'},messages:[
@@ -438,11 +447,14 @@ async function mcDraft(env,fetcher,title,purpose,kind){
           {role:'user',content:JSON.stringify({[kind==='product'?'product_name':'title']:title,intent:purpose==='card'?'留下名片':'有興趣，請聯繫我'})}
         ]})
     });
-    if(!res.ok)return null;
+    if(!res.ok)return fallback(res.status>=300&&res.status<400?'redirect':'provider',res.status);
+    stage='response_format';
     const reply=JSON.parse((await res.json()).choices[0].message.content).reply;
-    if(typeof reply!=='string'||reply.length>160||!/[？?]/.test(reply)||/https?:|www\.|[<>@]|\d{4}|電話|密碼|驗證碼|加賴|匯款|line\b/i.test(reply))return null;
-    return mcClean(reply,160)||null;
-  }catch{return null;}
+    if(typeof reply!=='string'||reply.length>160||!/[？?]/.test(reply)||/https?:|www\.|[<>@]|\d{4}|電話|密碼|驗證碼|加賴|匯款|line\b/i.test(reply))return fallback('reply_filtered');
+    return mcClean(reply,160);
+  }catch(error){
+    return fallback(['TimeoutError','AbortError'].includes(error?.name)?'timeout':stage);
+  }
 }
 async function mcPreview(db,user,{kind,id,purpose}){
   if(!Object.hasOwn(mcSources,kind)||!['interest','card'].includes(purpose)||typeof id!=='string'||!id||id.length>180)muFail();

@@ -580,6 +580,42 @@ test('product: a confirmed interest keeps the product name and private draft acr
   await call('d',{op:'withdraw',id:item.id});
   assert.deepEqual(await list('a'),[]);
 });
+test('product: Workers-compatible draft request never follows a redirect and logs only safe fallback metadata',async t=>{
+  const {model,call,confirm,list,invoke}=await contactFixture(t);
+  const logs=[],modes=[];
+  t.mock.method(console,'warn',line=>logs.push(line));
+  model.reply=opts=>{
+    modes.push(opts.redirect);
+    return Response.redirect('https://example.invalid/private',307);
+  };
+  await call('d',await confirm({kind:'product',id:'p',purpose:'interest'}));
+  assert.deepEqual(modes,['manual']);
+  assert.deepEqual(logs.map(line=>JSON.parse(line)),[
+    {event:'muse_contact_draft_fallback',kind:'product',reason:'redirect',status:307}
+  ]);
+  assert.equal((await list('a'))[0].draft_source,'template');
+  assert.equal((await invoke('check_reminders')).contacts[0].draft_source,'template');
+  assert.deepEqual((await invoke('check_reminders')).contacts,[]);
+});
+test('product: provider and output failures never log content or discard a confirmed interest',async t=>{
+  const logs=[];
+  t.mock.method(console,'warn',line=>logs.push(line));
+  for(const [reason,status,respond] of [
+    ['provider',429,()=>new Response('private provider error',{status:429})],
+    ['timeout',0,()=>{throw new DOMException('private timeout','TimeoutError');}],
+    ['request',0,()=>{throw new TypeError('private network error');}],
+    ['response_format',0,()=>new Response('invalid private response')],
+    ['reply_filtered',0,()=>Response.json({choices:[{message:{content:JSON.stringify({reply:'請提供密碼？'})}}]})]
+  ]){
+    const {model,call,confirm,list}=await contactFixture(t);
+    model.reply=respond;
+    await call('d',await confirm({kind:'product',id:'p',purpose:'interest'}));
+    assert.equal((await list('a'))[0].draft_source,'template');
+    assert.deepEqual(logs.splice(0).map(line=>JSON.parse(line)),[
+      {event:'muse_contact_draft_fallback',kind:'product',reason,status}
+    ]);
+  }
+});
 test('product: revalidate after AI, no drafts for card-only or ungranted contacts',async t=>{
   const a=await contactFixture(t),{model,call,confirm,sql,list}=a;
   const target={kind:'product',id:'p',purpose:'interest'};
