@@ -41,8 +41,10 @@ test('signed island keyword uses sender saved copy and never forwards its reply 
  assert.equal(h.forward.length,0);assert.equal(h.gas.length,0);assert.equal(h.saved.length,1);assert.equal(f.writes.length,count);assert.deepEqual(f.sql.prepare('SELECT * FROM card_contacts').all(),before);
 });
 test('mixed batches preserve other events and sign only remaining bytes',async t=>{
- const f=fixture(t),h=harness(),other=event('會員打卡',{replyToken:'mother-token',source:{type:'user',userId:B}}),body=JSON.stringify({destination:'channel',events:[event(),other]});
+ const f=fixture(t),h=harness(),other=event('其他訊息',{replyToken:'mother-token',source:{type:'user',userId:B}}),checkin=event('會員打卡',{replyToken:'checkin-token'}),body=JSON.stringify({destination:'channel',events:[event(),checkin,other]});
+ const claimed=[];h.handler.handleMemberCheckin=async e=>{claimed.push(e);};
  await send(h,f,body);assert.equal(h.replies.length,1);assert.equal(h.forward.length,1);assert.deepEqual(JSON.parse(h.forward[0].raw).events,[other]);assert.equal(h.forward[0].sig,await signRemainingShopEvents(h.forward[0].raw,f.env.LINE_CHANNEL_SECRET));assert.equal(h.gas[0],h.forward[0].raw);assert.ok(!h.forward[0].raw.includes('synthetic-token-人脈島'));
+ assert.deepEqual(claimed,[checkin]);assert.ok(!h.forward[0].raw.includes('checkin-token'));
 });
 test('invalid signature, standby and duplicate token cannot create second reply or copies',async t=>{
  const f=fixture(t),h=harness(),body=JSON.stringify({events:[event()]});assert.equal((await send(h,f,body,'invalid')).status,401);assert.equal(f.queries.length,0);assert.equal(h.replies.length,0);assert.equal(h.saved.length,0);

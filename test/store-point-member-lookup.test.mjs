@@ -49,7 +49,7 @@ function fixture(t) {
     fetch: async () => { throw Error('Unexpected external API'); }});
   vm.runInContext([object('ACTION_POLICIES'), object('SecurityModule'), object('D1ReadModule'),
     'globalThis.read = D1ReadModule;', 'globalThis.point = {' + [
-      section('  async resolvePointUserId(env, userId) {', '  async resolvePointUserIds(env, userId) {'),
+      section('  async resolvePointUserId(env, userId', '  async resolvePointUserIds(env, userId) {'),
       section('  async findCustomerByPhone(env, phoneRaw) {', '  async resolveStorePointCustomer(env, rawCustomerId) {'),
       section('  async resolveStorePointCustomer(env, rawCustomerId) {', '  async ensureCashierLedgerTable(env) {')
     ].join('\n') + '};'].join('\n'), context);
