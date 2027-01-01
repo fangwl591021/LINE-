@@ -14,10 +14,10 @@
     const ticket = ++chatRequest, root = document.getElementById('page-exchange-zone'), container = document.getElementById('exchange-zone-chat');
     const valid = () => ticket === chatRequest && owner === window.currentUserProfile?.userId && !root?.classList.contains('hidden') && root?.dataset.exchangeTab === tab;
     try {
-      const chat = await import(new URL('member-chat.js?v=20', current).href);
+      const chat = await import(new URL('member-chat.js?v=20&leadDraft=1', current).href);
       if (!valid()) return;
       chatModule = chat;
-      chat.openMemberChat({ base: window.Config?.WORKER_URL || window.WORKER_URL, tab, threadId: options.threadId || '', container, onExit: () => window.closeExchangeZonePanel?.(), onView: view => {
+      chat.openMemberChat({ base: window.Config?.WORKER_URL || window.WORKER_URL, tab, threadId: options.threadId || '', leadDraft: options.leadDraft, container, onExit: () => window.closeExchangeZonePanel?.(), onView: view => {
         if (valid() && view === 'threads' && root.dataset.exchangeTab === 'members') void window.selectExchangeZoneTab('threads');
       } });
     } catch (error) {
@@ -27,7 +27,7 @@
     }
   };
 
-  window.openMemberChatNotification = async function(params) {
+  window.openMemberChatNotification = async function(params, draft = '') {
     if (!params?.has('memberChat')) return false;
     const route = await import(new URL('member-chat-route.js?v=1', current).href);
     const threadId = route.memberChatRoute(params); if (!threadId) return false;
@@ -35,7 +35,9 @@
     try {
       await ready;
       if (owner !== window.currentUserProfile?.userId) return true;
-      await window.openExchangeZone({ tab: 'threads', threadId });
+      const leadDraft = typeof draft === 'string' && draft ? { owner, threadId, text: draft } : null;
+      if (leadDraft) await window.openExchangeZone({ tab: 'threads', threadId, leadDraft });
+      else await window.openExchangeZone({ tab: 'threads', threadId });
     } catch (error) { window.showToast?.(error.message || '請從交流專區重新開啟私訊', true); }
     return true;
   };

@@ -458,10 +458,55 @@ test('contact: the public wall, views, likes and opt-in follow author visibility
   assert.equal((await list('a')).length,1);
   assert.deepEqual(await list('b'),[]);
   const alert=await a.invoke('check_reminders');
-  assert.deepEqual(alert.contacts,[{name:'會員d',source_type:'貼文',intent:'我有興趣，請聯繫我'}]);
+  assert.deepEqual(alert.contacts,[{name:'會員d',source_type:'貼文',intent:'我有興趣，請聯繫我',
+    post_title:'測試貼文',reply_draft:'您好，謝謝您對這篇貼文感興趣！請問您最想了解哪個部分？我可以針對您的需求再做介紹。',draft_source:'template'}]);
   assert.equal(alert.radar.post_views.new,1);
   assert.equal(alert.radar.likes.new,1);
   assert.deepEqual((await a.invoke('check_reminders')).contacts,[]);
+});
+test('post: only confirmed opt-in drafts from the public title, matching the inbox and one read-only reminder',async t=>{
+  const a=await contactFixture(t),{model,call,confirm,sql,list}=a;
+  const prompts=[],reply='您好！想請問您偏好哪一種包裝風格？';
+  model.reply=opts=>{
+    prompts.push(JSON.parse(opts.body));
+    return Response.json({choices:[{message:{content:JSON.stringify({reply})}}]});
+  };
+  sql.exec("UPDATE exchange_zone_posts SET title='客製包裝' WHERE post_handle='posta'");
+  const x=await confirm({kind:'post',id:'posta',purpose:'interest'});
+  await call('d',{...x,confirmation:'bad'},409);
+  assert.equal(prompts.length,0);
+  await call('d',x);await call('d',x,429);
+  assert.equal(prompts.length,1);
+  assert.equal(prompts[0].store,false);
+  assert.deepEqual(JSON.parse(prompts[0].messages[1].content),{title:'客製包裝',intent:'有興趣，請聯繫我'});
+  sql.exec("UPDATE exchange_zone_posts SET title='後續改名'");
+  const [inbox]=await list('a');
+  assert.equal(inbox.reply_draft,reply);assert.equal(inbox.post_title,'客製包裝');
+  assert.deepEqual(await list('b'),[]);
+  const sent=await call('d',{op:'list',sent:true,before:0});
+  assert.equal(sent.items[0].reply_draft,undefined);
+  const before=sql.prepare('SELECT * FROM muse_contact_requests').all();
+  const alert=await a.invoke('check_reminders');
+  assert.equal(alert.notify,true);
+  assert.deepEqual(alert.contacts,[{name:'會員d',source_type:'貼文',intent:'我有興趣，請聯繫我',
+    post_title:'客製包裝',reply_draft:reply,draft_source:'ai'}]);
+  assert.match(alert.reminder_guidance,/手動傳送/);
+  assert.deepEqual((await a.invoke('check_reminders')).contacts,[]);
+  assert.deepEqual(sql.prepare('SELECT * FROM muse_contact_requests').all(),before);
+  assert.equal(prompts.length,1);
+  await call('d',{op:'withdraw',id:inbox.id});
+  assert.deepEqual(await list('a'),[]);
+});
+test('post: AI failure preserves request, changed recipient settings during generation prevent submission',async t=>{
+  const {model,call,confirm,sql,list}=await contactFixture(t);
+  const x=await confirm({kind:'post',id:'posta',purpose:'interest'});
+  model.reply=()=>{sql.exec("UPDATE exchange_zone_posts SET status='hidden'");return Response.error();};
+  await call('d',x,403);
+  assert.deepEqual(await list('a'),[]);
+  sql.exec("UPDATE exchange_zone_posts SET status='published'");
+  model.reply=()=>{throw Error('timeout');};
+  await call('d',x);
+  assert.equal((await list('a'))[0].draft_source,'template');
 });
 test('contact: distinguish own settings and account errors without disclosing a block or peer preferences',async t=>{
   const {call,sql}=await contactFixture(t);

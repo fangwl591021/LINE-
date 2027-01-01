@@ -34,6 +34,7 @@ export function fixture(t){
   sql.exec(readFileSync(new URL('../../migrations/0116_muse_opportunity_radar.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0117_muse_contact_requests.sql',import.meta.url),'utf8'));
   sql.exec(readFileSync(new URL('../../migrations/0118_muse_reminder_summary.sql',import.meta.url),'utf8'));
+  sql.exec(readFileSync(new URL('../../migrations/0119_muse_contact_reply.sql',import.meta.url),'utf8'));
   sql.exec(`CREATE TABLE member_chat_blocks(member_id TEXT,blocked_id TEXT);
     CREATE TABLE member_chat_preferences(member_id TEXT,accepting INTEGER);
     ALTER TABLE card_contacts ADD COLUMN name TEXT;
@@ -45,7 +46,10 @@ export function fixture(t){
     return {bind(...a){args=a;return this;},async first(){return s.get(...args)||null;},
       async all(){return {success:true,results:s.all(...args)};},async run(){return s.run(...args);}};
   }};
-  const fetcher=async(url,{headers})=>{
+  const model={};
+  const fetcher=async(url,opts)=>{
+    if(model.reply && url==='https://api.openai.com/v1/chat/completions')return model.reply(opts);
+    const {headers}=opts;
     assert.equal(url,'https://api.line.me/v2/profile');
     const key=headers.Authorization.slice(7);
     return /^[abcd]$/.test(key)?Response.json({userId:uid(key)}):new Response('',{status:401});
@@ -55,7 +59,7 @@ export function fixture(t){
     if(user)headers.authorization='Bearer '+user;
     if(shop)headers['X-Workspace-Id']=shop;
     const req=new Request('https://test.invalid/api/muse/'+path,{headers,method:data===undefined?'GET':'POST',body:JSON.stringify(data)});
-    const res=await handleMuse(req,{ACTMASTER_DB:db,EXCHANGE_ZONE_ACCESS_MODE:'open'},storeInviteProfileView,fetcher);
+    const res=await handleMuse(req,{ACTMASTER_DB:db,EXCHANGE_ZONE_ACCESS_MODE:'open',OPENAI_API_KEY:model.reply?'fake':''},storeInviteProfileView,fetcher);
     const out=await res.json();
     if(status)assert.equal(res.status,status,path+' '+(out.code||''));
     return {...out,http:res.status};
@@ -69,5 +73,5 @@ export function fixture(t){
   }
   const task=async(type='echo_test',payload={text:'測試'},u='a')=>(await call('tasks',u,{type,payload})).task.id;
   const finish=(id,token,lease,text='測試',status=200)=>call('tasks/'+id+'/complete',token,{claim_token:lease,result:{text}},null,status);
-  return {call,enable,setup,task,finish,sql,db,fetcher};
+  return {call,enable,setup,task,finish,sql,db,fetcher,model};
 }

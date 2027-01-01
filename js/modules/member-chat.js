@@ -71,7 +71,7 @@ export function bindChatAvatarImages(root) {
     if (image.complete) { if (image.naturalWidth > 0) loaded(); else failed(); }
   }
 }
-export function openMemberChat({ base, tab = 'threads', threadId = '', container = null, onExit, onView } = {}) {
+export function openMemberChat({ base, tab = 'threads', threadId = '', leadDraft = null, container = null, onExit, onView } = {}) {
   if (active) { active.focus(); return active; }
   const opener = document.activeElement;
   const modal = document.createElement('dialog'); modal.className = 'member-chat';
@@ -273,7 +273,9 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     }
     finally { if (ticket === generation) busy = false; }
   }
+  let reviewDraft = false;
   function setView(nextView) {
+    reviewDraft = false;
     stop(); generation++; popups.close(); busy = false; readFlight = null; receiveFailures = 0; view = nextView; room = ''; next = ''; pending = null; sending = false; blocked = false; selectedCoupon = null; attachmentControls();
     oldest = newest = readThrough = 0; seen.clear(); list.replaceChildren(); scroll.scrollTop = 0; compose.reset(); compose.querySelector('button').textContent = '傳送'; $('#mc-body').readOnly = false;
     search.hidden = view !== 'members'; compose.hidden = view !== 'chat'; $('.mc-peer').hidden = view !== 'chat';
@@ -322,6 +324,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
   compose.addEventListener('submit', async event => {
     event.preventDefault(); if (sending || blocked || !room || !alive()) return;
     const input = $('#mc-body'), body = input.value.trim() || (selectedCoupon ? '優惠券：' + selectedCoupon.title : ''); if (!body) return;
+    if (reviewDraft && !pending && !window.confirm('確認傳送給「' + $('.mc-peer strong').textContent + '」？\n\n' + body + (selectedCoupon ? '\n附上優惠券：' + selectedCoupon.title : ''))) return;
     pending ||= { body, clientId: crypto.randomUUID(), ...(selectedCoupon ? { couponHandle: selectedCoupon.handle } : {}) };
     const ticket = generation, target = room, attempted = pending;
     sending = true; input.readOnly = true; compose.querySelector('button').disabled = true; note('傳送中…');
@@ -329,7 +332,7 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
     try {
       const result = await client.request(`/threads/${target}/messages`, attempted);
       if (!valid(ticket)) return;
-      addMessages([result.item]); input.value = ''; pending = null; input.readOnly = false; selectedCoupon = null;
+      addMessages([result.item]); input.value = ''; pending = null; input.readOnly = false; selectedCoupon = null; reviewDraft = false;
       compose.querySelector('button').textContent = '傳送'; note();
     } catch (error) {
       if (valid(ticket)) {
@@ -428,6 +431,12 @@ export function openMemberChat({ base, tab = 'threads', threadId = '', container
       $('[data-action="edit-line-contact"]').disabled = false;
       if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(threadId)) {
         setView('chat'); room = threadId; threadId = '';
+        if (leadDraft?.owner && leadDraft.owner === window.currentUserProfile?.userId && leadDraft.threadId === room && typeof leadDraft.text === 'string' && leadDraft.text.trim()) {
+          $('#mc-body').value = leadDraft.text.slice(0, 240);
+          compose.querySelector('button').textContent = '確認傳送';
+          reviewDraft = true;
+        }
+        leadDraft = null;
       }
       const ticket = generation; await refresh(); schedule(ticket);
     } catch (error) { if (client.current() && modal.open) note(error.message); }
