@@ -67,6 +67,17 @@ test('standalone online entry, product details, member account and wallet retain
  for(const action of ['wallet','registration','online-buy','online-orders']){await s.click(action,{id:shopId});checkLogin(s.redirects.at(-1));}
  assert.equal(s.calls.length,1,'Explicit login CTAs do not quote, create orders, query wallets or call AI');
 });
+test('public interest returns through login to the same product without sending contact',async()=>{
+ const s=setup();s.mount();await flush();
+ for(const detail of [false,true]){
+  if(detail)await s.click('detail',{id:productId});
+  const link=s.content.innerHTML.match(/class="shop-interest" href="([^"]+)">我有興趣/);
+  assert.ok(link);
+  assert.equal(checkLogin(link[1]).searchParams.get('shopItem'),productId);
+  assert.doesNotMatch(s.content.innerHTML,/data-do="product-interest"/);
+ }
+ assert.equal(s.calls.length,1);
+});
 test('copy public shop link forwards only referral attribution',async()=>{
  const s=setup();s.mount();await flush();await s.click('copy',{id:shopId});
  const url=new URL(s.copies[0]);assert.equal(url.pathname,'/LINE-/store-shop.html');assert.equal(url.searchParams.get('shop'),shopId);assert.deepEqual([...url.searchParams.keys()],['shop','ref','net','via']);assert.equal(s.calls.length,1);

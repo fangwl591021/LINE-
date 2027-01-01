@@ -43,6 +43,10 @@ try{
       return route.fulfill({json:{success:true,items:[],peer:{name:'測試會員'},accepting:true,blocked:false}});
     }
     if(path==='/')return route.fulfill({contentType:'text/html',body:'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/css/store-shop.css"><main id="shopRoot" class="store-shop shop-lifestyle shop-points-theme"></main><link rel="stylesheet" href="/css/muse-contact.css"><script src="/js/modules/muse-contact.js"></script><script src="/js/modules/muse-radar.js"></script><script src="/js/modules/store-shop.js"></script>'});
+    if(path==='/v1/store-shop/products'){
+      const product={id:'p2',title:'商品二',shop:{id,name:'合成店'},description:'長文'.repeat(350),price_cents:6000,purchase_mode:'online',redeem_type:'none'};
+      return route.fulfill({json:{success:true,products:[product]}});
+    }
     if(path==='/v1/store-shop')return route.fulfill({json:{success:true,shop:{id,name:'測試商店',status:'active'},products:[{id:'p1',title:'測試紅茶',price_cents:6000,status:'active',purchase_mode:'in_store',redeem_type:'none'}]}});
     if(/^\/(js|css)\//.test(path))return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:readFileSync(new URL(path.slice(1),root))});
     return route.abort();
@@ -70,14 +74,37 @@ try{
   assert.equal(await page.getByText('同意並送出').count(),0);
   await click('關閉');
   paused=false;
+  const previewInterest=async (selector,productId)=>{
+    const interest=page.locator(selector).getByRole('button',{name:'我有興趣',exact:true});
+    assert.equal(await interest.count(),1);
+    assert.ok(await interest.evaluate(b=>b.offsetHeight>=44&&b.scrollWidth<=b.clientWidth&&b.getBoundingClientRect().right<=innerWidth));
+    await interest.click();
+    await page.getByText('同意並送出').waitFor();
+    assert.deepEqual(requests.at(-1),{op:'preview',kind:'product',id:productId,purpose:'interest'});
+    await click('關閉');
+    assert.ok(requests.every(r=>r.op==='preview'));
+  };
+  await previewInterest('.shop-product-card','p1');
   await page.locator('button.shop-product-title').click();
+  assert.equal(await page.locator('.shop-product-detail').getByRole('button',{name:'我有興趣'}).count(),1);
+  if(kind==='product'){
+    await page.evaluate(()=>{window.savedView=window.observeMuseView;window.observeMuseView=undefined;});
+    await page.locator('.shop-bar [data-do="discover"]').first().evaluate(b=>b.click());
+    await page.locator('[data-discovered-product]').waitFor();
+    await previewInterest('[data-discovered-product]','p2');
+    await page.locator('button.shop-product-title').click();
+    await page.locator('.shop-product-detail').waitFor();
+    assert.equal(await page.locator('.shop-price + .shop-product-contact').count(),1);
+    await previewInterest('.shop-product-detail','p2');
+    await page.evaluate(()=>{window.observeMuseView=window.savedView;});
+  }
   await click('我有興趣');
   await page.getByText('同意並送出').waitFor();
   assert.equal(await page.getByText('查看公開名片').count(),0);
   assert.match(await page.locator('dialog').innerText(),/商品名稱和回覆草稿/);
   await click('同意並送出');
   await page.getByText('已送給 收件店家').waitFor();
-  assert.deepEqual(requests.at(-1),{op:'submit',kind:'product',id:'p1',purpose:'interest',consent:'contact-v1',confirmation:'mock'});
+  assert.deepEqual(requests.at(-1),{op:'submit',kind:'product',id:kind==='product'?'p2':'p1',purpose:'interest',consent:'contact-v1',confirmation:'mock'});
   await click('關閉');
   await page.evaluate(async()=>{
     document.body.innerHTML='<section id="mct-inbox"></section>';
