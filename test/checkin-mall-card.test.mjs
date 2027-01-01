@@ -45,7 +45,8 @@ const UID=value=>/^U[0-9a-f]{32}$/i.test(value||'');
 test('event-scoped migration preserves members and card omits removed rows, fixed gains and false success',t=>{
   const f=fixture(t);assert.equal(f.count('users'),3);const card=buildCheckinMallCard({},crypto.randomUUID(),12857,NOW),raw=JSON.stringify(card);
   assert.match(raw,/12,857 元/);assert.match(raw,/前往商城/);assert.doesNotMatch(raw,/打卡贈點|剩餘會員點數|轉換為購物金|打卡成功|＋10|replyToken|mother-only/);
-  for(const button of card.contents.contents[0].footer.contents.filter(x=>x.type==='button')){const url=new URL(button.action.uri);assert.equal(url.host,'liff.line.me');assert.equal(url.searchParams.get('shopSection'),'list');assert(!url.href.includes(A));}
+  const buttons=card.contents.contents[0].footer.contents[0].contents;assert.equal(buttons.length,2);
+  for(const button of buttons){const url=new URL(button.action.uri);assert.equal(url.host,'liff.line.me');assert.equal(url.searchParams.get('shopSection'),'list');assert(!url.href.includes(A));}
 });
 test('only exact signed active one-to-one check-in candidates can supplement; gates and failed forward do nothing',async t=>{
   const f=fixture(t),wrong=[event({mode:'standby'}),event({source:{type:'group',userId:A}}),event({message:{type:'text',text:'請會員打卡'}}),event({source:{type:'user',userId:'bad'}}),event({timestamp:NOW-86400000}),event({timestamp:NOW+600000}),event({webhookEventId:'',message:{type:'text',text:'會員打卡'}})];

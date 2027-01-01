@@ -50,7 +50,7 @@ test('pure carousel preserves authoritative zero, unavailable state, query time 
   for (const [balance, expected] of [[0, /0 元/], [12867, /12,867 元/], [null, /暫時無法取得/], [-1, /暫時無法取得/]]) {
     const message = buildCheckinDashboardMessage({}, CARD, balance, NOW, defaultConfig()), raw = JSON.stringify(message);
     assert.equal(message.contents.type, 'carousel'); assert.equal(message.contents.contents.length, 2); assert.match(raw, expected); assert.match(raw, /原文字回覆為準/); assert.match(raw, /查詢時間/); assert.match(raw, /記錄登入身分與時間/); assert.doesNotMatch(raw, /打卡成功|打卡贈點|固定增加|replyToken/);
-    for (const page of message.contents.contents) for (const item of page.footer.contents.filter(item => item.type === 'button')) { const url = new URL(item.action.uri); assert.equal(url.hostname, 'liff.line.me'); assert.equal(url.searchParams.get('checkinCard'), CARD); assert(['mall', 'details'].includes(url.searchParams.get('checkinAction'))); assert(!url.href.includes(A)); }
+    for (const page of message.contents.contents) for (const item of page.footer.contents.flatMap(n=>n.type==='box'?n.contents:[n]).filter(item => item.type === 'button')) { const url = new URL(item.action.uri); assert.equal(url.hostname, 'liff.line.me'); assert.equal(url.searchParams.get('checkinCard'), CARD); assert(['mall', 'details'].includes(url.searchParams.get('checkinAction'))); assert(!url.href.includes(A)); }
   }
 });
 test('strict typed config rejects removed/moved wallet, raw JSON/actions, duplicate IDs and unsafe images', () => {
