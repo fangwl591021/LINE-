@@ -87,7 +87,9 @@ test('selected products render a fixed page-scoped CTA and immutable values in o
  assert.equal(cta.label,'查看商品');assert.deepEqual([...url.searchParams.keys()],['shopSection','checkinCard','checkinAction','checkinPage']);assert.equal(url.searchParams.get('checkinAction'),'product');assert.equal(url.searchParams.get('checkinPage'),'selected');assert(!url.href.includes(shopId(1)));assert(!url.href.includes('p1'));assert(!url.href.includes(MEMBER));
  const main=f.sql.prepare('SELECT * FROM checkin_chat_dashboard_snapshots').get(),target=f.sql.prepare('SELECT * FROM checkin_chat_dashboard_product_snapshots').get();assert.deepEqual(JSON.parse(main.message_json),message);assert.equal(target.available,1);assert.equal(JSON.parse(target.product_json).priceCents,1180000);
  f.sql.prepare("UPDATE store_shop_products SET title='後來的名稱',price_cents=1,status='draft',version=version+1 WHERE id='p1'").run();
- const read=(await readCheckinDashboardSnapshots(f.db,[main.card_id])).get(main.card_id);assert.equal(read.productSnapshots[0].product.title,'公開商品 p1');assert.equal(read.productSnapshots[0].product.priceCents,1180000);assert.equal(read.productSnapshots[0].createdAt,NOW);
+ const read=(await readCheckinDashboardSnapshots(f.db,[main.card_id])).get(main.card_id);
+ const selected=read.productSnapshots.find(row=>row.pageId==='selected');
+ assert.equal(selected.product.title,'公開商品 p1');assert.equal(selected.product.priceCents,1180000);assert.equal(selected.createdAt,NOW);
  assert.equal(f.sql.prepare('SELECT balance FROM protected_points').get().balance,999);
 });
 for(const count of [1,2])test('sender version race '+count+' preserves the wallet and resolves at most once before neutral fallback',async t=>{
@@ -98,8 +100,60 @@ for(const count of [1,2])test('sender version race '+count+' preserves the walle
 });
 test('unpublished products keep their original page position as neutral without revealing stored fields',async t=>{
  const f=fixture(t);await f.save();await f.publish();f.sql.prepare("UPDATE store_shop_products SET status='draft',title='PRIVATE-DRAFT-NAME' WHERE id='p1'").run();await f.send();
- const raw=JSON.stringify(f.pushes[0]);assert.match(raw,/商品資訊暫時無法顯示/);assert(!raw.includes('PRIVATE-DRAFT-NAME'));assert(!raw.includes('公開商品 p1'));assert.equal(f.pushes[0].messages[0].contents.contents.length,2);
+ const raw=JSON.stringify(f.pushes[0]);assert.match(raw,/商品資訊暫時無法顯示/);assert(!raw.includes('PRIVATE-DRAFT-NAME'));assert(!raw.includes('公開商品 p1'));
+ const cards=f.pushes[0].messages[0].contents.contents;
+ assert.equal(cards.length,3);assert.match(JSON.stringify(cards[1]),/商品資訊暫時無法顯示/);assert.match(JSON.stringify(cards[2]),/公開商品 display/);
  const target=f.sql.prepare('SELECT * FROM checkin_chat_dashboard_product_snapshots').get();assert.equal(target.available,0);assert.equal(target.product_json,null);assert.equal(productDisplay(null).heroImageUrl,'');
+});
+test('one check-in carousel adds up to four distinct public stores with page-specific links and uncropped images',async t=>{
+ const f=fixture(t);
+ f.put('same-shop',shopId(1));
+ for(let i=5;i<=12;i++){
+  const uid='U'+String(i).padStart(32,'0');
+  f.sql.prepare('INSERT INTO users(row_id,line_id,role) VALUES(?,?,?)').run(uid,uid,'store');
+  f.sql.prepare('INSERT INTO store_shop_stores(id,owner_uid,name,status,updated_at) VALUES(?,?,?,?,?)').run(shopId(i),uid,'公開店家'+i,'active','now');
+  f.put('extra-'+i,shopId(i));f.put('alt-'+i,shopId(i));
+ }
+ f.sql.prepare("UPDATE store_shop_products SET image_url='' WHERE shop_id=?").run(shopId(5));
+ f.sql.prepare("UPDATE store_shop_products SET status='draft' WHERE shop_id=?").run(shopId(6));
+ await f.save();await f.publish();await f.send();await f.send();
+ assert.equal(f.pushes.length,1);assert.equal(f.pushes[0].messages.length,1);assert.equal(f.pointReads,1);
+ const message=f.pushes[0].messages[0],cards=message.contents.contents;
+ assert.equal(cards.length,6);assert.match(JSON.stringify(cards[0]),/12,867 元/);
+ const main=f.sql.prepare('SELECT * FROM checkin_chat_dashboard_snapshots').get();
+ const saved=(await readCheckinDashboardSnapshots(f.db,[main.card_id])).get(main.card_id);
+ assert.deepEqual(saved.message,message);assert.equal(saved.productSnapshots.length,5);
+ assert.deepEqual(saved.config.pages.slice(0,2),config().pages);
+ assert.equal(new Set(saved.productSnapshots.map(p=>p.shopId)).size,5);
+ for(const [index,page] of saved.config.pages.entries()){
+  if(!index)continue;
+  assert(![3,4,5,6].map(shopId).includes(page.shopId));
+  const card=cards[index],target=saved.productSnapshots.find(p=>p.pageId===page.id);
+  assert.equal(target.productId,page.productId);assert.equal(target.shopId,page.shopId);
+  assert.equal(card.header.contents[1].text,target.product.title);
+  assert.equal(card.hero.aspectRatio,'1100:1000');assert.equal(card.hero.aspectMode,'fit');
+  assert.equal(card.hero.url,target.product.imageUrl);
+  const uri=new URL(card.footer.contents[0].action.uri);
+  assert.equal(uri.searchParams.get('checkinCard'),main.card_id);assert.equal(uri.searchParams.get('checkinPage'),page.id);
+  assert.equal(card.footer.contents[1].text,(index+1)+' / 6 頁');
+ }
+ assert.equal(JSON.parse(f.sql.prepare('SELECT published_json FROM checkin_chat_dashboard_templates').get().published_json).pages.length,2);
+ assert.equal(f.sql.prepare('SELECT balance FROM protected_points').get().balance,999);
+});
+test('recommendations respect reserved page ids and the twelve-page carousel cap',async t=>{
+ const f=fixture(t),value=config();
+ while(value.pages.length<11)value.pages.push({...defaultCheckinDashboardConfig().pages[1],id:'suggested-'+(value.pages.length-1)});
+ await f.save(value);await f.publish();await f.send();
+ const cards=f.pushes[0].messages[0].contents.contents;
+ assert.equal(cards.length,12);assert.equal(new URL(cards[11].footer.contents[0].action.uri).searchParams.get('checkinPage'),'suggested-10');
+});
+test('unavailable recommendations do not remove wallet or selected product',async t=>{
+ const f=fixture(t);await f.save();await f.publish();
+ const prepare=f.db.prepare;
+ f.db.prepare=sql=>{if(sql.includes('ROW_NUMBER()'))throw Error('sampling unavailable');return prepare(sql);};
+ await f.send();
+ const cards=f.pushes[0].messages[0].contents.contents;
+ assert.equal(cards.length,2);assert.match(JSON.stringify(cards[1]),/公開商品 p1/);
 });
 test('child snapshot write failure rolls back the main snapshot and sends nothing',async t=>{
  const f=fixture(t);await f.save();await f.publish();f.setFailChild(true);await f.send();assert.equal(f.pushes.length,0);assert.equal(f.sql.prepare('SELECT count(*) n FROM checkin_chat_dashboard_snapshots').get().n,0);assert.equal(f.sql.prepare('SELECT count(*) n FROM checkin_chat_dashboard_product_snapshots').get().n,0);assert.equal(f.sql.prepare('SELECT state FROM checkin_mall_cards').get().state,'preparing');
