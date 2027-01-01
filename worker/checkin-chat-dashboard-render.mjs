@@ -69,36 +69,44 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
     if (product && (product.shopId !== page.shopId || product.productId !== page.productId)) throw new CheckinDashboardError('INVALID_PRODUCT', '商品快照與頁面編號不符');
     const display = page.kind === 'product' ? productDisplay(product) : page;
     const buttons = page.kind === 'product' ? [{ id: 'view', label: product ? '查看商品' : '前往商城', target: product ? 'product' : 'mall' }] : page.buttons;
-    const header = [text('點數通 · 會員服務', product ? 'xs' : 'sm', '#FFFFFF'),
+    const header = [{ ...text(product?.shopName || '點數通 · 會員服務', 'xs', '#FFFFFF'), maxLines: 1 },
       { ...text(display.title, product ? 'lg' : 'xl', '#FFFFFF'), weight: 'bold', ...(product ? { maxLines: 2 } : {}) }];
     if (!index) header.push(text('打卡結果請以原文字回覆為準', 'xs', '#FFFFFF'));
     const body = [];
-    if (!index) body.push({ type: 'box', layout: 'vertical', paddingAll: '17px', cornerRadius: '14px', backgroundColor: '#EEF8F1', spacing: 'sm', contents: [
+    if (!index) body.push({ type: 'box', layout: 'vertical', paddingAll: '10px', cornerRadius: '12px', backgroundColor: '#EEF8F1', spacing: 'xs', contents: [
       text('目前可用購物金'), { ...text(valid ? balance.toLocaleString('zh-TW') + ' 元' : '暫時無法取得', valid ? 'xxl' : 'lg', '#133f36'), weight: 'bold' },
       text('查詢時間 ' + new Date(now).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }), 'xs'),
       ...(!valid ? [text('請點明細重新查詢；不代表餘額為零', 'xs')] : [])
     ] });
     if (product) {
       // productDisplay emits five single-line fields (canonical names cannot contain line breaks).
-      const [shop, price, mode, policy, note] = display.body.split('\n');
-      body.push({ ...text(shop), maxLines: 1 },
-        { ...text(price, 'lg', '#133f36'), weight: 'bold' },
-        text(mode + ' · ' + policy, 'xs'), text(note, 'xxs'));
+      const [, price, mode, policy, note] = display.body.split('\n');
+      const columns = [];
+      if (display.heroImageUrl) columns.push({
+        type: 'box', layout: 'vertical', width: '52%', maxWidth: '148px', flex: 0, justifyContent: 'center',
+        backgroundColor: '#F5F8F6', cornerRadius: '10px',
+        contents: [{ type: 'image', url: display.heroImageUrl, size: 'full', aspectRatio: '1100:1000', aspectMode: 'fit' }]
+      });
+      columns.push({ type: 'box', layout: 'vertical', flex: 1, spacing: 'md', justifyContent: 'center', contents: [
+        { ...text(price, 'lg', '#133f36'), weight: 'bold', wrap: false, adjustMode: 'shrink-to-fit' },
+        text(mode, 'xs'), { ...text(policy, 'xs', '#078655'), weight: 'bold' }
+      ] });
+      body.push({ type: 'box', layout: 'horizontal', spacing: 'md', contents: columns }, text(note, 'xxs'));
     } else if (display.body) body.push(text(display.body));
     if (!body.length) body.push(text('請選擇下方功能，查看詳細內容。'));
     const footer = buttons.map((button, position) => ({ type: 'button', height: 'sm', style: position ? 'link' : 'primary', color: config.themeColor, action: { type: 'uri', label: button.label, uri: liffLink(env, cardId, button.target, page.id) } }));
     footer.push(text(!index ? '實際折抵以商品與結帳確認為準' : `${index + 1} / ${config.pages.length} 頁`, 'xxs'));
     footer.push(text('點擊後將記錄登入身分與時間，供平台統計。', 'xxs'));
-    // At 300px wide: 84 + 300 * 1000/1100 + 111 + 92 ≈ 560px (700 at 125%).
-    // Wallet and custom copy keep their natural height, so text and links stay accessible.
+    // Keep the photo inside the product body so it never adds a full-width row.
     const compact = { paddingAll: '8px', paddingStart: '14px', paddingEnd: '14px', spacing: 'xs', justifyContent: 'center' };
     return { type: 'bubble', size: 'mega',
       header: { type: 'box', layout: 'vertical', backgroundColor: config.themeColor, contents: header,
-        ...(product ? { ...compact, height: '84px' } : { paddingAll: '16px', spacing: 'sm' }) },
-      ...(display.heroImageUrl ? { hero: { type: 'image', url: display.heroImageUrl, size: 'full',
-        aspectRatio: product ? '1100:1000' : '2:1', aspectMode: product ? 'fit' : 'cover' } } : {}),
+        ...(product ? { ...compact, height: '84px' } : !index ? compact : { paddingAll: '16px', spacing: 'sm' }) },
+      ...(page.kind === 'info' && display.heroImageUrl ? { hero: { type: 'image', url: display.heroImageUrl,
+        size: 'full', aspectRatio: '2:1', aspectMode: 'cover' } } : {}),
       body: { type: 'box', layout: 'vertical', contents: body,
-        ...(product ? { ...compact, height: '111px', spacing: 'sm' } : { paddingAll: '20px', spacing: 'lg' }) },
+        ...(product ? { ...compact, ...(display.heroImageUrl ? { height: '192px' } : {}), spacing: 'md' }
+          : !index ? { ...compact, spacing: 'md' } : { paddingAll: '20px', spacing: 'lg' }) },
       footer: { type: 'box', layout: 'vertical', ...compact, ...(product ? { height: '92px' } : {}), contents: footer } };
   });
   const message = { type: 'flex', altText: config.altText, contents: { type: 'carousel', contents } };
