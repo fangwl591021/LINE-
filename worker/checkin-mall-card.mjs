@@ -3,7 +3,7 @@ import { authorizeStoreAdmin } from './store-admin.mjs';
 import { recordCheckinProductEntry, parseCheckinReportCursor, readCheckinMallCombinedReport } from './checkin-product-entry.mjs';
 import { defaultCheckinDashboardConfig, buildCheckinDashboardMessage } from './checkin-chat-dashboard-render.mjs';
 import { readPublishedCheckinDashboard } from './checkin-chat-dashboard.mjs';
-import { resolveDashboardProductPages, dashboardProductVisibilityGate } from './checkin-dashboard-products.mjs';
+import { resolveDashboardProductPages, dashboardProductVisibilityGate, randomDashboardProducts } from './checkin-dashboard-products.mjs';
 const UID = /^U[0-9a-f]{32}$/i;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ROOT = '/v1/checkin-mall';
@@ -21,15 +21,34 @@ export function buildCheckinMallCard(env,id,balance,now=Date.now(),config=defaul
 const neutralProductPages=config=>config.pages.filter(page=>page.kind==='product').map(page=>({pageId:page.id,shopId:page.shopId,productId:page.productId,available:false,product:null}));
 async function snapshotMessage(db,id,published,balance,env,now) {
   for(let attempt=0;attempt<3;attempt++){
-    let targets=neutralProductPages(published.config);
-    if(attempt<2)try{targets=(await resolveDashboardProductPages(db,published.config)).productSnapshots;}catch{/* Public data unavailable: preserve the wallet with neutral product pages. */}
+    const base=published.config;
+    let targets=neutralProductPages(base), config=base;
+    if(attempt<2 && targets.length){
+      const [fixed,extra]=await Promise.all([
+        resolveDashboardProductPages(db,base).catch(()=>null),
+        randomDashboardProducts(db,base.pages).catch(()=>[])
+      ]);
+      if(fixed) {
+        targets=fixed.productSnapshots.concat(extra);
+        const pages=extra.map(({pageId,shopId,productId})=>({id:pageId,kind:'product',shopId,productId}));
+        config={...base,pages:base.pages.concat(pages)};
+      }
+    }
+    // Only the per-message snapshot expands; never overwrite the editor's configuration.
     let message;
-    try{message=buildCheckinMallCard(env,id,balance,now,published.config,targets);}
-    catch(error){if(error.code!=='FLEX_TOO_LARGE')throw error;targets=neutralProductPages(published.config);message=buildCheckinMallCard(env,id,balance,now,published.config,targets);}
+    while(!message){
+      try{message=buildCheckinMallCard(env,id,balance,now,config,targets);}
+      catch(error){
+        if(error.code!=='FLEX_TOO_LARGE')throw error;
+        if(config.pages.length>base.pages.length){config.pages.pop();targets.pop();continue;}
+        targets=neutralProductPages(base);
+        message=buildCheckinMallCard(env,id,balance,now,base,targets);
+      }
+    }
     const gate=dashboardProductVisibilityGate(targets);
     const insert=db.prepare(`INSERT INTO checkin_chat_dashboard_snapshots(card_id,template_revision,config_json,message_json,created_at)
       SELECT id,?,?,?,created_at FROM checkin_mall_cards WHERE id=? AND state='preparing' AND ${gate.sql}`)
-      .bind(published.revision,JSON.stringify(published.config),JSON.stringify(message),id,...gate.args);
+      .bind(published.revision,JSON.stringify(config),JSON.stringify(message),id,...gate.args);
     if(!targets.length){const result=await insert.run();return Number(result.meta?.changes)===1?message:null;}
     const results=await db.batch([insert,...targets.map(target=>db.prepare(`INSERT INTO checkin_chat_dashboard_product_snapshots(card_id,page_id,product_id,shop_id,product_json,available,created_at)
       SELECT card_id,?,?,?,?,?,created_at FROM checkin_chat_dashboard_snapshots WHERE card_id=?`)

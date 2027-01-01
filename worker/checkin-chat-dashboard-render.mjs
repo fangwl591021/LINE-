@@ -83,7 +83,8 @@ export function buildCheckinDashboardMessage(env, cardId, balance, now, value, p
     footer.push(text(!index ? '實際折抵以商品與結帳確認為準' : `${index + 1} / ${config.pages.length} 頁`, 'xxs'));
     footer.push(text('點擊後將記錄登入身分與時間，供平台統計。', 'xxs'));
     return { type: 'bubble', size: 'mega', header: { type: 'box', layout: 'vertical', paddingAll: '22px', backgroundColor: config.themeColor, spacing: 'md', contents: header },
-      ...(display.heroImageUrl ? { hero: { type: 'image', url: display.heroImageUrl, size: 'full', aspectRatio: '2:1', aspectMode: 'cover' } } : {}),
+      ...(display.heroImageUrl ? { hero: { type: 'image', url: display.heroImageUrl, size: 'full',
+        aspectRatio: product ? '1100:1000' : '2:1', aspectMode: product ? 'fit' : 'cover' } } : {}),
       body: { type: 'box', layout: 'vertical', paddingAll: '20px', spacing: 'lg', contents: body }, footer: { type: 'box', layout: 'vertical', paddingAll: '18px', spacing: 'sm', contents: footer } };
   });
   const message = { type: 'flex', altText: config.altText, contents: { type: 'carousel', contents } };

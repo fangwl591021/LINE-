@@ -59,6 +59,31 @@ export async function resolveDashboardProductPages(db, config) {
   const snapshots = pages.map(page => { const product = byId.get(page.shopId + '/' + page.productId) || null; return { pageId: page.id, shopId: page.shopId, productId: page.productId, available: !!product, product }; });
   return { products: [...new Map(snapshots.filter(row => row.available).map(row => [row.shopId + '/' + row.productId, row.product])).values()], unavailableProducts: [...new Map(snapshots.filter(row => !row.available).map(row => [row.shopId + '/' + row.productId, { shopId: row.shopId, productId: row.productId, reason: 'not_public' }])).values()], productSnapshots: snapshots };
 }
+// Pick one item per shop before sampling shops, so large catalogs don't get extra chances.
+export async function randomDashboardProducts(db, pages) {
+  const pinned = pages.filter(page => page.kind === 'product');
+  const slots = Math.min(4, 12 - pages.length);
+  if (!pinned.length || slots <= 0) return [];
+  const found = await rows(db, `
+    WITH candidates AS (
+      SELECT ${COLUMNS}, ROW_NUMBER() OVER (PARTITION BY p.shop_id ORDER BY random()) AS pick
+      FROM store_shop_products p JOIN store_shop_stores s ON s.id=p.shop_id
+      WHERE ${VISIBLE} AND ${UUID_SQL}
+        AND s.id NOT IN (SELECT value FROM json_each(?))
+        AND p.id NOT IN (SELECT value FROM json_each(?))
+        AND length(p.id) BETWEEN 1 AND 80 AND p.id NOT GLOB '*[^A-Za-z0-9-]*'
+        AND p.image_url LIKE 'https://%' AND length(p.image_url) <= 2000
+    )
+    SELECT * FROM candidates WHERE pick=1 ORDER BY random() LIMIT 16
+  `, [JSON.stringify(pinned.map(p => p.shopId)), JSON.stringify(pinned.map(p => p.productId))]);
+  const used = new Set(pages.map(p => p.id));
+  let n = 0;
+  return found.map(dto).filter(p => p?.imageUrl).slice(0, slots).map(product => {
+    let pageId;
+    do { pageId = 'suggested-' + (++n); } while (used.has(pageId));
+    return { pageId, shopId: product.shopId, productId: product.productId, available: true, product };
+  });
+}
 export function dashboardProductVisibilityGate(snapshots) {
   const available = snapshots.filter(row => row.available);
   return { sql: available.map(() => `EXISTS(SELECT 1 FROM store_shop_products p JOIN store_shop_stores s ON s.id=p.shop_id WHERE ${VISIBLE} AND s.id=? AND p.id=? AND p.version=? AND s.version=? AND (${MERCHANT})=?)`).join(' AND ') || '1=1', args: available.flatMap(row => [row.shopId, row.productId, row.product.version, row.product.shopVersion,row.product.merchantEnabled?1:0]) };
