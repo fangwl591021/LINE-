@@ -98,9 +98,9 @@ test('report rejects excessive/impossible ranges, duplicate keys, injection, and
 function checkinWebhook(t) {
   const f=fixture(t),source=readFileSync(new URL('../workerbackup.js',import.meta.url),'utf8');
   const segment=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert(i>0&&j>i);return source.slice(i,j);};
-  const noop={reply:async()=>false},forward=[],replies=[],credits=[];
+  const noop={reply:async()=>false},forward=[],replies=[],credits=[],waits=[];
   const scope={Response,JSON,console,isCheckinMallEvent,AdminPointModule:{localBalance:async()=>credits.length*10},Date:class extends Date{static now(){return NOW;}},
-    setTimeout:cb=>cb(),supplementCheckinMallCards:(events,env,result,points)=>supplementCheckinMallCards(events,env,result,points,f.fetcher,NOW),storeCommercePointService:f.points,
+    setTimeout:(cb,ms)=>{waits.push(ms);cb();},supplementCheckinMallCards:(events,env,result,points)=>supplementCheckinMallCards(events,env,result,points,f.fetcher,NOW),storeCommercePointService:f.points,
     consumeShopKeywords:async e=>e,consumeLineReconciliation:async e=>e,consumeIslandVideoKeywords,personalShareLink,
     signRemainingShopEvents:async raw=>'resigned:'+raw,LineOAMyVideoKeywordModule:noop,LineOACardCoolKeywordModule:noop,ReferralFriendKeywordModule:noop,LineOAStoreSearchKeywordModule:noop,LineOAKeywordRuleModule:{replyPayload:async()=>null}};
   const sql=f.sql;
@@ -125,8 +125,41 @@ function checkinWebhook(t) {
     const r=await handler.handleWebhook(request,env,{waitUntil:p=>jobs.push(p)});
     await Promise.all(jobs);return r.status;
   };
-  return {...f,env,point,credits,forward,replies,post,home:()=>point.dailyCheckin({authenticatedUserId:A},env)};
+  return {...f,env,handler,point,credits,forward,replies,post,waits,home:()=>point.dailyCheckin({authenticatedUserId:A},env)};
 }
+test('signed check-in replies before CRM initialization, archives once and skips unrelated keyword handlers',async t=>{
+  const f=checkinWebhook(t),saved=[];
+  let unlock,other=0;
+  f.handler.ensure=()=>new Promise(resolve=>{unlock=resolve;});
+  f.handler.saveEvent=async(_,e)=>saved.push(e.webhookEventId);
+  f.handler.consumeMyCardEvents=async events=>{other++;return events;};
+  const pending=f.post();
+  await new Promise(resolve=>setImmediate(resolve));
+  try {
+    assert.match(f.replies[0],/簽到成功/);
+    assert.deepEqual(f.waits,[]);assert.deepEqual(saved,[]);assert.equal(other,0);
+  } finally {unlock();await pending;}
+  assert.deepEqual(saved,['evt-1']);assert.equal(f.credits.length,1);
+});
+test('slow ledger retries the read only, and never reports success without confirmation',async t=>{
+  for(const visible of [true,false]){
+    const f=checkinWebhook(t);let reads=0;
+    f.point.queryUserPoints=async(_,env,onlyGift)=>{
+      if(onlyGift!==true)throw Error('unexpected full wallet query');
+      return {success:true,data:{balance:++reads===3&&visible?10:0}};
+    };
+    await f.post();assert.equal(reads,3);assert.equal(f.credits.length,1);
+    assert.deepEqual(f.waits,[1600]);assert.match(f.replies[0],visible?/簽到成功/:/無法確認/);
+    if(!visible){await f.post();assert.equal(f.credits.length,1);assert.equal(f.pushes.length,0);}
+  }
+});
+test('ready award schema avoids DDL for chat and keeps homepage checks intact',async t=>{
+  const f=checkinWebhook(t);let checks=0;
+  f.sql.exec('ALTER TABLE point_awards ADD COLUMN created_at;CREATE UNIQUE INDEX idx_point_awards_unique_card_scan ON point_awards(user_id,card_id,award_type)');
+  f.point.ensureAwardTable=async()=>{checks++;};
+  await f.post();assert.equal(checks,0);assert.equal(f.credits.length,1);
+  await f.home();assert.equal(checks,1);assert.equal(f.credits.length,1);
+});
 test('member check-in is child-owned and uses the homepage point identity and daily key',async t=>{
   const f=checkinWebhook(t);
   assert.equal(await f.post([event()],'invalid'),401);assert.equal(f.credits.length,0);
